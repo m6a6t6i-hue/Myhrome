@@ -13,9 +13,10 @@ final class Glyph extends Drawable {
     private final int size;
 
     Glyph(String name, int color, int sizePx) {
-        path = path(name);
+        boolean filled = name.endsWith("-on"); // "star-on": the same shape, filled
+        path = path(filled ? name.substring(0, name.length() - 3) : name);
         size = sizePx;
-        paint.setStyle(Paint.Style.STROKE);
+        paint.setStyle(filled ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
         paint.setStrokeWidth(1.9f);
@@ -129,6 +130,17 @@ final class Glyph extends Drawable {
             case "info":
                 p.addCircle(12, 12, 8.5f, Path.Direction.CW);
                 line(p, 12, 11, 12, 16.5f); line(p, 12, 7.8f, 12, 7.9f);
+                break;
+            case "home":
+                line(p, 3.5f, 11.5f, 12, 4, 20.5f, 11.5f);
+                line(p, 6, 9.5f, 6, 20, 18, 20, 18, 9.5f);
+                line(p, 10, 20, 10, 14.5f, 14, 14.5f, 14, 20);
+                break;
+            case "plus": line(p, 12, 5, 12, 19); line(p, 5, 12, 19, 12); break;
+            case "more":
+                p.addCircle(12, 5.5f, .9f, Path.Direction.CW);
+                p.addCircle(12, 12, .9f, Path.Direction.CW);
+                p.addCircle(12, 18.5f, .9f, Path.Direction.CW);
                 break;
             case "close": line(p, 6, 6, 18, 18); line(p, 18, 6, 6, 18); break;
             case "check": line(p, 5, 12.5f, 10, 17.5f, 19, 7); break;
