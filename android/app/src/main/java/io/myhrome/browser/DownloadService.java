@@ -95,6 +95,7 @@ public final class DownloadService extends Service {
     // --- segments to one file, then to MP4 ----------------------------------------------------
     // Follows the local playlist: init section, byte ranges, AES-128 keys (IV given or from the sequence number).
     private File joinSegments(Task task,File dir,String playlist,File out)throws Exception{File list=new File(dir,playlist);String text=new String(java.nio.file.Files.readAllBytes(list.toPath()),"UTF-8");
+        int segments=0;for(String raw:text.split("\\r?\\n")){String t=raw.trim();if(!t.isEmpty()&&!t.startsWith("#"))segments++;}
         long seq=0;int index=0;String method="NONE";byte[] key=null,iv=null;boolean mapDone=false;long len=-1,off=-1,next=0;String lastFile=null;
         try(OutputStream o=new BufferedOutputStream(new FileOutputStream(out),1<<20)){
             for(String raw:text.split("\\r?\\n")){String t=raw.trim();if(task.cancelled)throw new InterruptedIOException("Anulowano");
@@ -106,7 +107,7 @@ public final class DownloadService extends Service {
                     if(len>=0){long from=off>=0?off:(t.equals(lastFile)?next:0);data=new byte[(int)len];try(RandomAccessFile r=new RandomAccessFile(f,"r")){r.seek(from);r.readFully(data);}next=from+len;lastFile=t;len=-1;off=-1;}
                     else{data=java.nio.file.Files.readAllBytes(f.toPath());f.delete();}
                     if("AES-128".equals(method)&&key!=null){byte[] v=iv!=null?iv:sequenceIv(seq+index);javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding");c.init(javax.crypto.Cipher.DECRYPT_MODE,new javax.crypto.spec.SecretKeySpec(key,"AES"),new javax.crypto.spec.IvParameterSpec(v));data=c.doFinal(data);}
-                    o.write(data);index++;}}}
+                    o.write(data);index++;if(index%20==0||index==segments)update(task,"Zapis strumienia · "+(90+index*4/Math.max(1,segments))+"%");}}}
         if(index==0)throw new IOException("Pusta lista segmentów");return out;}
     static byte[] hex(String v){String h=v.startsWith("0x")||v.startsWith("0X")?v.substring(2):v;while(h.length()<32)h="0"+h;byte[] b=new byte[16];for(int i=0;i<16;i++)b[i]=(byte)Integer.parseInt(h.substring(i*2,i*2+2),16);return b;}
     static byte[] sequenceIv(long n){byte[] b=new byte[16];for(int i=15;i>=8;i--){b[i]=(byte)(n&0xff);n>>=8;}return b;}
@@ -119,10 +120,10 @@ public final class DownloadService extends Service {
                 if(m.startsWith("video/")&&!audioOnly&&!hasV&&k==0){e.selectTrack(i);map[k][i]=mux.addTrack(f);hasV=true;tracks++;}
                 else if(m.startsWith("audio/")&&!hasA&&(ae==null||k==1)){e.selectTrack(i);map[k][i]=mux.addTrack(f);hasA=true;tracks++;}}}
             if(tracks==0)throw new IOException("Nie znaleziono obrazu ani dźwięku");
-            mux.start();java.nio.ByteBuffer buf=java.nio.ByteBuffer.allocateDirect(8<<20);MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();long[] last=new long[tracks],shift=new long[tracks];Arrays.fill(last,Long.MIN_VALUE);boolean[] done=new boolean[all.length];long written=0;
+            mux.start();java.nio.ByteBuffer buf=java.nio.ByteBuffer.allocateDirect(8<<20);MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();long total=Math.max(1,video.length()+(audio!=null?audio.length():0));int shown=-1;long[] last=new long[tracks],shift=new long[tracks];Arrays.fill(last,Long.MIN_VALUE);boolean[] done=new boolean[all.length];long written=0;
             while(true){if(task.cancelled)throw new InterruptedIOException("Anulowano");int pick=-1;long best=Long.MAX_VALUE;for(int k=0;k<all.length;k++){if(done[k])continue;long t=all[k].getSampleTime();if(t<0){done[k]=true;continue;}if(t<best){best=t;pick=k;}}if(pick<0)break;
                 MediaExtractor e=all[pick];int ti=e.getSampleTrackIndex();int dst=ti>=0&&ti<map[pick].length?map[pick][ti]:-1;int size=e.readSampleData(buf,0);
-                if(dst>=0&&size>0){long t=e.getSampleTime()+shift[dst];if(last[dst]!=Long.MIN_VALUE&&t<=last[dst]){shift[dst]+=last[dst]-t+1000;t=last[dst]+1000;}last[dst]=t;info.set(0,size,t,(e.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_SYNC)!=0?MediaCodec.BUFFER_FLAG_KEY_FRAME:0);mux.writeSampleData(dst,buf,info);written+=size;if((written&((1<<24)-1))<size)update(task,String.format(Locale.ROOT,"Składanie MP4 · %.0f MB",written/1048576.0));}
+                if(dst>=0&&size>0){long t=e.getSampleTime()+shift[dst];if(last[dst]!=Long.MIN_VALUE&&t<=last[dst]){shift[dst]+=last[dst]-t+1000;t=last[dst]+1000;}last[dst]=t;info.set(0,size,t,(e.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_SYNC)!=0?MediaCodec.BUFFER_FLAG_KEY_FRAME:0);mux.writeSampleData(dst,buf,info);written+=size;int pct=94+(int)Math.min(5,written*6/total);if(pct!=shown){shown=pct;update(task,"Zapis strumienia · "+pct+"%");}}
                 e.advance();}
             mux.stop();}
         finally{try{if(mux!=null)mux.release();}catch(Exception ignored){}ve.release();if(ae!=null)ae.release();}}
@@ -193,7 +194,7 @@ public final class DownloadService extends Service {
                 final boolean fromDisk=local!=null;boolean built=false;
                 try{
                     // segments on disk: join them and repackage to MP4 without re-encoding (fast, cannot stall)
-                    if(fromDisk)try{update(task,"Składanie pliku MP4…");File v=joinSegments(task,parts,"v.m3u8",new File(parts,"video.join"));File a=new File(parts,"a.m3u8").exists()?joinSegments(task,parts,"a.m3u8",new File(parts,"audio.join")):null;remux(task,v,a,temporary,audio);built=true;}
+                    if(fromDisk)try{update(task,"Zapis strumienia · 90%");File v=joinSegments(task,parts,"v.m3u8",new File(parts,"video.join"));File a=new File(parts,"a.m3u8").exists()?joinSegments(task,parts,"a.m3u8",new File(parts,"audio.join")):null;remux(task,v,a,temporary,audio);built=true;}
                         catch(InterruptedIOException e){throw e;}catch(Exception e){android.util.Log.w("MyhromeDownload","remux failed, using Media3",e);}
                     if(!built)StreamExport.run(this,fromDisk?Uri.fromFile(local).toString():task.url,task.referer,hls?"application/x-mpegURL":"application/dash+xml",temporary,audio,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,"Zapis strumienia · "+(fromDisk?90+p/10:p)+"%");}});}
                 finally{if(parts!=null)deleteTree(parts);}
