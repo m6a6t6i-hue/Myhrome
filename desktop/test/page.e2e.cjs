@@ -65,6 +65,44 @@ pages['/video'] = `<!doctype html><html><body style="margin:0">
 <script>var ms=new MediaSource();document.getElementById('blob').src=URL.createObjectURL(ms);</script>
 </body></html>`;
 
+pages['/hijack'] = `<!doctype html><html><body style="margin:0">
+<div id="player" style="position:relative;width:640px;height:360px;background:#000">
+ <video id="hv" src="/clip.mp4" width="640" height="360" muted playsinline></video>
+ <div id="inner" style="position:absolute;inset:0;background:transparent"></div>
+ <a id="yt" href="https://www.youtube-test.com/watch" target="_blank" style="position:absolute;right:8px;bottom:8px;background:#c00;color:#fff;padding:4px 8px;font:14px sans-serif">Obejrzyj na YouTube</a>
+</div>
+<a id="cover" href="https://ads-popunder-test.com/cover" target="_blank" style="position:absolute;left:0;top:0;width:640px;height:360px;z-index:50"></a>
+<div id="fixedlayer" style="position:fixed;left:0;top:400px;width:640px;height:360px;z-index:60;opacity:0"></div>
+<div style="position:relative;width:640px;height:360px;margin-top:40px"><video id="hv2" src="/clip.mp4" width="640" height="360" muted playsinline></video></div>
+<p><a id="plain" href="https://inny-serwis-test.pl/" target="_blank">Zwykły link</a></p>
+<script>
+window.__pops = 0; window.__layer = 0;
+document.getElementById('inner').addEventListener('click', function () { var w = window.open('https://ads-popunder-test.com/inner'); if (w) window.__pops++; var a = document.createElement('a'); a.href = 'https://ads-popunder-test.com/synthetic'; a.target = '_blank'; document.body.appendChild(a); a.click(); a.remove(); });
+document.getElementById('fixedlayer').addEventListener('click', function () { window.__layer++; var w = window.open('https://ads-popunder-test.com/layer'); if (w) window.__pops++; });
+</script></body></html>`;
+
+// wp.pl-like portal: random class names, labels around the creative, ad-server metadata, sponsored teaser
+pages['/portal'] = `<!doctype html><html><head><style>.t9x::before{content:"REKLAMA";font-size:10px}body{margin:0;width:412px}</style></head><body><main>
+<div class="tiles"><h2>Najnowsze</h2><a href="/a1">Pierwsza wiadomość</a></div>
+<div class="wp-inner-content" style="margin:20px 0"><div id="ad1" class="Qx1 Rr2 Ty3 k9z" style="position:relative;height:280px">
+ <img role="presentation" src="/logo.png" width="100" height="30" style="position:absolute;left:150px;top:120px">
+ <div class="a7f" style="position:relative;height:250px;top:15px"><span data-dv-view="" style="display:block"><a href="https://www.wiadomosci-test.pl/c/eyJ4"><img src="/creative.png" width="375" height="250"></a></span>
+  <script data-advertiser-id="SKLEP S.A." data-creative-id="1895780"></script>
+  <div class="m2q" style="position:absolute;inset:0;pointer-events:none"><span class="u1" style="position:absolute;top:-15px"><span class="u2">REKLAMA</span></span><span class="u3" style="position:absolute;bottom:-15px"><span class="u4">KONIEC REKLAMY</span></span></div>
+ </div></div></div>
+<div class="w-full"><div class="teaser-native-21 wp-native-inline-teaser" id="native"><a class="t9x" href="https://sponsor-test.pl/oferta"><img src="/thumb.png" width="120" height="80"><span>Najlepsza oferta tygodnia</span></a></div></div>
+<article id="news"><h2>Artykuł dnia</h2><img src="/news.png" width="375" height="200"><p>Treść artykułu o rynku reklamy w Polsce.</p></article>
+<div id="late-wrap" class="wp-inner-content" style="margin:20px 0"></div>
+<footer><a id="foot" href="/biuro-ogloszen">Reklama</a></footer>
+</main>
+<script>
+setTimeout(function () {
+  var w = document.getElementById('late-wrap');
+  w.innerHTML = '<div id="ad2" class="Zz9 Yy8" style="position:relative;height:280px"><div class="q1" style="position:relative;height:250px;top:15px"><div class="m3" style="position:absolute;inset:0"><span><span>REKLAMA</span></span><span style="position:absolute;bottom:-15px"><span>KONIEC REKLAMY</span></span></div></div></div>';
+  setTimeout(function () { document.querySelector('#ad2 .q1').insertAdjacentHTML('afterbegin', '<a href="https://www.wiadomosci-test.pl/c/zz"><img src="/creative2.png" width="375" height="250"></a>'); }, 900);
+}, 500);
+</script></body></html>`;
+
 let clip;
 function makeClip() {
   if (clip || !ffmpegPath()) return clip;
@@ -86,6 +124,7 @@ async function open(browser, url, extra = '', shield = defaultShield) {
     const r = route.request(),
       u = new URL(r.url());
     if (u.hostname === new URL(SITE).hostname) {
+      if (u.pathname.endsWith('.png')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') });
       if (u.pathname === '/clip.mp4') return route.fulfill({ status: 200, contentType: 'video/mp4', body: makeClip() || Buffer.alloc(0) });
       return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: pages[u.pathname] || '' });
     }
@@ -102,8 +141,8 @@ async function open(browser, url, extra = '', shield = defaultShield) {
   return { page, context, opened };
 }
 
-test('page pipeline in Chromium', { skip: !playwright }, async (t) => {
-  const browser = await playwright.chromium.launch();
+test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !playwright }, async (t) => {
+  const browser = await playwright[process.env.E2E_BROWSER || 'chromium'].launch();
   try {
     await t.test('ads: blocked iframe, GPT slot and labelled slot collapse, article stays, page guard refuses pop-ups', async () => {
       const { page, context, opened } = await open(browser, SITE);
@@ -148,6 +187,49 @@ test('page pipeline in Chromium', { skip: !playwright }, async (t) => {
       await page.waitForFunction(() => !document.getElementById('modal').getClientRects().length, null, { timeout: 6000 });
       assert.equal(await page.evaluate(() => document.getElementById('backdrop').getClientRects().length), 0);
       assert.notEqual(await page.evaluate(() => getComputedStyle(document.body).overflowY), 'hidden');
+      await context.close();
+    });
+
+    await t.test('portal ads with random classes: labelled creatives and sponsored teasers go with their box, news stays', async () => {
+      const { page, context } = await open(browser, SITE + 'portal');
+      await page.waitForTimeout(4500);
+      const h = (sel) => page.$eval(sel, (e) => e.getBoundingClientRect().height);
+      assert.equal(await h('#ad1'), 0, 'creative with REKLAMA / KONIEC REKLAMY labels removed with its box');
+      assert.equal(await h('#native'), 0, 'sponsored teaser removed');
+      assert.equal(await h('#ad2'), 0, 'late creative removed after its labels appeared first');
+      assert.ok((await h('#news')) > 150, 'article stays');
+      assert.ok((await h('.tiles')) > 20, 'news tiles stay');
+      assert.ok((await h('#foot')) > 5, 'footer link "Reklama" stays');
+      await context.close();
+    });
+
+    await t.test('video taps never open another page; the video plays; real links keep working', { skip: !ffmpegPath() }, async () => {
+      const { page, context, opened } = await open(browser, SITE + 'hijack');
+      await page.waitForFunction(() => document.getElementById('hv').readyState >= 1 && document.getElementById('hv2').readyState >= 1);
+      await page.waitForTimeout(1800);
+      // the off-site link covering the first video and the invisible fixed layer on the second stop catching taps
+      assert.equal(await page.$eval('#cover', (e) => getComputedStyle(e).pointerEvents), 'none', 'covering link neutralized');
+      assert.equal(await page.$eval('#fixedlayer', (e) => getComputedStyle(e).pointerEvents), 'none', 'invisible layer neutralized');
+      // the player's own transparent layer stays (players use it for their controls)
+      assert.notEqual(await page.$eval('#inner', (e) => getComputedStyle(e).pointerEvents), 'none');
+      const before = opened.length;
+      await page.mouse.click(200, 150);
+      await page.waitForTimeout(900);
+      assert.equal(await page.evaluate(() => window.__pops), 0, 'window.open from the player layer refused');
+      assert.equal(opened.length, before, 'no page opened from a tap on the video');
+      assert.equal(await page.evaluate(() => document.getElementById('hv').paused), false, 'the video plays instead');
+      await page.mouse.click(200, 560);
+      await page.waitForTimeout(500);
+      assert.equal(opened.length, before, 'second video: nothing opened');
+      assert.equal(await page.evaluate(() => window.__layer), 0, 'invisible layer never got the tap');
+      // a visible link of the player and an ordinary link still open
+      await page.waitForTimeout(1700);
+      await page.click('#yt');
+      await page.waitForTimeout(400);
+      assert.equal(opened.length, before + 1, 'visible "watch on" link opens');
+      await page.click('#plain');
+      await page.waitForTimeout(400);
+      assert.equal(opened.length, before + 2, 'ordinary link opens');
       await context.close();
     });
 

@@ -3,6 +3,7 @@
 const { startCleanup } = require('./page-cleanup.cjs');
 const { createExtended } = require('./extended.cjs');
 const { startConsent } = require('./consent.cjs');
+const { startVideoGuard } = require('./video-guard.cjs');
 
 // host: {
 //   status() -> Promise<{ads, cookies, consentMode} | null>
@@ -12,6 +13,7 @@ const { startConsent } = require('./consent.cjs');
 //   evaluate(code, snippetId) -> Promise<any>
 //   onBlocked(listener(urls[]))
 //   AutoConsent                            (the library class)
+//   armTap?(on)                            (host refuses new windows / cross-site navigation while on)
 // }
 function startContent(host) {
   if (!/^https?:$/.test(location.protocol)) return;
@@ -23,6 +25,9 @@ function startContent(host) {
     observer = null;
   const early = [];
   const seen = { classes: new Set(), ids: new Set(), hrefs: new Set() };
+
+  // Video tap protection starts at once (before page scripts add their listeners) and stops if the site is excepted.
+  let videoGuard = startVideoGuard(document, { armTap: host.armTap });
 
   host.onBlocked?.((urls) => {
     if (cleanup) cleanup.collapse(urls);
@@ -67,6 +72,10 @@ function startContent(host) {
 
   (async () => {
     const status = await host.status().catch(() => null);
+    if (!status || stopped || !status.ads) {
+      videoGuard();
+      videoGuard = () => {};
+    }
     if (!status || stopped) return;
     if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: host.evaluate });
     if (!status.ads && !status.cookies) return;
@@ -92,6 +101,7 @@ function startContent(host) {
       clearTimeout(timer);
       cleanup?.();
       extended?.stop();
+      videoGuard();
     },
     { once: true },
   );

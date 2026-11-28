@@ -1,6 +1,7 @@
 'use strict';
 // In-page cleanup that filter lists cannot express:
 //  - collapses empty ad slots and their reserved space ("REKLAMA" boxes, GPT slots, min-height wrappers),
+//  - removes creatives marked by a "REKLAMA" / "KONIEC REKLAMY" label or by ad-server metadata, with their box,
 //  - collapses elements whose request was blocked (iframes, images, players of ads) and the empty wrappers around them,
 //  - closes cookie banners nobody wrote a rule for (accept or reject, per user setting),
 //  - removes full-screen nag overlays (newsletter, notifications, "turn off adblock") and unlocks page scrolling.
@@ -31,8 +32,13 @@ const SLOT_SELECTORS = [
   '[class*=" reklama"]',
   '[data-placement*="ad"]',
 ].join(',');
-const LABEL = /^(reklama|advertisement|advertising|ad|ads|anzeige|werbung|publicité|publicidad|sponsorowane|sponsored|materiał sponsorowany|artykuł sponsorowany)$/i;
+const LABEL = /^(reklama|koniec reklamy|advertisement|advertising|ad|ads|anzeige|werbung|publicité|publicidad|sponsorowane|sponsored|materiał sponsorowany|artykuł sponsorowany)$/i;
 const CONTAINERS = 'div,aside,section,figure,ins,span,p,small,label,center,li';
+// Labels that mark a creative next to them. Portals with randomized class names (wp.pl, money.pl, o2.pl) are
+// recognized by these and by the metadata scripts their ad server puts inside the creative.
+const AD_LABEL = /^(reklama|koniec reklamy|advertisement|anzeige|werbung|sponsored|sponsorowane|materiał sponsorowany|artykuł sponsorowany|materiał promocyjny|treść sponsorowana|materiał partnera)$/i;
+const CREATIVE_META = 'script[data-advertiser-id],script[data-creative-id],[data-dv-view],[data-ad-position][data-creative-id]';
+const CREATIVE = 'img,iframe,video,canvas,picture,object,embed';
 const CONTENT =
   'article,main,h1,h2,h3,h4,h5,h6,nav,header,footer,video,audio,img,picture,a[href],form,button,svg,canvas,input,textarea,select,[data-src],[data-srcset]';
 // never hide these themselves, and never touch anything inside the second group
@@ -59,14 +65,17 @@ function startCleanup(doc = document, options = {}) {
   const jsdom = /jsdom/.test(w.navigator.userAgent);
   const hidden = new Map(),
     pending = new Set(),
-    blockedUrls = new Map();
+    blockedUrls = new Map(),
+    labels = new Map();
   let timer,
     walkers = [],
     stopped = false,
     clicks = 0,
     consentTimer,
     nagTimer,
-    started = Date.now();
+    started = Date.now(),
+    adTimer = null,
+    lastRecheck = 0;
   const timers = [];
 
   function textOf(n) {
@@ -141,8 +150,123 @@ function startCleanup(doc = document, options = {}) {
     return top;
   }
 
+  // --- labelled creatives ---------------------------------------------------------------------
+  function strip(s) {
+    return String(s || '')
+      .replace(/^["'„”]+|["'„”:]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function ownText(n) {
+    let t = '';
+    for (const c of n.childNodes) if (c.nodeType === 3) t += c.data;
+    return strip(t);
+  }
+  // 'text' | 'pseudo' | 'meta' | null
+  function adLabel(n) {
+    if (n.matches(CREATIVE_META)) return 'meta';
+    if (jsdom) return n.childElementCount <= 2 && AD_LABEL.test(ownText(n)) && !n.closest('a[href]') ? 'text' : null;
+    if (n.childElementCount <= 2 && AD_LABEL.test(ownText(n))) return n.closest('a[href],button') ? null : 'text';
+    if (n.matches('a[href],div,span,section,aside,li,figure,p') && (n.matches('a[href]') || n.childElementCount <= 3))
+      for (const p of ['::before', '::after']) if (AD_LABEL.test(strip(w.getComputedStyle(n, p).content))) return 'pseudo';
+    return null;
+  }
+  function creativeIn(x) {
+    for (const m of x.querySelectorAll(CREATIVE)) {
+      if (m.closest('[' + HIDDEN_ATTR + ']')) continue;
+      const r = m.getBoundingClientRect();
+      if (r.width >= 50 && r.height >= 30) return true;
+    }
+    return !jsdom && w.getComputedStyle(x).backgroundImage.includes('url(');
+  }
+  function links(x) {
+    const set = new Set();
+    for (const a of x.querySelectorAll('a[href]')) set.add(a.getAttribute('href'));
+    return set.size;
+  }
+  // The box of the creative a label belongs to: the first ancestor holding a picture/frame/player, grown while
+  // the parent only adds the labels and some padding. Never a part of the page that carries real content.
+  function adRoot(start) {
+    let root = null;
+    for (let x = start.matches('script') ? start.parentElement : start, i = 0; x && x !== doc.body && x !== doc.documentElement && i < 10; x = x.parentElement, i++) {
+      if (x.matches('main,article,header,footer,nav,form,h1,h2,h3,h4,h5,h6')) break;
+      if (hidden.has(x)) {
+        if (hidden.get(x)[2] !== 'slot' || root) break;
+        continue;
+      }
+      const r = x.getBoundingClientRect();
+      if (!root) {
+        if (r.height >= 40 && r.width >= 100 && creativeIn(x)) root = x;
+        continue;
+      }
+      const rr = root.getBoundingClientRect();
+      if (r.height > rr.height + 90 || x.querySelector('h1,h2,h3,article') || links(x) > 3 || textOf(x).length > 400) break;
+      root = x;
+    }
+    if (!root || root.querySelector('h1,h2,article,main') || links(root) > 3 || textOf(root).length > 400) return null;
+    return root.getBoundingClientRect().height <= 1200 ? root : null;
+  }
+  // a picture or frame (maybe still loading) close to the label: wait for it before calling the slot empty
+  function nearCreative(n) {
+    for (let x = n, i = 0; x && x !== doc.body && i < 5; x = x.parentElement, i++)
+      for (const m of x.querySelectorAll(CREATIVE)) {
+        if (m.closest('[' + HIDDEN_ATTR + ']')) continue;
+        if (m.matches('iframe,img') && !m.getAttribute('src') && !m.hasAttribute('srcdoc') && !m.hasAttribute('srcset')) continue;
+        if (m.matches('iframe') && blockedUrls.has(m.src)) continue;
+        return true;
+      }
+    return false;
+  }
+  function removed(n) {
+    for (let x = n.closest('[' + HIDDEN_ATTR + ']'); x; x = x.parentElement && x.parentElement.closest('[' + HIDDEN_ATTR + ']'))
+      if (x.getAttribute(HIDDEN_ATTR) !== 'slot') return true;
+    return false;
+  }
+  function adPass() {
+    adTimer = null;
+    if (stopped || !ads) return;
+    const now = Date.now();
+    for (const [n, since] of labels) {
+      if (!n.isConnected) {
+        labels.delete(n);
+        continue;
+      }
+      // already gone with an ad, a blocked request or a nag; a collapsed empty label box may still grow a creative
+      if (removed(n)) continue;
+      const root = adRoot(n);
+      if (root) {
+        hide(root, 'ad');
+        labels.delete(n);
+      } else if (!n.closest('[' + HIDDEN_ATTR + ']') && now - since >= (nearCreative(n) ? 2500 : 0) && n.matches(CONTAINERS) && !n.closest(NO_ANCESTOR) && vacant(n)) {
+        // the label stands alone: an empty slot (blocked creative), collapse it the usual way
+        collapseUp(n, 'slot');
+      }
+    }
+    if (hidden.size && now - lastRecheck > 1500) {
+      lastRecheck = now;
+      recheck();
+    }
+    if (labels.size && now - started < 600000) scheduleAd(1200);
+  }
+  function scheduleAd(delay = 250) {
+    if (!adTimer && !stopped && ads) adTimer = w.setTimeout(adPass, delay);
+  }
+
   function inspect(n) {
-    if (!n.matches || !n.matches(CONTAINERS) || n.closest(NO_ANCESTOR) || hidden.has(n)) return;
+    if (!n.matches || hidden.has(n)) return;
+    const kind = !labels.has(n) && adLabel(n);
+    if (kind) {
+      const root = adRoot(n);
+      if (root) return hide(root, 'ad');
+      // a lone label in an empty box collapses right away below; next to a loading creative it waits
+      if (kind === 'meta' || kind === 'pseudo' || nearCreative(n)) {
+        labels.set(n, Date.now());
+        scheduleAd();
+        return;
+      }
+      labels.set(n, Date.now());
+    }
+    if (!n.matches(CONTAINERS) || n.closest(NO_ANCESTOR)) return;
     if (!n.matches(SLOT_SELECTORS) && !(n.childElementCount === 0 && label(textOf(n))) && !pseudo(n)) return;
     if (!vacant(n)) return;
     collapseUp(n, 'slot');
@@ -155,6 +279,7 @@ function startCleanup(doc = document, options = {}) {
         hidden.delete(n);
         continue;
       }
+      if (!vacant(n)) for (const l of labels.keys()) if (n.contains(l)) labels.set(l, Date.now());
       const still = vacant(n) && (n.matches(SLOT_SELECTORS) || n.querySelector(SLOT_SELECTORS) || label(textOf(n)) || [n, ...n.querySelectorAll(CONTAINERS)].some(pseudo) || n.querySelector('[' + HIDDEN_ATTR + ']'));
       if (!still) unhide(n);
     }
@@ -177,6 +302,7 @@ function startCleanup(doc = document, options = {}) {
       if (Date.now() > limit) break;
     }
     retryBlocked();
+    if (labels.size) scheduleAd();
     if (walkers.length) timer = w.setTimeout(scan, 16);
   }
   function enqueue(n) {
@@ -379,6 +505,7 @@ function startCleanup(doc = document, options = {}) {
       recheck();
     });
     w.addEventListener('pageshow', () => enqueue(doc.body));
+    doc.addEventListener('load', (e) => e.target?.matches?.('img,iframe') && labels.size && scheduleAd(), true);
     for (const t of [1500, 4000, 8000, 15000]) timers.push(w.setTimeout(() => (scheduleNag(0), recheck()), t));
   }
   if (doc.body) start();
@@ -390,6 +517,7 @@ function startCleanup(doc = document, options = {}) {
     w.clearTimeout(timer);
     w.clearTimeout(consentTimer);
     w.clearTimeout(nagTimer);
+    w.clearTimeout(adTimer);
     timers.forEach((t) => w.clearTimeout(t));
   };
   stop.collapse = collapse;

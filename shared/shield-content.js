@@ -49,5 +49,6 @@ if (/^https?:$/.test(location.protocol)) {
       return inPage(fn ? '(' + fn.toString() + ')()' : '(' + code + ')');
     },
     onBlocked: (fn) => blockedListeners.push(fn),
+    armTap: (on) => browser.runtime.sendMessage({ type: 'tap-guard', on: !!on }).catch(() => {}),
   });
 }

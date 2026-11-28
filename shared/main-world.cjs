@@ -2,6 +2,7 @@
 // Runs in the page's own JavaScript world at document start (Windows: preload, Android: background injection).
 // 1. window.open only after a real click on something clickable. Pop-unders that hijack any click on the page
 //    are refused when they leave the site.
+//    During a tap on a video nothing may open at all (see video-guard.cjs).
 // 2. Push notification soft prompts ("Allow notifications?") never appear: the page sees the permission as denied.
 function pageGuard() {
   if (window.__myhromeGuard) return;
@@ -45,9 +46,48 @@ function pageGuard() {
     const s = getComputedStyle(hit);
     return s.visibility !== 'hidden' && Number(s.opacity) > 0.05;
   }
+  // A tap on a video (reported by the isolated world, video-guard.cjs) arms a short window in which the page
+  // may not open windows or follow off-site links it clicks itself. Click-jacking layers on players do exactly that.
+  let tapUntil = 0;
+  const dispatch = EventTarget.prototype.dispatchEvent;
+  addEventListener('myhrome:videotap', () => (tapUntil = Date.now() + 1600));
+  addEventListener('myhrome:videotap-off', () => (tapUntil = 0));
+  const tapping = () => Date.now() < tapUntil;
+  const refused = () => {
+    try {
+      dispatch.call(window, new CustomEvent('myhrome:popup-blocked'));
+    } catch {}
+  };
+  function wrongLink(el) {
+    const a = el && el.nodeType === 1 && el.closest ? el.closest('a[href],area[href]') : null;
+    return !!a && (a.target === '_blank' || !sameSite(a.href));
+  }
+  try {
+    const click = HTMLElement.prototype.click;
+    HTMLElement.prototype.click = new Proxy(click, {
+      apply(t, self, args) {
+        if (tapping() && wrongLink(self)) return refused();
+        return Reflect.apply(t, self, args);
+      },
+    });
+    EventTarget.prototype.dispatchEvent = new Proxy(dispatch, {
+      apply(t, self, args) {
+        const ev = args[0];
+        if (tapping() && ev && ev.type === 'click' && wrongLink(self)) {
+          refused();
+          return false;
+        }
+        return Reflect.apply(t, self, args);
+      },
+    });
+  } catch {}
   const open = window.open;
   window.open = new Proxy(open, {
     apply(target, self, args) {
+      if (tapping()) {
+        refused();
+        return null;
+      }
       const active = navigator.userActivation ? navigator.userActivation.isActive : true;
       const url = args[0] == null ? '' : String(args[0]);
       if (!active) return null;

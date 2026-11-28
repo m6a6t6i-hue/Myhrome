@@ -143,6 +143,8 @@ browser.tabs.onRemoved.addListener((id) => pages.delete(id));
 
 browser.runtime.onMessage.addListener(async (m, sender) => {
   if (!m || !sender.tab || !/^https?:/.test(sender.url || '')) return;
+  // a tap on a video: MainActivity refuses new windows and cross-site navigation for a moment
+  if (m.type === 'tap-guard') return send({ type: 'tap-guard', on: !!m.on, url: sender.url });
   await whenReady;
   const tabId = sender.tab.id,
     frameId = sender.frameId || 0;

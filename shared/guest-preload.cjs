@@ -33,6 +33,7 @@ if (web)
       return mainWorld(fn ? '(' + fn.toString() + ')()' : code).then((r) => !!r);
     },
     onBlocked: (cb) => ipcRenderer.on('myhrome:blocked', (_e, urls) => Array.isArray(urls) && cb(urls)),
+    armTap: (on) => ipcRenderer.send('myhrome:tap-guard', !!on),
   });
 
 // 3. Video / audio context menu.

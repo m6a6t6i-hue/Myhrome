@@ -86,6 +86,13 @@ function save() {
 function tab() {
   return tabs.get(active);
 }
+function sameSite(a, b) {
+  try {
+    return shared.siteOf(new URL(a).hostname) === shared.siteOf(new URL(b).hostname);
+  } catch {
+    return false;
+  }
+}
 function wcTab(id) {
   return [...tabs.values()].find((x) => x.wc.id === id);
 }
@@ -230,6 +237,12 @@ function newTab(url) {
   win.contentView.addChildView(view);
   view.setVisible(false);
   wc.setWindowOpenHandler(({ url, referrer }) => {
+    // a tap on a video never opens a window (click-jacking layers on players)
+    if (Date.now() < (t.tapUntil || 0)) {
+      t.count++;
+      push();
+      return { action: "deny" };
+    }
     // pop-ups and pop-unders pointing at ad networks never open
     const verdict = filtersReady && httpURL(url) ? filters.request({ url, type: "other", sourceUrl: referrer?.url || t.url }, t.url) : {};
     if (verdict.cancel || verdict.redirect) {
@@ -239,7 +252,12 @@ function newTab(url) {
     return { action: "deny" };
   });
   wc.on("will-navigate", (event, url) => {
-    if (!httpURL(url)) event.preventDefault();
+    if (!httpURL(url)) return event.preventDefault();
+    if (Date.now() < (t.tapUntil || 0) && !sameSite(url, t.url)) {
+      event.preventDefault();
+      t.count++;
+      push();
+    }
   });
   wc.on("will-redirect", (event, url) => {
     if (!httpURL(url)) event.preventDefault();
@@ -861,6 +879,10 @@ app.whenReady().then(() => {
     return { t, url, page: httpURL(t.url) || url, top: e.senderFrame === e.sender.mainFrame };
   }
   // Synchronous: the preload runs this before the page's own scripts.
+  ipcMain.on("myhrome:tap-guard", (e, on) => {
+    const t = wcTab(e.sender.id);
+    if (t) t.tapUntil = on ? Date.now() + 1600 : 0;
+  });
   ipcMain.on("myhrome:frame-start", (e, href) => {
     let code = "";
     try {
