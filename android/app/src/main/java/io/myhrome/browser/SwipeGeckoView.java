@@ -133,7 +133,9 @@ public class SwipeGeckoView extends GeckoView {
                     listener.rotateMove(deg, scale, mid(e, 0) - midX, mid(e, 1) - midY);
                     return true;
                 }
-                if (Math.abs(scale - 1) > 0.06f) release(e);
+                // a clear spread without much twist is a zoom; while the fingers also turn, keep waiting
+                if (Math.abs(scale - 1) > 0.08f && Math.abs(deg) < 7) release(e);
+                else if (Math.abs(scale - 1) > 0.3f) release(e);
                 return true;
             }
             release(null);
