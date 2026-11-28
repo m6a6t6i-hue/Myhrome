@@ -288,7 +288,9 @@ public class MainActivity extends Activity {
         TextView title=label(tabs.size()==1?"1 karta":tabs.size()+(tabs.size()<5?" karty":" kart"),18,TEXT);title.setTypeface(null,Typeface.BOLD);title.setPadding(dp(8),0,0,0);head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         head.addView(barIcon("private","Nowa karta prywatna",()->{dialog.dismiss();select(createTab(true,true));}),new LinearLayout.LayoutParams(dp(48),dp(48)));
         head.addView(barIcon("tab","Nowa karta",()->{dialog.dismiss();newTab(null);}),new LinearLayout.LayoutParams(dp(48),dp(48)));
-        page.addView(head,new LinearLayout.LayoutParams(-1,dp(56)));View shade=new View(this);shade.setBackgroundColor(RAISED);page.addView(shade,new LinearLayout.LayoutParams(-1,1));
+        page.addView(head,new LinearLayout.LayoutParams(-1,dp(56)));
+        // Android 15 draws this window edge to edge: the toolbar grows under the status bar, the grid ends above the navigation bar
+        page.setOnApplyWindowInsetsListener((v,ins)->{int topInset=ins.getSystemWindowInsetTop(),bottomInset=ins.getSystemWindowInsetBottom();head.setPadding(dp(4),topInset,dp(6),0);head.getLayoutParams().height=dp(56)+topInset;head.requestLayout();page.setPadding(0,0,0,bottomInset);return ins;});View shade=new View(this);shade.setBackgroundColor(RAISED);page.addView(shade,new LinearLayout.LayoutParams(-1,1));
         ScrollView scroll=new ScrollView(this);GridLayout grid=new GridLayout(this);grid.setColumnCount(2);grid.setPadding(dp(8),dp(4),dp(8),dp(24));scroll.addView(grid);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         int cardW=(getResources().getDisplayMetrics().widthPixels-dp(16))/2-dp(12),cardH=Math.round(cardW*1.42f);int delay=0;View focus=null;
         for(Tab t:new ArrayList<>(tabs)){FrameLayout card=new FrameLayout(this);GradientDrawable bg=background(PANEL,18);if(t==current)bg.setStroke(dp(3),ACCENT);else if(t.priv)bg.setStroke(dp(2),0xff8e7cc3);card.setBackground(bg);card.setClipToOutline(true);card.setElevation(dp(t==current?6:2));
