@@ -97,6 +97,8 @@ pages['/portal'] = `<!doctype html><html><head><style>.t9x::before{content:"REKL
 <div class="wp-inner-content"><a id="promo" class="wp-teaser-tile" href="/promo-1"><img src="/promo.png" width="375" height="210"><h3 class="wp-title">Cenowe szaleństwo na elektronikę</h3><span class="lbl">MAT. PROMOCYJNY</span></a></div>
 <div class="wp-teasers-grid"><div><a id="sponsored" class="wp-tile-small" href="/s-1"><img src="/s.png" width="120" height="80"><div class="wp-tile-small-text"><span>Mat. Sponsorowany</span>Kredyt bez tajemnic</div></a></div><div><a id="regular" class="wp-tile-small" href="/n-1"><img src="/n.png" width="120" height="80"><div class="wp-tile-small-text"><span>Wiadomości</span>Zwykła wiadomość</div></a></div></div>
 <style>.bk::before{content:"\\2060REKLAMA\\2060";display:block;font-size:10px}</style><div class="bookmaker-ranking-widget bk" id="bk"><a href="https://bukmacher-test.pl/1">Bukmacher 1</a><a href="https://bukmacher-test.pl/2">Bukmacher 2</a><a href="https://bukmacher-test.pl/3">Bukmacher 3</a><a href="https://bukmacher-test.pl/4">Bukmacher 4</a><a href="https://bukmacher-test.pl/5">Bukmacher 5</a></div>
+<div class="list"><article class="tile" id="gz-ad"><a href="https://geely-test.pl/"><div class="tile__img"><img src="/g.png" width="140" height="90"></div><div class="tile__content"><h2 class="tile__title">Nowy SUV w salonach</h2><div class="tile__extra-info"><span class="tile__signature">REKLAMA GEELY</span></div></div></a></article>
+<article class="tile" id="gz-news"><a href="/n-2"><div class="tile__img"><img src="/n2.png" width="140" height="90"></div><div class="tile__content"><h2 class="tile__title">Wiadomość z kraju</h2><div class="tile__extra-info"><span class="tile__signature">Wiadomości</span></div></div></a></article></div>
 <footer><a id="foot" href="/biuro-ogloszen">Reklama</a></footer>
 </main>
 <script>
@@ -206,6 +208,8 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       assert.ok((await h('#foot')) > 5, 'footer link "Reklama" stays');
       assert.equal(await page.$eval('#panel-premium', (e) => getComputedStyle(e).display), 'none', 'sticky top panel creative removed');
       assert.equal(await h('#promo'), 0, '"MAT. PROMOCYJNY" tile removed');
+      assert.equal(await h('#gz-ad'), 0, '"REKLAMA GEELY" tile (article) removed');
+      assert.ok((await h('#gz-news')) > 80, 'news tile (article) next to it stays');
       assert.equal(await h('#bk'), 0, 'block labelled by the site itself (::before REKLAMA with invisible joiners) removed');
       assert.equal(await h('#sponsored'), 0, '"Mat. Sponsorowany" tile removed');
       assert.ok((await h('#regular img')) > 50, 'regular tile next to it stays');

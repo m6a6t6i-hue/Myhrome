@@ -37,6 +37,8 @@ const CONTAINERS = 'div,aside,section,figure,ins,span,p,small,label,center,li';
 // Labels that mark a creative next to them. Portals with randomized class names (wp.pl, money.pl, o2.pl) are
 // recognized by these and by the metadata scripts their ad server puts inside the creative.
 const AD_LABEL = /^(?:reklama|koniec reklamy|advertisement|anzeige|werbung|sponsored|sponsorowane|sponsorowany|(?:mat\.?|materiał) ?(?:sponsorowany|promocyjny|partnera|reklamowy)|artykuł (?:sponsorowany|partnera|promocyjny)|treść sponsorowana|wpis sponsorowany)$/i;
+// "REKLAMA GEELY", "reklama audi": a signature naming the advertiser (gazeta.pl tiles)
+const AD_SIGNATURE = /^reklama(?:\s*[:|·–-]\s*|\s+)[\p{L}\d][\p{L}\d&.' -]{1,24}$/iu;
 const CREATIVE_META = 'script[data-advertiser-id],script[data-creative-id],[data-dv-view],[data-ad-position][data-creative-id]';
 const CREATIVE = 'img,iframe,video,canvas,picture,object,embed';
 const CONTENT =
@@ -166,7 +168,8 @@ function startCleanup(doc = document, options = {}) {
   // 'text' | 'pseudo' | 'meta' | null
   function adLabel(n) {
     if (n.matches(CREATIVE_META)) return 'meta';
-    if (n.childElementCount <= 2 && AD_LABEL.test(ownText(n))) {
+    const own = n.childElementCount <= 2 ? ownText(n) : '';
+    if (own && (AD_LABEL.test(own) || AD_SIGNATURE.test(own))) {
       // "Reklama" as a footer link is navigation; a label inside a teaser tile (picture + title) marks the tile
       const a = n.closest('a[href],button');
       if (a && (a === n || a.matches('button') || !a.querySelector('img,picture,video'))) return null;
@@ -205,32 +208,35 @@ function startCleanup(doc = document, options = {}) {
       if (r.height > 0 && r.height <= 1500 && !start.querySelector('h1,article,main')) return start;
     }
     for (let x = start.matches('script') ? start.parentElement : start, i = 0; x && x !== doc.body && x !== doc.documentElement && i < 10; x = x.parentElement, i++) {
-      if (x.matches('main,article,header,footer,nav,form,h1,h2,h3,h4,h5,h6')) break;
+      if (x.matches('main,header,footer,nav,form,h1,h2,h3,h4,h5,h6')) break;
       if (hidden.has(x)) {
         if (hidden.get(x)[2] !== 'slot' || root) break;
         continue;
       }
       const r = x.getBoundingClientRect();
+      // a teaser tile may be an <article>; a whole story never is
+      if (x.matches('article') && (r.height > 700 || x.querySelector('h1'))) break;
       if (!root) {
         if (r.height >= 40 && r.width >= 100 && creativeIn(x)) root = x;
         continue;
       }
       const rr = root.getBoundingClientRect();
-      if (r.height > rr.height + 90 || x.querySelector('h1,h2,h3,article') || links(x) > 3 || textOf(x).length > 400) break;
+      if (r.height > rr.height + 90 || links(x) > 3 || textOf(x).length > 400 || outside(x, root)) break;
       root = x;
     }
-    if (!root || root.querySelector('h1,h2,article,main') || links(root) > 3 || textOf(root).length > 400) return null;
+    if (!root || root.querySelector('h1,main,article') || root.querySelectorAll('h2,h3,h4').length > 1 || links(root) > 3 || textOf(root).length > 400) return null;
     return root.getBoundingClientRect().height <= 1200 ? root : null;
   }
-  // a picture or frame (maybe still loading) close to the label: wait for it before calling the slot empty
-  function nearCreative(n) {
-    for (let x = n, i = 0; x && x !== doc.body && i < 5; x = x.parentElement, i++)
-      for (const m of x.querySelectorAll(CREATIVE)) {
-        if (m.closest('[' + HIDDEN_ATTR + ']')) continue;
-        if (m.matches('iframe,img') && !m.getAttribute('src') && !m.hasAttribute('srcdoc') && !m.hasAttribute('srcset')) continue;
-        if (m.matches('iframe') && blockedUrls.has(m.src)) continue;
-        return true;
+  // x carries content of its own beyond root: other headings, stories or real pictures (not logos or icons)
+  function outside(x, root) {
+    for (const e of x.querySelectorAll('h1,h2,h3,h4,article,img,picture,video,iframe')) {
+      if (root.contains(e) || e === root) continue;
+      if (e.matches('img,picture')) {
+        const r = e.getBoundingClientRect();
+        if (e.getAttribute('role') === 'presentation' || (r.width < 130 && r.height < 70)) continue;
       }
+      return true;
+    }
     return false;
   }
   // Ad-server metadata sits inside the creative's own container. When geometry says nothing (fixed or sticky
@@ -246,6 +252,17 @@ function startCleanup(doc = document, options = {}) {
     }
     if (x.querySelector('h1,h2,h3,article,main') || links(x) > 4 || textOf(x).length > 400) return null;
     return x;
+  }
+  // a picture or frame (maybe still loading) close to the label: wait for it before calling the slot empty
+  function nearCreative(n) {
+    for (let x = n, i = 0; x && x !== doc.body && i < 5; x = x.parentElement, i++)
+      for (const m of x.querySelectorAll(CREATIVE)) {
+        if (m.closest('[' + HIDDEN_ATTR + ']')) continue;
+        if (m.matches('iframe,img') && !m.getAttribute('src') && !m.hasAttribute('srcdoc') && !m.hasAttribute('srcset')) continue;
+        if (m.matches('iframe') && blockedUrls.has(m.src)) continue;
+        return true;
+      }
+    return false;
   }
   function removed(n) {
     for (let x = n.closest('[' + HIDDEN_ATTR + ']'); x; x = x.parentElement && x.parentElement.closest('[' + HIDDEN_ATTR + ']'))
