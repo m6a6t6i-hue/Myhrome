@@ -207,6 +207,13 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       assert.ok((await h('.tiles')) > 20, 'news tiles stay');
       assert.ok((await h('#foot')) > 5, 'footer link "Reklama" stays');
       assert.equal(await page.$eval('#panel-premium', (e) => getComputedStyle(e).display), 'none', 'sticky top panel creative removed');
+      await page.evaluate(() => {
+        const p = document.getElementById('panel-premium');
+        p.style.cssText = 'position:sticky;top:0;display:block';
+        p.removeAttribute('data-myhrome-hidden');
+      });
+      await page.waitForTimeout(300);
+      assert.equal(await page.$eval('#panel-premium', (e) => getComputedStyle(e).display), 'none', 'stays removed when the page rewrites its style');
       assert.equal(await h('#promo'), 0, '"MAT. PROMOCYJNY" tile removed');
       assert.equal(await h('#gz-ad'), 0, '"REKLAMA GEELY" tile (article) removed');
       assert.ok((await h('#gz-news')) > 80, 'news tile (article) next to it stays');

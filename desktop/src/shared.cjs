@@ -79,6 +79,7 @@ var require_shield_core = __commonJS({
           if (r.styles) styles.push(r.styles);
           if (Array.isArray(r.extended)) out.extended.push(...r.extended);
         }
+        if (initial) styles.push('[data-myhrome-hidden]:not([data-myhrome-hidden="slot"]){display:none!important}');
         out.styles = styles.join("\n");
         return out;
       }

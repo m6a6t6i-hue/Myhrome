@@ -534,7 +534,15 @@ function startCleanup(doc = document, options = {}) {
     scheduleConsent(cookies ? 1500 : 0);
     observer = new w.MutationObserver((rs) => {
       for (const r of rs) {
-        if (r.type === 'attributes' && (r.attributeName === HIDDEN_ATTR || (r.attributeName === 'style' && hidden.has(r.target)))) continue;
+        if (r.type === 'attributes' && (r.attributeName === HIDDEN_ATTR || (r.attributeName === 'style' && hidden.has(r.target)))) {
+          // the page rewrote the style or our mark of something we removed: put it back
+          const old = hidden.get(r.target);
+          if (old && old[2] !== 'slot') {
+            if (r.target.style.getPropertyValue('display') !== 'none' || r.target.style.getPropertyPriority('display') !== 'important') r.target.style.setProperty('display', 'none', 'important');
+            if (r.target.getAttribute(HIDDEN_ATTR) !== old[2]) r.target.setAttribute(HIDDEN_ATTR, old[2]);
+          }
+          continue;
+        }
         if (r.addedNodes.length) for (const n of r.addedNodes) enqueue(n.nodeType === 1 ? n : n.parentElement);
         else enqueue(r.target.nodeType === 1 ? r.target : r.target.parentElement);
       }
@@ -546,7 +554,7 @@ function startCleanup(doc = document, options = {}) {
       subtree: true,
       attributes: true,
       characterData: true,
-      attributeFilter: ['class', 'id', 'style', 'src', 'hidden', 'open'],
+      attributeFilter: ['class', 'id', 'style', 'src', 'hidden', 'open', HIDDEN_ATTR],
     });
     w.addEventListener('load', () => {
       enqueue(doc.body);

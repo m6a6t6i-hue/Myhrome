@@ -85,6 +85,8 @@ function createShield({ Request, parse, ads, annoyances }) {
       if (r.styles) styles.push(r.styles);
       if (Array.isArray(r.extended)) out.extended.push(...r.extended);
     }
+    // elements removed by page-cleanup stay removed even if the page rewrites their style (user origin wins)
+    if (initial) styles.push('[data-myhrome-hidden]:not([data-myhrome-hidden="slot"]){display:none!important}');
     out.styles = styles.join('\n');
     return out;
   }
