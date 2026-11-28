@@ -16,7 +16,17 @@ def obtain(url,name):
     return destination
 
 runtime=obtain(f'https://github.com/electron/electron/releases/download/v{electron}/electron-v{electron}-win32-x64.zip','electron-win.zip')
-encoder=obtain('https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip','ffmpeg-win.zip')
+# FFmpeg: BtbN LGPL shared build (release branch), verified against the checksums.sha256 published with it.
+# The 'latest' asset is rebuilt daily, so it is verified per download instead of pinned.
+ffbase='https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/'
+ffname=os.environ.get('MYHROME_FFMPEG_ASSET','ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip')
+encoder=cache/'ffmpeg-win.zip'
+if not encoder.exists() or os.environ.get('MYHROME_REFRESH_FFMPEG'):
+    ffsums=urllib.request.urlopen(ffbase+'checksums.sha256',timeout=60).read().decode()
+    ffexpected=next(l.split()[0] for l in ffsums.splitlines() if l.strip().endswith(' '+ffname))
+    ffdata=urllib.request.urlopen(ffbase+ffname,timeout=600).read()
+    if hashlib.sha256(ffdata).hexdigest()!=ffexpected.lower():raise RuntimeError('FFmpeg archive checksum mismatch')
+    encoder.write_bytes(ffdata)
 # yt-dlp changes often (sites change), so the newest release is bundled and verified against its published SHA2-256SUMS.
 # Myhrome updates its own copy at runtime (yt-dlp -U), so an older bundled file is fine too.
 ytdlp=cache/'yt-dlp.exe'
@@ -33,7 +43,7 @@ if hashlib.sha256(runtime.read_bytes()).hexdigest()!=expected:
 pins_path=project/'tools/build-inputs.json'
 if pins_path.exists():
     pins=json.loads(pins_path.read_text())
-    if hashlib.sha256(encoder.read_bytes()).hexdigest()!=pins['ffmpeg-win.zip']:
+    if pins.get('ffmpeg-win.zip') and hashlib.sha256(encoder.read_bytes()).hexdigest()!=pins['ffmpeg-win.zip']:
         raise RuntimeError('The upstream FFmpeg asset changed. Use the FFmpeg runtime supplied with this release, or explicitly update the pinned dependency and source archives.')
 folder=output/f'Myhrome_{package["version"]}_Windows_x64'
 folder.mkdir(exist_ok=True)
