@@ -231,6 +231,7 @@ function renderPanel() {
   }
   if (p === "downloads") {
     if (!state.downloads.length) body.append(node("p", "Zapisane materiały pojawią się tutaj.", "muted"));
+    else if (state.downloads.some((d) => ["completed", "cancelled", "interrupted"].includes(d.status))) body.append(button("Wyczyść listę zakończonych", () => cmd("forget-finished")));
     const labels = {
       progress: "Zapisywanie",
       progressing: "Pobieranie",
@@ -255,8 +256,12 @@ function renderPanel() {
       e.append(bar);
       if (d.error) e.append(node("p", d.error, "error"));
       const actions = node("div", null, "actions");
-      if (d.status === "completed") actions.append(button("Pokaż w folderze", () => cmd("reveal", d.id)));
-      else if (!["cancelled", "interrupted"].includes(d.status)) {
+      if (d.status === "completed") {
+        actions.append(button("Pokaż w folderze", () => cmd("reveal", d.id)));
+        actions.append(button("Usuń plik", () => confirm("Przenieść „" + d.name + "” do kosza?") && cmd("delete-file", d.id)));
+        actions.append(button("Usuń z listy", () => cmd("forget", d.id)));
+      } else if (["cancelled", "interrupted"].includes(d.status)) actions.append(button("Usuń z listy", () => cmd("forget", d.id)));
+      else {
         if (d.pausable) actions.append(button(d.status === "paused" ? "Wznów" : "Wstrzymaj", () => cmd("pause", d.id)));
         actions.append(button("Anuluj", () => cmd("cancel", d.id)));
       }

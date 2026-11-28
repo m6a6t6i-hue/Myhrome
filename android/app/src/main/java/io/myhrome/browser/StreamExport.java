@@ -15,8 +15,8 @@ final class StreamExport {
   HandlerThread thread=new HandlerThread("Myhrome media export");thread.start();Handler h=new Handler(thread.getLooper());CountDownLatch done=new CountDownLatch(1);Transformer[] t={null};Exception[] error={null};
   h.post(()->{try{DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setConnectTimeoutMs(18000).setReadTimeoutMs(25000);
    if(MediaRules.http(ref))http.setDefaultRequestProperties(Collections.singletonMap("Referer",ref));
-   DefaultAssetLoaderFactory loader=new DefaultAssetLoaderFactory(ctx,new DefaultDecoderFactory.Builder(ctx).build(),Clock.DEFAULT,new DefaultMediaSourceFactory(http),new DataSourceBitmapLoader.Builder(ctx).build());
-   t[0]=new Transformer.Builder(ctx).setLooper(thread.getLooper()).setAssetLoaderFactory(loader).addListener(new Transformer.Listener(){
+   DefaultAssetLoaderFactory loader=new DefaultAssetLoaderFactory(ctx,new DefaultDecoderFactory.Builder(ctx).build(),Clock.DEFAULT,new DefaultMediaSourceFactory(new DefaultDataSource.Factory(ctx,http)),new DataSourceBitmapLoader.Builder(ctx).build());
+   t[0]=new Transformer.Builder(ctx).setLooper(thread.getLooper()).setMaxDelayBetweenMuxerSamplesMs(C.TIME_UNSET).setAssetLoaderFactory(loader).addListener(new Transformer.Listener(){
     @Override public void onCompleted(Composition c,ExportResult r){done.countDown();}
     @Override public void onError(Composition c,ExportResult r,ExportException e){error[0]=new IOException("Nie udało się zapisać strumienia ("+e.getErrorCodeName()+").",e);done.countDown();}
    }).build();MediaItem item=new MediaItem.Builder().setUri(url).setMimeType(mime).build();t[0].start(new EditedMediaItem.Builder(item).setRemoveVideo(audio).build(),out.getAbsolutePath());

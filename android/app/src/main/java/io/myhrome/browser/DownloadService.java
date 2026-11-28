@@ -63,6 +63,48 @@ public final class DownloadService extends Service {
         response.setReadTimeoutMillis(30000);
         if(response.statusCode<200||response.statusCode>=300||response.body==null){close(response);throw new IOException("Źródło odrzuciło pobieranie ("+response.statusCode+")");}return response;
     }
+    // --- HLS to disk ------------------------------------------------------------------------
+    static String attr(String line,String name){java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:^|[:,])"+name+"=(\"([^\"]*)\"|([^,]*))").matcher(line);if(!m.find())return null;return m.group(2)!=null?m.group(2):m.group(3);}
+    static String resolve(String base,String ref){try{return new java.net.URL(new java.net.URL(base),ref).toString();}catch(Exception e){return ref;}}
+    static String ext(String url){String path=Uri.parse(url).getPath();if(path==null)return ".bin";java.util.regex.Matcher m=java.util.regex.Pattern.compile("\\.([A-Za-z0-9]{1,5})$").matcher(path);return m.find()?"."+m.group(1).toLowerCase(Locale.ROOT):".bin";}
+    static void deleteTree(File f){if(f==null)return;File[] list=f.listFiles();if(list!=null)for(File c:list)deleteTree(c);f.delete();}
+    private File localHls(Task task,String url,String text,File dir)throws Exception{
+        LinkedHashMap<String,String> files=new LinkedHashMap<>();File top;
+        if(text.contains("#EXT-X-STREAM-INF")){
+            String[] lines=text.split("\\r?\\n");String inf=null,uri=null;long best=-1;
+            for(int i=0;i<lines.length;i++){String l=lines[i].trim();if(!l.startsWith("#EXT-X-STREAM-INF:"))continue;String u=null;for(int k=i+1;k<lines.length;k++){String n=lines[k].trim();if(n.isEmpty()||n.startsWith("#"))continue;u=n;break;}if(u==null)continue;long bw=0;try{bw=Long.parseLong(attr(l,"BANDWIDTH"));}catch(Exception ignored){}if(bw>best){best=bw;inf=l;uri=u;}}
+            if(uri==null)throw new IOException("Pusty manifest");
+            String group=attr(inf,"AUDIO"),audio=null;
+            if(group!=null)for(String raw:lines){String l=raw.trim();if(l.startsWith("#EXT-X-MEDIA:")&&"AUDIO".equals(attr(l,"TYPE"))&&group.equals(attr(l,"GROUP-ID"))&&attr(l,"URI")!=null&&(audio==null||"YES".equals(attr(l,"DEFAULT"))))audio=attr(l,"URI");}
+            String video=resolve(url,uri);localMedia(task,video,manifest(task,video),"v",dir,files);
+            StringBuilder master=new StringBuilder("#EXTM3U\n#EXT-X-VERSION:6\n");String stream=inf.replaceAll(",?(SUBTITLES|CLOSED-CAPTIONS|AUDIO)=(\"[^\"]*\"|[^,]*)","").replace("#EXT-X-STREAM-INF:,","#EXT-X-STREAM-INF:");
+            if(audio!=null){String a=resolve(url,audio);localMedia(task,a,manifest(task,a),"a",dir,files);master.append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"a.m3u8\"\n");stream+=",AUDIO=\"aud\"";}
+            master.append(stream).append("\nv.m3u8\n");top=new File(dir,"master.m3u8");try(Writer w=new OutputStreamWriter(new FileOutputStream(top),"UTF-8")){w.write(master.toString());}
+        }else{localMedia(task,url,text,"v",dir,files);top=new File(dir,"v.m3u8");}
+        fetchAll(task,files,dir);return top;
+    }
+    private void localMedia(Task task,String url,String text,String prefix,File dir,LinkedHashMap<String,String> files)throws Exception{
+        if(!text.contains("#EXT-X-ENDLIST"))throw new IOException("Transmisję na żywo można nagrać.");
+        StringBuilder out=new StringBuilder();
+        for(String raw:text.split("\\r?\\n")){String t=raw.trim();
+            if(t.startsWith("#EXT-X-KEY")||t.startsWith("#EXT-X-MAP")){String u=attr(t,"URI");if(u!=null&&!u.startsWith("data:")){if(t.contains("SAMPLE-AES")||!MediaRules.http(resolve(url,u)))throw new IOException("Materiał chroniony.");String abs=resolve(url,u);String name=files.get(abs);if(name==null){name=prefix+"_"+files.size()+(t.startsWith("#EXT-X-KEY")?".key":ext(abs));files.put(abs,name);}t=t.replace("URI=\""+u+"\"","URI=\""+name+"\"");}}
+            else if(!t.isEmpty()&&!t.startsWith("#")){String abs=resolve(url,t);String name=files.get(abs);if(name==null){name=prefix+"_"+files.size()+ext(abs);files.put(abs,name);}t=name;}
+            out.append(t).append('\n');}
+        try(Writer w=new OutputStreamWriter(new FileOutputStream(new File(dir,prefix+".m3u8")),"UTF-8")){w.write(out.toString());}
+    }
+    private void fetchAll(Task task,LinkedHashMap<String,String> files,File dir)throws Exception{
+        java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(4);java.util.concurrent.atomic.AtomicInteger done=new java.util.concurrent.atomic.AtomicInteger();int total=files.size();ArrayList<java.util.concurrent.Future<?>> jobs=new ArrayList<>();
+        try{for(Map.Entry<String,String> e:files.entrySet())jobs.add(pool.submit(()->{fetchOne(task,e.getKey(),new File(dir,e.getValue()));int n=done.incrementAndGet();if(n%4==0||n==total)update(task,"Pobieranie strumienia · "+(n*90/Math.max(1,total))+"%");return null;}));
+            for(java.util.concurrent.Future<?> f:jobs){try{f.get();}catch(java.util.concurrent.ExecutionException x){Throwable c=x.getCause();if(c instanceof Exception)throw (Exception)c;throw new IOException(c);}}}
+        finally{pool.shutdownNow();}
+    }
+    private void fetchOne(Task task,String url,File target)throws Exception{
+        Exception last=null;
+        for(int attempt=0;attempt<5;attempt++){if(task.cancelled)throw new InterruptedIOException("Anulowano");
+            try{WebResponse r=fetch(task,url);try(InputStream in=r.body;OutputStream out=new FileOutputStream(target)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(task.cancelled)throw new InterruptedIOException("Anulowano");out.write(b,0,n);}}return;}
+            catch(InterruptedIOException e){throw e;}catch(Exception e){last=e;Thread.sleep(700L*(attempt+1));}}
+        throw new IOException("Segment nie dał się pobrać po 5 próbach",last);
+    }
     private void copy(Task task,InputStream input,OutputStream output)throws Exception{
         task.input=input;byte[] buffer=new byte[128*1024];try(input){int count;while((count=input.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException("Anulowano");output.write(buffer,0,count);task.received+=count;update(task,String.format(Locale.ROOT,"%.1f MB",task.received/1048576.0));}}finally{task.input=null;}
     }
@@ -98,7 +140,16 @@ public final class DownloadService extends Service {
                 if(manifestText.contains("ContentProtection")||manifestText.contains("METHOD=SAMPLE-AES"))throw new IOException("Materiał chroniony.");
                 if(hls&&!manifestText.contains("#EXT-X-ENDLIST")&&!manifestText.contains("#EXT-X-STREAM-INF")||manifestText.matches("(?is).*type\\s*=\\s*['\"]dynamic['\"].*"))throw new IOException("Transmisję na żywo można nagrać.");
                 boolean audio="audio".equals(task.mode);temporary=File.createTempFile("myhrome-export-",".mp4",getCacheDir());
-                StreamExport.run(this,task.url,task.referer,hls?"application/x-mpegURL":"application/dash+xml",temporary,audio,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,"Zapis strumienia · "+p+"%");}});
+                File local=null,parts=null;
+                if(hls){
+                    // HLS: fetch every segment to disk first (parallel, with retries), then build the MP4 from disk.
+                    // Assembling straight from the network stalls on slow or separate audio tracks (MUXING_TIMEOUT).
+                    parts=new File(getCacheDir(),"myhrome-hls-"+task.id+"-"+System.nanoTime());parts.mkdirs();
+                    try{local=localHls(task,task.url,manifestText,parts);}catch(InterruptedIOException e){deleteTree(parts);throw e;}catch(IOException e){if(e.getMessage()!=null&&(e.getMessage().contains("chroniony")||e.getMessage().contains("żywo")))throw e;android.util.Log.w("MyhromeDownload","local HLS failed, streaming directly",e);deleteTree(parts);parts=null;local=null;}
+                }
+                final boolean fromDisk=local!=null;
+                try{StreamExport.run(this,fromDisk?Uri.fromFile(local).toString():task.url,task.referer,hls?"application/x-mpegURL":"application/dash+xml",temporary,audio,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,"Zapis strumienia · "+(fromDisk?90+p/10:p)+"%");}});}
+                finally{if(parts!=null)deleteTree(parts);}
                 mime=audio?"audio/mp4":"video/mp4";task.total=temporary.length();destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException("Brak dostępu do pliku.");copy(task,new FileInputStream(temporary),out);}
             }else{
                 WebResponse response=task.response!=null?task.response:fetch(task,task.url);task.response=null;

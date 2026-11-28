@@ -1,5 +1,16 @@
 "use strict";
-const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell } = require("electron");
+const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, nativeTheme } = require("electron");
+// day / night follows the system; pages see the same through prefers-color-scheme
+nativeTheme.themeSource = "system";
+function titleBar() {
+  return nativeTheme.shouldUseDarkColors ? { color: "#2a2b2e", symbolColor: "#e8eaed", height: 38 } : { color: "#ededf0", symbolColor: "#35383c", height: 38 };
+}
+nativeTheme.on("updated", () => {
+  try {
+    win?.setTitleBarOverlay(titleBar());
+    win?.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#1f2023" : "#ffffff");
+  } catch {}
+});
 const fs = require("node:fs"),
   path = require("node:path");
 const { Worker } = require("node:worker_threads");
@@ -346,7 +357,12 @@ function closeTab(id) {
   win.contentView.removeChildView(t.view);
   t.wc.close();
   tabs.delete(id);
-  if (!tabs.size) newTab();
+  // closing the last tab closes the browser, like Chrome
+  if (!tabs.size) {
+    saveNow();
+    setImmediate(() => win?.close());
+    return;
+  }
   else if (active === id) select([...tabs.keys()].at(-1));
   layout();
   push();
@@ -694,6 +710,29 @@ async function command(event, cmd, arg) {
       else if (!grabber.cancel(arg)) converter.cancel(arg);
       break;
     }
+    case "forget": {
+      const d = downloads.get(arg);
+      if (d && !d.item?.getState?.().includes?.("progress")) downloads.delete(arg);
+      push();
+      break;
+    }
+    case "forget-finished":
+      for (const [id, d] of downloads) if (["completed", "cancelled", "interrupted"].includes(d.status)) downloads.delete(id);
+      push();
+      break;
+    case "delete-file": {
+      const d = downloads.get(arg);
+      if (d?.status === "completed" && d.file) {
+        try {
+          await shell.trashItem(d.file);
+          downloads.delete(arg);
+        } catch (e) {
+          d.error = "Nie udało się usunąć pliku: " + String(e?.message || e);
+        }
+      }
+      push();
+      break;
+    }
     case "reveal": {
       const d = downloads.get(arg);
       if (d?.status === "completed" && d.file) shell.showItemInFolder(d.file);
@@ -797,9 +836,9 @@ app.whenReady().then(() => {
     height: 870,
     minWidth: 980,
     minHeight: 620,
-    backgroundColor: "#ffffff",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#1f2023" : "#ffffff",
     titleBarStyle: "hidden",
-    titleBarOverlay: { color: "#ededf0", symbolColor: "#35383c", height: 38 },
+    titleBarOverlay: titleBar(),
     autoHideMenuBar: true,
     icon: path.join(__dirname, "icon.png"),
     webPreferences: { ...prefs, preload: path.join(__dirname, "preload.cjs") },
