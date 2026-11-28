@@ -509,8 +509,8 @@ function renderSettings(body) {
   toggle(safe, "Tylko HTTPS", "Strony bez szyfrowania otwierają się dopiero po ostrzeżeniu", state.httpsOnly, (on) => cmd("set", { key: "httpsOnly", value: on }));
   choice(
     safe,
-    "Blokada Windows Hello",
-    [["off", "Wyłączona"], ["passwords", "Hasła"], ["start", "Hasła i uruchomienie"]],
+    "Windows Hello",
+    [["off", "Wyłączone"], ["passwords", "Hasła"], ["start", "Hasła i start"]],
     state.lock,
     async (v) => {
       await cmd("set", { key: "lock", value: v });
