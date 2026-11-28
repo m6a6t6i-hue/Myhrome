@@ -152,6 +152,8 @@ async function open(browser, url, extra = '', shield = defaultShield) {
   });
   const page = await context.newPage();
   await page.goto(url);
+  // like a person, interact once the loading veil is gone (tests of the veil itself pass keepVeil)
+  if (!open.keepVeil) await page.waitForFunction(() => !document.querySelector('myhrome-veil'), null, { timeout: 7000 }).catch(() => {});
   return { page, context, opened };
 }
 
@@ -233,7 +235,9 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
     });
 
     await t.test('loading veil: page blurred under the favicon spinner while ads go, then sharp and clickable', async () => {
+      open.keepVeil = true;
       const { page, context } = await open(browser, SITE + 'portal');
+      open.keepVeil = false;
       const early = await page.evaluate(() => ({
         veil: document.documentElement.getAttribute('data-myhrome-veil'),
         host: !!document.querySelector('myhrome-veil'),
