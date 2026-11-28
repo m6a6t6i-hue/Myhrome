@@ -1,0 +1,27 @@
+package io.myhrome.browser;
+import android.content.Context;
+import android.os.*;
+import androidx.media3.common.*;
+import androidx.media3.common.util.Clock;
+import androidx.media3.datasource.*;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.transformer.*;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+final class StreamExport {
+ interface Status {boolean cancelled();void progress(int p);}
+ static void run(Context ctx,String url,String ref,String mime,File out,boolean audio,Status status)throws Exception{
+  HandlerThread thread=new HandlerThread("Myhrome media export");thread.start();Handler h=new Handler(thread.getLooper());CountDownLatch done=new CountDownLatch(1);Transformer[] t={null};Exception[] error={null};
+  h.post(()->{try{DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setConnectTimeoutMs(18000).setReadTimeoutMs(25000);
+   if(MediaRules.http(ref))http.setDefaultRequestProperties(Collections.singletonMap("Referer",ref));
+   DefaultAssetLoaderFactory loader=new DefaultAssetLoaderFactory(ctx,new DefaultDecoderFactory.Builder(ctx).build(),Clock.DEFAULT,new DefaultMediaSourceFactory(http),new DataSourceBitmapLoader.Builder(ctx).build());
+   t[0]=new Transformer.Builder(ctx).setLooper(thread.getLooper()).setAssetLoaderFactory(loader).addListener(new Transformer.Listener(){
+    @Override public void onCompleted(Composition c,ExportResult r){done.countDown();}
+    @Override public void onError(Composition c,ExportResult r,ExportException e){error[0]=new IOException("Nie udało się zapisać strumienia ("+e.getErrorCodeName()+").",e);done.countDown();}
+   }).build();MediaItem item=new MediaItem.Builder().setUri(url).setMimeType(mime).build();t[0].start(new EditedMediaItem.Builder(item).setRemoveVideo(audio).build(),out.getAbsolutePath());
+  }catch(Exception e){error[0]=e;done.countDown();}});
+  try{while(!done.await(400,TimeUnit.MILLISECONDS)){if(status.cancelled())throw new InterruptedIOException("Anulowano");h.post(()->{if(t[0]!=null){ProgressHolder p=new ProgressHolder();if(t[0].getProgress(p)==Transformer.PROGRESS_STATE_AVAILABLE)status.progress(p.progress);}});}if(error[0]!=null)throw error[0];}
+  finally{CountDownLatch stopped=new CountDownLatch(1);h.post(()->{try{if(t[0]!=null)t[0].cancel();}finally{stopped.countDown();thread.quitSafely();}});stopped.await(10,TimeUnit.SECONDS);}
+ }
+}

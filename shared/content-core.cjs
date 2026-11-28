@@ -1,0 +1,100 @@
+'use strict';
+// Everything that runs inside each page frame, shared by the Windows preload and the Android content script.
+const { startCleanup } = require('./page-cleanup.cjs');
+const { createExtended } = require('./extended.cjs');
+const { startConsent } = require('./consent.cjs');
+
+// host: {
+//   status() -> Promise<{ads, cookies, consentMode} | null>
+//   cosmetics({initial, classes, ids, hrefs}) -> Promise<{styles?, extended?}>
+//   insertCSS?(css)                       (omit when the host injects styles itself)
+//   consentInit(url, mainFrame) -> Promise<initResp | null>
+//   evaluate(code, snippetId) -> Promise<any>
+//   onBlocked(listener(urls[]))
+//   AutoConsent                            (the library class)
+// }
+function startContent(host) {
+  if (!/^https?:$/.test(location.protocol)) return;
+  let stopped = false,
+    cleanup = null,
+    extended = null,
+    timer = null,
+    initial = true,
+    observer = null;
+  const early = [];
+  const seen = { classes: new Set(), ids: new Set(), hrefs: new Set() };
+
+  host.onBlocked?.((urls) => {
+    if (cleanup) cleanup.collapse(urls);
+    else early.push(...urls);
+  });
+
+  function apply(result) {
+    if (!result) return;
+    if (result.styles && host.insertCSS) host.insertCSS(result.styles);
+    if (result.extended?.length) (extended ||= createExtended(document)).add(result.extended);
+  }
+
+  async function scanDom() {
+    timer = null;
+    if (stopped) return;
+    const lists = { classes: [], ids: [], hrefs: [] };
+    let budget = 900;
+    for (const e of document.querySelectorAll('[class],[id],a[href]')) {
+      if (budget <= 0) break;
+      const pairs = [
+        ['classes', e.classList ? [...e.classList] : []],
+        ['ids', [e.id]],
+        ['hrefs', [e.getAttribute('href')]],
+      ];
+      for (const [key, values] of pairs)
+        for (const value of values)
+          if (value && value.length < 256 && !seen[key].has(value)) {
+            seen[key].add(value);
+            lists[key].push(value);
+            budget--;
+          }
+    }
+    if (!initial && !lists.classes.length && !lists.ids.length && !lists.hrefs.length) return;
+    try {
+      apply(await host.cosmetics({ initial, ...lists }));
+    } catch {}
+    initial = false;
+  }
+  const schedule = () => {
+    if (!timer && !stopped) timer = setTimeout(scanDom, 200);
+  };
+
+  (async () => {
+    const status = await host.status().catch(() => null);
+    if (!status || stopped) return;
+    if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: host.evaluate });
+    if (!status.ads && !status.cookies) return;
+    scanDom();
+    observer = new MutationObserver(schedule);
+    observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
+    const begin = () => {
+      if (stopped) return;
+      cleanup = startCleanup(document, status);
+      if (early.length) cleanup.collapse(early.splice(0));
+      schedule();
+    };
+    if (document.body) begin();
+    else document.addEventListener('DOMContentLoaded', begin, { once: true });
+  })();
+
+  addEventListener(
+    'pagehide',
+    (e) => {
+      if (e.persisted) return;
+      stopped = true;
+      observer?.disconnect();
+      clearTimeout(timer);
+      cleanup?.();
+      extended?.stop();
+    },
+    { once: true },
+  );
+}
+
+module.exports = { startContent };

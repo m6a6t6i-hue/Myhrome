@@ -1,0 +1,47 @@
+'use strict';
+const {spawn} = require('node:child_process'); const {randomUUID} = require('node:crypto');
+const fs = require('node:fs'); const path = require('node:path');
+const {httpURL,nameFor,hlsManifest,cookieLines} = require('./core.cjs');
+function ffmpegPath() {
+  for (const root of [path.join(process.resourcesPath||'', 'bin'),path.join(__dirname,'..','bin')]) {
+    const file=path.join(root,process.platform==='win32'?'ffmpeg.exe':'ffmpeg');if(fs.existsSync(file))return file;
+  } return null;
+}
+async function textResponse(response, limit=2*1024*1024) {
+  if(!response.ok)throw Error('Źródło odrzuciło żądanie ('+response.status+').');
+  const reader=response.body.getReader();let length=0;const chunks=[];
+  try{for(;;){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>limit)throw Error('Manifest jest zbyt duży.');chunks.push(Buffer.from(value));}}
+  finally{await reader.cancel().catch(()=>{});}return Buffer.concat(chunks).toString('utf8');
+}
+async function inspect(session,source,referer,seen=new Set()) {
+  if(!httpURL(source))throw Error('Nieobsługiwany adres mediów.');if(seen.has(source))return {variants:[]};if(seen.size>=96)throw Error('Zbyt rozbudowany manifest strumienia.');seen.add(source);
+  const response=await session.fetch(source,{headers:referer?{Referer:referer}:{},signal:AbortSignal.timeout(20000)});const text=await textResponse(response);
+  if(text.trimStart().startsWith('#EXTM3U')){const result=hlsManifest(text,source);if(result.live)throw Error('Zapis transmisji na żywo nie jest dostępny w tej wersji.');for(const url of result.nested)await inspect(session,url,referer,seen);return result;}
+  if(/<(?:\w+:)?MPD\b/i.test(text)){if(/<(?:\w+:)?ContentProtection\b/i.test(text))throw Error('Materiał chroniony DRM. Zapis jest niedostępny.');if(/\btype\s*=\s*["']dynamic["']/i.test(text))throw Error('Zapis transmisji na żywo nie jest dostępny w tej wersji.');return {variants:[],duration:0};}
+  throw Error('Nie rozpoznano manifestu strumienia.');
+}
+function createConverter({session,dialog,window,downloads,changed}) {
+  const queue=[];let running=0;
+  function runNext(){while(running<2&&queue.length){const job=queue.shift();if(job.status==='cancelled')continue;running++;void run(job);}}
+  async function run(job){job.status='progress';changed();try{
+    if(job.kind==='stream')await inspect(session,job.url,job.referer);if(job.status==='cancelled')return;
+    const args=['-hide_banner','-loglevel','warning','-nostdin','-y','-rw_timeout','20000000','-protocol_whitelist','http,https,tcp,tls','-user_agent',session.getUserAgent()];
+    const cookies=cookieLines(await session.cookies.get({url:job.url}));if(cookies)args.push('-cookies',cookies);if(httpURL(job.referer))args.push('-referer',job.referer);args.push('-i',job.url);
+    if(job.mode==='mp3')args.push('-vn','-map','0:a:0','-c:a','libmp3lame','-b:a','320k');else if(job.mode==='audio')args.push('-vn','-map','0:a:0','-c:a','aac','-b:a','192k');else args.push('-c','copy','-sn','-dn');args.push('-progress','pipe:1',job.temp);
+    await new Promise((resolve,reject)=>{const child=spawn(ffmpegPath(),args,{windowsHide:true,stdio:['ignore','pipe','pipe'],shell:false});job.child=child;let diagnostics='';
+      child.stdout.setEncoding('utf8');child.stdout.on('data',data=>{const m=/out_time_us=(\d+)/.exec(data);if(m)job.seconds=Number(m[1])/1000000;try{job.received=fs.statSync(job.temp).size;}catch{}changed();});
+      child.stderr.setEncoding('utf8');child.stderr.on('data',data=>diagnostics=(diagnostics+data).slice(-4000));child.on('error',reject);child.on('close',code=>{delete job.child;if(job.status==='cancelled'||code===0)resolve();else reject(Error(/matches no streams|does not contain any stream/i.test(diagnostics)?'Źródło nie udostępnia wybranej ścieżki.':'Nie udało się zapisać materiału. Źródło mogło wygasnąć lub wymagać innego sposobu odtwarzania.'));});});
+    if(job.status==='cancelled')return;fs.renameSync(job.temp,job.file);job.received=fs.statSync(job.file).size;job.total=job.received;job.status='completed';
+  }catch(error){if(job.status!=='cancelled'){job.status='interrupted';job.error=error.message;}}finally{delete job.url;delete job.referer;if(job.status!=='completed')try{fs.rmSync(job.temp,{force:true});}catch{}running--;changed();runNext();}}
+  async function add(media,mode,referer,target){
+    if(!ffmpegPath())throw Error('Brak modułu FFmpeg w tej paczce.');if(!httpURL(media.url)||!['original','audio','mp3'].includes(mode))throw Error('Nieprawidłowe źródło lub format.');if(queue.length>=12)throw Error('Kolejka jest pełna. Poczekaj na zakończenie bieżących zadań.');
+    const extension=mode==='mp3'?'.mp3':mode==='audio'?'.m4a':'.mp4',base=nameFor(media.url).replace(/\.[a-z0-9]{2,6}$/i,'')||'media';
+    let file=target;if(!file){const choice=await dialog.showSaveDialog(window(),{title:'Zapisz '+(mode==='original'?'wideo':'audio'),defaultPath:base+extension,filters:[{name:mode==='mp3'?'MP3':mode==='audio'?'Audio M4A':'Wideo MP4',extensions:[extension.slice(1)]}]});if(choice.canceled||!choice.filePath)return;file=choice.filePath;}
+    const id=randomUUID(),temp=path.join(path.dirname(file),'.myhrome-'+id+extension);
+    const job={id,type:'convert',name:path.basename(file),url:media.url,referer,mode,kind:media.kind,file,temp,received:0,total:0,seconds:0,status:'queued',pausable:false};downloads.set(id,job);queue.push(job);changed();runNext();
+  }
+  function cancel(id){const job=downloads.get(id);if(job?.type==='convert'&&!['completed','interrupted'].includes(job.status)){job.status='cancelled';job.child?.kill();changed();}}
+  function stop(){for(const [id,job]of downloads)if(job.type==='convert')cancel(id);}
+  return {add,cancel,stop,inspect:(url,referer)=>inspect(session,url,referer)};
+}
+module.exports={ffmpegPath,textResponse,inspect,createConverter};

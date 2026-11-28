@@ -1,0 +1,150 @@
+'use strict';
+// Network, cosmetic and scriptlet decisions shared by the Windows main process and the Android background script.
+// Two engines: "ads" (ads, trackers, malware) and "annoyances" (cookie banners, newsletters, push prompts, widgets).
+// A site in "allow" gets no filtering at all. A site in "manual" keeps its cookie banner: annoyances and the
+// consent automation are skipped there, ad blocking stays on.
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
+
+function createShield({ Request, parse, ads, annoyances }) {
+  const allow = new Set(),
+    manual = new Set();
+  let consentMode = 'accept';
+
+  function engines(pageUrl) {
+    const h = hostOf(pageUrl);
+    if (!h || allow.has(h)) return [];
+    const list = [];
+    if (ads) list.push(ads);
+    if (annoyances && !manual.has(h)) list.push(annoyances);
+    return list;
+  }
+
+  // details: { url, type, sourceUrl, tabId?, requestId? } in either Electron or WebExtension vocabulary.
+  // pageUrl: the tab's top document, which decides site exceptions. sourceUrl: the requesting frame.
+  function request(details, pageUrl) {
+    const list = engines(pageUrl || details.sourceUrl || details.url);
+    if (!list.length) return {};
+    const req = Request.fromRawDetails({
+      url: details.url,
+      type: details.type || 'other',
+      sourceUrl: details.sourceUrl || '',
+      tabId: details.tabId,
+      requestId: details.requestId,
+    });
+    for (const engine of list) {
+      const r = engine.match(req);
+      if (r.redirect) return { redirect: r.redirect.dataUrl, filter: String(r.filter || '') };
+      if (r.match) return { cancel: true, filter: String(r.filter || '') };
+    }
+    return {};
+  }
+
+  function csp(details, pageUrl) {
+    const list = engines(pageUrl || details.url);
+    const parts = [];
+    for (const engine of list) {
+      const d = engine.getCSPDirectives(
+        Request.fromRawDetails({ url: details.url, type: details.type, sourceUrl: details.sourceUrl || details.url }),
+      );
+      if (d) parts.push(d);
+    }
+    return parts.join(';');
+  }
+
+  const bounded = (x) => (Array.isArray(x) ? x.filter((s) => typeof s === 'string' && s.length < 256).slice(0, 1024) : []);
+
+  // Styles and extended (procedural) selectors. Scripts are delivered separately and earlier, see scripts().
+  function cosmetics({ url, pageUrl, initial, classes, ids, hrefs }) {
+    const list = engines(pageUrl || url);
+    const out = { styles: '', extended: [] };
+    if (!list.length) return out;
+    const p = parse(url);
+    const styles = [];
+    for (const engine of list) {
+      const r = engine.getCosmeticsFilters({
+        url,
+        hostname: p.hostname || '',
+        domain: p.domain || '',
+        classes: bounded(classes),
+        ids: bounded(ids),
+        hrefs: bounded(hrefs),
+        getBaseRules: !!initial,
+        getRulesFromHostname: !!initial,
+        getRulesFromDOM: true,
+        getInjectionRules: false,
+        getExtendedRules: !!initial,
+      });
+      if (r.active === false) continue;
+      if (r.styles) styles.push(r.styles);
+      if (Array.isArray(r.extended)) out.extended.push(...r.extended);
+    }
+    out.styles = styles.join('\n');
+    return out;
+  }
+
+  // Scriptlets (+js(...) rules). Must run in the page's main world before page scripts.
+  function scripts(url, pageUrl) {
+    const list = engines(pageUrl || url);
+    if (!list.length) return [];
+    const p = parse(url);
+    const out = [];
+    for (const engine of list) {
+      const r = engine.getCosmeticsFilters({
+        url,
+        hostname: p.hostname || '',
+        domain: p.domain || '',
+        getBaseRules: false,
+        getRulesFromHostname: true,
+        getRulesFromDOM: false,
+        getInjectionRules: true,
+        getExtendedRules: false,
+      });
+      if (r.active !== false) out.push(...r.scripts);
+    }
+    return out;
+  }
+
+  function status(pageUrl) {
+    const h = hostOf(pageUrl);
+    return {
+      ads: !!h && !allow.has(h),
+      cookies: !!h && !allow.has(h) && !manual.has(h),
+      consentMode,
+    };
+  }
+
+  return {
+    allow,
+    manual,
+    request,
+    csp,
+    cosmetics,
+    scripts,
+    status,
+    setEngines(next) {
+      if (next.ads) ads = next.ads;
+      if (next.annoyances) annoyances = next.annoyances;
+    },
+    get consentMode() {
+      return consentMode;
+    },
+    set consentMode(v) {
+      consentMode = v === 'reject' ? 'reject' : 'accept';
+    },
+  };
+}
+
+// Script string run in the page's main world: wraps scriptlets so one failing rule cannot stop the others.
+function scriptletBundle(list) {
+  if (!list.length) return '';
+  return list.map((s) => 'try{(function(){\n' + s + '\n})()}catch(e){}').join('\n');
+}
+
+module.exports = { createShield, scriptletBundle, hostOf };

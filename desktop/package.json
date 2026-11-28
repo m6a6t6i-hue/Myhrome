@@ -1,0 +1,28 @@
+{
+  "name": "myhrome-browser",
+  "version": "0.3.0",
+  "description": "Myhrome: browser without ads, pop-ups and cookie prompts, with video download",
+  "main": "src/main.cjs",
+  "author": "Myhrome contributors",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "package:windows": "python ../tools/package-windows.py",
+    "test:e2e": "node --test test/page.e2e.cjs"
+  },
+  "dependencies": {
+    "@duckduckgo/autoconsent": "18.14.0",
+    "@ghostery/adblocker": "2.20.3",
+    "@ghostery/adblocker-extended-selectors": "2.20.3",
+    "tldts-experimental": "7.6.2"
+  },
+  "devDependencies": {
+    "@electron/asar": "^4.0.1",
+    "electron": "45.5.0",
+    "esbuild": "^0.27.3",
+    "jsdom": "^27.4.0",
+    "resedit": "3.1.1"
+  }
+}

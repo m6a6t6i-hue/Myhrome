@@ -1,0 +1,934 @@
+"use strict";
+const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell } = require("electron");
+const fs = require("node:fs"),
+  path = require("node:path");
+const { Worker } = require("node:worker_threads");
+const started = performance.now(),
+  startup = {};
+function mark(name) {
+  startup[name] = Math.round(performance.now() - started);
+  try {
+    fs.writeFileSync(path.join(app.getPath("userData"), "startup.json"), JSON.stringify(startup));
+  } catch {}
+}
+const { httpURL, address, mediaKind, blocked, nameFor } = require("./core.cjs");
+const { createConverter, ffmpegPath } = require("./media.cjs");
+const { createGrabber } = require("./grab.cjs");
+const shared = require("./shared.cjs");
+const { FiltersEngine, Request } = require("@ghostery/adblocker");
+const { parse: parseDomain } = require("tldts-experimental");
+const { filterCompactRules } = require("@duckduckgo/autoconsent");
+app.setName("Myhrome");
+let recorder,
+  win,
+  webSession,
+  active = null,
+  seq = 0,
+  panel = "",
+  tabs = new Map(),
+  downloads = new Map(),
+  store,
+  shield = "starting",
+  converter,
+  grabber,
+  initializing = false,
+  pushTimer = null,
+  saveTimer = null,
+  consentRules = null;
+// Filtering decisions shared with Android. Engines are attached once deserialized.
+const filters = shared.createShield({ Request, parse: parseDomain, ads: null, annoyances: null });
+let filtersReady = false;
+const closedTabs = [];
+const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false };
+const file = () => path.join(app.getPath("userData"), "myhrome.json");
+function load() {
+  try {
+    const s = JSON.parse(fs.readFileSync(file(), "utf8"));
+    return {
+      bookmarks: Array.isArray(s.bookmarks) ? s.bookmarks.slice(0, 1000) : [],
+      history: Array.isArray(s.history) ? s.history.slice(0, 300) : [],
+      allow: Array.isArray(s.allow) ? s.allow.filter((x) => typeof x === "string").slice(0, 1000) : [],
+      session: Array.isArray(s.session) ? s.session.filter(httpURL).slice(0, 20) : [],
+      active: Number(s.active) || 0,
+      manual: Array.isArray(s.manual) ? s.manual : [],
+      lowMotion: !!s.lowMotion,
+      consentMode: s.consentMode === "reject" ? "reject" : "accept",
+    };
+  } catch {
+    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept" };
+  }
+}
+function syncFilters() {
+  filters.allow.clear();
+  for (const h of store.allow) filters.allow.add(h);
+  filters.manual.clear();
+  for (const h of store.manual) filters.manual.add(h);
+  filters.consentMode = store.consentMode;
+}
+function saveNow() {
+  if (!store) return;
+  clearTimeout(saveTimer);
+  store.session = [...tabs.values()]
+    .map((t) => t.url)
+    .filter(httpURL)
+    .slice(0, 20);
+  store.active = [...tabs.keys()].indexOf(active);
+  try {
+    const tmp = file() + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(store));
+    fs.renameSync(tmp, file());
+  } catch {}
+}
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 400);
+}
+function tab() {
+  return tabs.get(active);
+}
+function wcTab(id) {
+  return [...tabs.values()].find((x) => x.wc.id === id);
+}
+function emit() {
+  pushTimer = null;
+  if (!win || win.isDestroyed()) return;
+  const t = tab();
+  win.webContents.send("state", {
+    active,
+    panel,
+    shield,
+    manual: !!t?.url && store.manual.includes(new URL(t.url).hostname),
+    consentMode: store.consentMode,
+    lowMotion: store.lowMotion,
+    ffmpeg: !!ffmpegPath(),
+    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error }) => ({
+      id,
+      title,
+      url,
+      loading,
+      media: media.size,
+      allowed,
+      count,
+      error,
+    })),
+    bookmarks: store.bookmarks,
+    history: store.history,
+    downloads: [...downloads.values()].map((d) => ({
+      id: d.id,
+      name: d.name,
+      received: d.received,
+      total: d.total,
+      status: d.status,
+      pausable: d.pausable,
+      error: d.error || "",
+      detail: d.detail || "",
+      seconds: d.seconds || 0,
+    })),
+    canBack: t?.wc.navigationHistory.canGoBack() || false,
+    canForward: t?.wc.navigationHistory.canGoForward() || false,
+  });
+}
+function push() {
+  if (!pushTimer) pushTimer = setTimeout(emit, 75);
+}
+function layout() {
+  if (!win || win.isDestroyed()) return;
+  const [w, h] = win.getContentSize();
+  for (const t of tabs.values()) {
+    t.view.setVisible(t.id === active && !!t.url && !t.error);
+    t.view.setBounds({ x: 0, y: 80, width: Math.max(1, w - (panel ? 340 : 0)), height: Math.max(1, h - 80) });
+  }
+}
+function select(id) {
+  if (!tabs.has(id)) return;
+  active = id;
+  layout();
+  push();
+  save();
+}
+function allowed(t) {
+  try {
+    return store.allow.includes(new URL(t.url).hostname);
+  } catch {
+    return false;
+  }
+}
+function remember(t) {
+  if (!httpURL(t.url)) return;
+  store.history = [
+    { url: t.url, title: t.title || new URL(t.url).hostname, time: Date.now() },
+    ...store.history.filter((x) => x && x.url !== t.url),
+  ].slice(0, 300);
+  save();
+}
+function setLocation(t, url) {
+  if (!httpURL(url)) return;
+  t.url = url;
+  t.allowed = allowed(t);
+}
+function shortcut(wc, event, input) {
+  if (input.type !== "keyDown") return;
+  const key = input.key.toLowerCase(),
+    ctrl = input.control || input.meta;
+  if (ctrl && key === "l") {
+    event.preventDefault();
+    win.webContents.send("focus-address");
+    win.webContents.focus();
+  } else if (ctrl && key === "t") {
+    event.preventDefault();
+    if (input.shift) {
+      const u = closedTabs.pop();
+      if (u) newTab(u);
+    } else newTab();
+  } else if (ctrl && key === "w") {
+    event.preventDefault();
+    closeTab(active);
+  } else if (ctrl && key === "tab") {
+    event.preventDefault();
+    const ids = [...tabs.keys()],
+      i = ids.indexOf(active);
+    select(ids[(i + (input.shift ? -1 : 1) + ids.length) % ids.length]);
+  } else if (ctrl && key === "r") {
+    event.preventDefault();
+    tab()?.wc.reload();
+  } else if (ctrl && key === "d") {
+    event.preventDefault();
+    bookmark();
+  } else if (ctrl && key === "f") {
+    event.preventDefault();
+    panel = panel === "find" ? "" : "find";
+    layout();
+    push();
+  } else if (ctrl && ["+", "=", "-", "0"].includes(key)) {
+    event.preventDefault();
+    const content = tab()?.wc;
+    if (content) content.setZoomLevel(key === "0" ? 0 : Math.max(-4, Math.min(5, content.getZoomLevel() + (key === "-" ? -0.5 : 0.5))));
+  } else if (key === "f11") {
+    event.preventDefault();
+    win.setFullScreen(!win.isFullScreen());
+  } else if (input.alt && ["arrowleft", "arrowright"].includes(key)) {
+    event.preventDefault();
+    const history = tab()?.wc.navigationHistory;
+    if (key === "arrowleft" && history?.canGoBack()) history.goBack();
+    if (key === "arrowright" && history?.canGoForward()) history.goForward();
+  }
+}
+function newTab(url) {
+  if (tabs.size >= 32) throw Error("Możesz otworzyć do 32 kart.");
+  const id = ++seq;
+  const view = new WebContentsView({
+      webPreferences: {
+        ...prefs,
+        session: webSession,
+        nodeIntegrationInSubFrames: true,
+        preload: path.join(__dirname, "guest-preload.cjs"),
+      },
+    }),
+    wc = view.webContents;
+  const t = { id, view, wc, url: "", title: "Nowa karta", loading: false, media: new Map(), allowed: false, count: 0, error: "" };
+  tabs.set(id, t);
+  win.contentView.addChildView(view);
+  view.setVisible(false);
+  wc.setWindowOpenHandler(({ url, referrer }) => {
+    // pop-ups and pop-unders pointing at ad networks never open
+    const verdict = filtersReady && httpURL(url) ? filters.request({ url, type: "other", sourceUrl: referrer?.url || t.url }, t.url) : {};
+    if (verdict.cancel || verdict.redirect) {
+      t.count++;
+      push();
+    } else if (httpURL(url) && tabs.size < 32) newTab(url);
+    return { action: "deny" };
+  });
+  wc.on("will-navigate", (event, url) => {
+    if (!httpURL(url)) event.preventDefault();
+  });
+  wc.on("will-redirect", (event, url) => {
+    if (!httpURL(url)) event.preventDefault();
+  });
+  wc.on("did-start-navigation", (_e, url, inPlace, main) => {
+    if (main && !inPlace) {
+      recorder.stop(t.wc);
+      t.media.clear();
+      t.count = 0;
+      t.error = "";
+      setLocation(t, url);
+      layout();
+      push();
+    }
+  });
+  wc.on("did-navigate", (_e, url) => {
+    setLocation(t, url);
+    remember(t);
+    push();
+  });
+  wc.on("did-navigate-in-page", (_e, url, main) => {
+    if (main) {
+      setLocation(t, url);
+      save();
+      push();
+    }
+  });
+  wc.on("page-title-updated", (_e, title) => {
+    t.title = String(title).slice(0, 180);
+    if (t.url) remember(t);
+    push();
+  });
+  wc.on("did-start-loading", () => {
+    t.loading = true;
+    push();
+  });
+  wc.on("did-stop-loading", () => {
+    t.loading = false;
+    push();
+  });
+  wc.on("did-fail-load", (_e, code, desc, url, main) => {
+    if (main && code !== -3) {
+      t.error =
+        code === -202
+          ? "Nie można potwierdzić certyfikatu tej strony."
+          : code === -105
+            ? "Nie znaleziono tej strony. Sprawdź adres i połączenie."
+            : "Nie udało się otworzyć strony (" + code + ").";
+      layout();
+      push();
+    }
+  });
+  wc.on("render-process-gone", () => {
+    t.error = "Strona została zamknięta. Odśwież kartę, aby ją przywrócić.";
+    layout();
+    push();
+  });
+  wc.on("context-menu", (_e, p) => {
+    const items = [];
+    if (httpURL(p.linkURL))
+      items.push({
+        label: "Otwórz w nowej karcie",
+        click: () => {
+          if (tabs.size < 32) newTab(p.linkURL);
+        },
+      });
+    if (httpURL(p.srcURL) && p.mediaType === "image") items.push({ label: "Zapisz obraz…", click: () => wc.downloadURL(p.srcURL) });
+    else if (httpURL(p.srcURL)) items.push({ label: "Zapisz plik…", click: () => wc.downloadURL(p.srcURL) });
+    if (httpURL(p.linkURL)) items.push({ label: "Zapisz link jako…", click: () => wc.downloadURL(p.linkURL) });
+    items.push({ label: "Kopiuj", role: "copy" }, { label: "Wklej", role: "paste" }, { label: "Odśwież", click: () => wc.reload() });
+    Menu.buildFromTemplate(items).popup({ window: win });
+  });
+  wc.on("before-input-event", (e, i) => shortcut(wc, e, i));
+  select(id);
+  if (httpURL(url)) navigate(t, url);
+  return t;
+}
+function closeTab(id) {
+  const t = tabs.get(id);
+  if (!t) return;
+  if (httpURL(t.url)) {
+    closedTabs.push(t.url);
+    if (closedTabs.length > 20) closedTabs.shift();
+  }
+  recorder.stop(t.wc);
+  win.contentView.removeChildView(t.view);
+  t.wc.close();
+  tabs.delete(id);
+  if (!tabs.size) newTab();
+  else if (active === id) select([...tabs.keys()].at(-1));
+  layout();
+  push();
+  save();
+}
+function navigate(t, url) {
+  if (!t || !httpURL(url)) return;
+  t.url = url;
+  t.title = new URL(url).hostname;
+  t.error = "";
+  t.media.clear();
+  t.allowed = allowed(t);
+  layout();
+  push();
+  t.wc.loadURL(url).catch(() => {});
+  save();
+}
+function addMedia(t, url, kind, extra = {}) {
+  url = httpURL(url);
+  if (!t || !url || !kind || t.media.size >= 150) return;
+  const prior = t.media.get(url) || {};
+  t.media.set(url, { ...prior, url, kind, name: nameFor(url), ...extra });
+}
+function streamsOf(t, frameId) {
+  return [...t.media.values()].filter((r) => r.kind === "stream" && (frameId == null || r.frame === frameId)).map((r) => r.url);
+}
+// --- protection ------------------------------------------------------------------------------
+// Electron allows one webRequest listener per event, so all decisions go through these handlers.
+const COLLAPSIBLE = new Set(["subFrame", "image", "media", "object"]);
+function frameUrlOf(d, t) {
+  try {
+    if (d.frame && !d.frame.detached && httpURL(d.frame.url)) return d.frame.url;
+  } catch {}
+  return httpURL(d.referrer) || t?.url || "";
+}
+// Tell the frames of a tab which elements lost their request, so the empty boxes can be collapsed.
+function noteBlocked(t, url) {
+  t.blockedBatch ||= new Set();
+  t.blockedBatch.add(url);
+  if (t.blockedTimer) return;
+  t.blockedTimer = setTimeout(() => {
+    t.blockedTimer = null;
+    const urls = [...t.blockedBatch].slice(0, 200);
+    t.blockedBatch.clear();
+    if (t.wc.isDestroyed()) return;
+    try {
+      for (const f of t.wc.mainFrame.framesInSubtree) if (!f.detached) f.send("myhrome:blocked", urls);
+    } catch {}
+  }, 120);
+}
+function installRequestFilters() {
+  webSession.webRequest.onBeforeRequest((d, callback) => {
+    const t = wcTab(d.webContentsId);
+    if (!t || d.resourceType === "mainFrame" || t.allowed) return callback({});
+    let verdict;
+    if (filtersReady) verdict = filters.request({ url: d.url, type: d.resourceType, sourceUrl: frameUrlOf(d, t), requestId: String(d.id) }, t.url);
+    else verdict = { cancel: blocked(d.url) };
+    if (verdict.cancel || verdict.redirect) {
+      t.count++;
+      push();
+      if (COLLAPSIBLE.has(d.resourceType)) noteBlocked(t, d.url);
+    }
+    if (verdict.redirect) callback({ redirectURL: verdict.redirect });
+    else callback({ cancel: !!verdict.cancel });
+  });
+  webSession.webRequest.onHeadersReceived((d, callback) => {
+    const t = wcTab(d.webContentsId);
+    if (!filtersReady || !t || t.allowed || (d.resourceType !== "mainFrame" && d.resourceType !== "subFrame")) return callback({});
+    const directives = filters.csp({ url: d.url, type: d.resourceType === "mainFrame" ? "main_frame" : "sub_frame", sourceUrl: d.url }, d.resourceType === "mainFrame" ? d.url : t.url);
+    if (!directives) return callback({});
+    const headers = { ...(d.responseHeaders || {}) };
+    const existing = [];
+    for (const name of Object.keys(headers))
+      if (name.toLowerCase() === "content-security-policy") {
+        existing.push(...headers[name]);
+        delete headers[name];
+      }
+    headers["Content-Security-Policy"] = [...existing, directives];
+    callback({ responseHeaders: headers });
+  });
+}
+function compileFilters(texts, resources) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(
+      app.isPackaged ? path.join(process.resourcesPath, "filter-worker.cjs") : path.join(__dirname, "filter-worker.cjs"),
+      { workerData: { texts, resources } },
+    );
+    worker.once("message", resolve);
+    worker.once("error", reject);
+    worker.once("exit", (code) => {
+      if (code) reject(Error("Kompilacja filtrów nie powiodła się"));
+    });
+  });
+}
+const ENGINE = { ads: "engine-ads.bin", annoyances: "engine-annoyances.bin", info: "engine.json" };
+function readInfo(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, ENGINE.info), "utf8"));
+  } catch {
+    return null;
+  }
+}
+async function initShield(refresh = false) {
+  if (initializing) return;
+  initializing = true;
+  const cache = path.join(app.getPath("userData"), "shield-v" + shared.spec.version),
+    bundled = path.join(__dirname, "..", "assets");
+  try {
+    let dir = bundled;
+    if (refresh) {
+      const data = await shared.fetchAll((url, o) => webSession.fetch(url, o));
+      const texts = Object.fromEntries(Object.entries(data.engines).map(([k, v]) => [k, v.map((l) => l.text)]));
+      const bins = await compileFilters(texts, data.resources);
+      await fs.promises.mkdir(cache, { recursive: true });
+      for (const k of ["ads", "annoyances"]) await fs.promises.writeFile(path.join(cache, ENGINE[k]), bins[k]);
+      await fs.promises.writeFile(path.join(cache, ENGINE.info), JSON.stringify({ version: shared.spec.version, built: new Date().toISOString() }));
+      dir = cache;
+    } else {
+      const a = readInfo(bundled),
+        b = readInfo(cache);
+      if (b && a && b.version === a.version && b.built > a.built) dir = cache;
+    }
+    let engines;
+    try {
+      engines = {};
+      for (const k of ["ads", "annoyances"]) engines[k] = FiltersEngine.deserialize(await fs.promises.readFile(path.join(dir, ENGINE[k])));
+    } catch (e) {
+      if (dir === bundled) throw e;
+      engines = {};
+      for (const k of ["ads", "annoyances"]) engines[k] = FiltersEngine.deserialize(await fs.promises.readFile(path.join(bundled, ENGINE[k])));
+    }
+    if (!win || win.isDestroyed()) return;
+    filters.setEngines(engines);
+    filtersReady = true;
+    shield = "lists";
+    mark("protectionReady");
+    push();
+    if (refresh) for (const t of tabs.values()) if (t.url) t.wc.reload();
+  } catch (error) {
+    if (!filtersReady) shield = "starter";
+    push();
+    if (refresh) throw error;
+  } finally {
+    initializing = false;
+  }
+}
+function loadConsentRules() {
+  if (consentRules) return consentRules;
+  try {
+    consentRules = require("@duckduckgo/autoconsent/rules/compact-rules.json");
+  } catch {
+    consentRules = false;
+  }
+  return consentRules;
+}
+
+async function scan() {
+  const t = tab();
+  if (!t?.url) return [];
+  const initial = t.url;
+  try {
+    const rows = await t.wc.executeJavaScript(
+      `Array.from(document.querySelectorAll('video,audio,video source,audio source,a[href]')).slice(0,600).map(e=>({url:e.currentSrc||e.src||e.href||'',mime:e.type||'',tag:e.tagName,duration:Number.isFinite(e.duration)?e.duration:0})).filter(x=>x.url)`,
+    );
+    if (tab() !== t || t.url !== initial) return [];
+    if (Array.isArray(rows))
+      for (const r of rows)
+        if (typeof r.url === "string")
+          addMedia(
+            t,
+            r.url,
+            mediaKind(r.url, r.mime) || (["VIDEO", "AUDIO"].includes(r.tag) && httpURL(r.url) ? r.tag.toLowerCase() : null),
+            { duration: Number(r.duration) || 0 },
+          );
+  } catch {}
+  push();
+  return [...t.media.values()];
+}
+function bookmark() {
+  const t = tab();
+  if (!httpURL(t?.url)) return;
+  const index = store.bookmarks.findIndex((b) => b.url === t.url);
+  if (index >= 0) store.bookmarks.splice(index, 1);
+  else store.bookmarks.unshift({ url: t.url, title: t.title });
+  save();
+  push();
+}
+async function command(event, cmd, arg) {
+  if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw Error("Unauthorized");
+  if (typeof cmd !== "string" || cmd.length > 40) throw Error("Invalid command");
+  const t = tab();
+  switch (cmd) {
+    case "state":
+      emit();
+      break;
+    case "cookies":
+      if (t?.url) {
+        const h = new URL(t.url).hostname;
+        if (store.manual.includes(h)) store.manual = store.manual.filter((x) => x !== h);
+        else {
+          store.manual.push(h);
+          for (const c of await webSession.cookies.get({ url: t.url }))
+            if (/^(OptanonConsent|OptanonAlertBoxClosed|CookieConsent|didomi_token|euconsent-v2|cmplz_.*|cookieyes-consent|__cmpcc|__cmpconsent.*|addtl_consent|FCCDCF|FCNEC|uc_settings|CookieScriptConsent|cookielawinfo-.*|borlabs-cookie|axeptio_.*|klaro|tarteaucitron|_iub_cs-.*|consentUUID|consentDate|OTAdditionalConsentString|wp-consent|cookie_consent|cookies_accepted|cookieconsent_status)$/i.test(c.name))
+              await webSession.cookies.remove(new URL(t.url).origin + c.path, c.name);
+        }
+        syncFilters();
+        save();
+        t.wc.reload();
+        push();
+      }
+      break;
+    case "record-stop":
+      recorder.stop();
+      break;
+    case "record-write":
+      return recorder.write(arg.id, arg.b, null);
+    case "record-end":
+      if (recorder.owns(arg.id, null)) recorder.finish(arg.id, arg.ok);
+      break;
+    case "menu":
+      Menu.buildFromTemplate(
+        [
+          ["Pobrane", "downloads"],
+          ["Media na stronie", "media"],
+          ["Zakładki", "bookmarks"],
+          ["Historia", "history"],
+          ["Znajdź na stronie", "find"],
+        ].map(([label, key]) => ({
+          label,
+          click: () => {
+            panel = key;
+            layout();
+            push();
+          },
+        })),
+      ).popup({ window: win });
+      break;
+    case "new":
+      newTab();
+      break;
+    case "select":
+      select(Number(arg));
+      break;
+    case "close":
+      closeTab(Number(arg));
+      break;
+    case "go": {
+      const url = address(arg);
+      if (!url) throw Error("Nieprawidłowy lub nieobsługiwany adres.");
+      navigate(t, url);
+      break;
+    }
+    case "open":
+      if (httpURL(arg)) navigate(t, arg);
+      break;
+    case "back":
+      if (t?.wc.navigationHistory.canGoBack()) t.wc.navigationHistory.goBack();
+      break;
+    case "forward":
+      if (t?.wc.navigationHistory.canGoForward()) t.wc.navigationHistory.goForward();
+      break;
+    case "reload":
+      if (t?.url) {
+        t.error = "";
+        layout();
+        t.loading ? t.wc.stop() : t.wc.reload();
+      }
+      break;
+    case "home":
+      newTab();
+      break;
+    case "panel":
+      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find"].includes(arg) ? arg : "";
+      layout();
+      push();
+      break;
+    case "scan":
+      return scan();
+    case "variants": {
+      if (!t?.media.has(arg) || t.media.get(arg).kind !== "stream") return [];
+      const result = await converter.inspect(arg, t.url);
+      if (tab() !== t) return [];
+      for (const v of result.variants || []) addMedia(t, v.url, "stream", { label: v.label });
+      push();
+      return [...t.media.values()];
+    }
+    case "download":
+      if (t?.media.has(arg) && t.media.get(arg).kind !== "stream") t.wc.downloadURL(arg);
+      break;
+    case "convert": {
+      if (!arg || typeof arg !== "object" || !t?.media.has(arg.url)) throw Error("Nie odnaleziono źródła w bieżącej karcie.");
+      await converter.add(t.media.get(arg.url), arg.mode, t.url);
+      panel = "downloads";
+      layout();
+      push();
+      break;
+    }
+    case "bookmark":
+      bookmark();
+      break;
+    case "clear-history":
+      store.history = [];
+      save();
+      push();
+      break;
+    case "toggle-site":
+      if (t?.url) {
+        const h = new URL(t.url).hostname;
+        store.allow = t.allowed ? store.allow.filter((x) => x !== h) : [...store.allow, h];
+        syncFilters();
+        save();
+        for (const x of tabs.values()) x.allowed = allowed(x);
+        t.wc.reload();
+        push();
+      }
+      break;
+    case "consent-mode":
+      store.consentMode = store.consentMode === "reject" ? "accept" : "reject";
+      syncFilters();
+      save();
+      push();
+      break;
+    case "grab-page":
+      if (!httpURL(t?.url)) throw Error("Najpierw otwórz stronę z wideo.");
+      await grabber.add({ page: t.url, referer: t.url, audio: arg === "audio", title: t.title, manifests: streamsOf(t) });
+      panel = "downloads";
+      layout();
+      push();
+      break;
+    case "motion":
+      store.lowMotion = !store.lowMotion;
+      save();
+      push();
+      break;
+    case "pause": {
+      const d = downloads.get(arg);
+      if (d?.item && d.pausable) {
+        d.item.isPaused() ? d.item.resume() : d.item.pause();
+      }
+      break;
+    }
+    case "cancel": {
+      const d = downloads.get(arg);
+      if (d?.item) d.item.cancel();
+      else if (!grabber.cancel(arg)) converter.cancel(arg);
+      break;
+    }
+    case "reveal": {
+      const d = downloads.get(arg);
+      if (d?.status === "completed" && d.file) shell.showItemInFolder(d.file);
+      break;
+    }
+    case "refresh-lists":
+      await initShield(true);
+      break;
+    case "find":
+      if (typeof arg === "string" && arg.length <= 500) {
+        if (arg) t?.wc.findInPage(arg);
+        else t?.wc.stopFindInPage("clearSelection");
+      }
+      break;
+    default:
+      throw Error("Unknown command");
+  }
+  return null;
+}
+app.whenReady().then(() => {
+  mark("appReady");
+  store = load();
+  webSession = session.fromPartition("persist:myhrome-web");
+  syncFilters();
+  installRequestFilters();
+  const permissions = new Set();
+  webSession.setPermissionCheckHandler((wc, permission, origin) =>
+    permission === "fullscreen" ? !!wc && wcTab(wc.id) === tab() : permissions.has(permission + "|" + origin),
+  );
+  webSession.setPermissionRequestHandler(async (wc, permission, callback, details) => {
+    const t = wcTab(wc?.id);
+    if (permission === "fullscreen") {
+      callback(!!t && t === tab());
+      return;
+    }
+    // push notifications are refused without asking: no "Allow notifications?" prompts
+    if (!t || !["media", "geolocation", "clipboard-sanitized-write"].includes(permission)) {
+      callback(false);
+      return;
+    }
+    if (permission === "clipboard-sanitized-write") {
+      callback(true);
+      return;
+    }
+    const labels = { media: "kamerę lub mikrofon", geolocation: "lokalizację" };
+    try {
+      const origin = new URL(details.requestingUrl || t.url).origin;
+      const result = await dialog.showMessageBox(win, {
+        type: "question",
+        buttons: ["Odmów", "Zezwól teraz"],
+        defaultId: 0,
+        cancelId: 0,
+        title: "Uprawnienie witryny",
+        message: origin,
+        detail: "Strona prosi o " + labels[permission] + ".",
+      });
+      if (result.response === 1) permissions.add(permission + "|" + origin);
+      callback(result.response === 1);
+    } catch {
+      callback(false);
+    }
+  });
+  webSession.webRequest.onCompleted((d) => {
+    const t = wcTab(d.webContentsId);
+    if (!t || d.statusCode >= 400) return;
+    const header = (name) => Object.entries(d.responseHeaders || {}).find(([k]) => k.toLowerCase() === name)?.[1]?.[0] || "";
+    const before = t.media.size;
+    addMedia(t, d.url, mediaKind(d.url, header("content-type")), {
+      frame: d.frame?.frameTreeNodeId,
+      bytes: Number(header("content-length")) || 0,
+    });
+    if (t.media.size !== before) push();
+  });
+  webSession.on("will-download", (_e, item) => {
+    const id = require("node:crypto").randomUUID(),
+      d = { id, item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), status: "progress", file: "", pausable: true };
+    downloads.set(id, d);
+    item.setSaveDialogOptions({
+      title: "Zapisz plik",
+      defaultPath: path.join(app.getPath("downloads"), nameFor("https://download.invalid/" + encodeURIComponent(item.getFilename()))),
+    });
+    item.on("updated", (_ev, state) => {
+      d.received = item.getReceivedBytes();
+      d.total = item.getTotalBytes();
+      d.status = item.isPaused() ? "paused" : state;
+      push();
+    });
+    item.once("done", (_ev, state) => {
+      d.status = state;
+      d.file = state === "completed" ? item.getSavePath() : "";
+      d.item = null;
+      push();
+    });
+    panel = "downloads";
+    layout();
+    push();
+  });
+  win = new BrowserWindow({
+    title: "Myhrome",
+    width: 1340,
+    height: 870,
+    minWidth: 980,
+    minHeight: 620,
+    backgroundColor: "#ffffff",
+    titleBarStyle: "hidden",
+    titleBarOverlay: { color: "#ededf0", symbolColor: "#35383c", height: 38 },
+    autoHideMenuBar: true,
+    icon: path.join(__dirname, "icon.png"),
+    webPreferences: { ...prefs, preload: path.join(__dirname, "preload.cjs") },
+  });
+  recorder = require("./capture.cjs").capture(win, dialog, downloads, push);
+  converter = createConverter({ session: webSession, dialog, window: () => win, downloads, changed: push });
+  grabber = createGrabber({
+    app,
+    session: webSession,
+    dialog,
+    window: () => win,
+    downloads,
+    changed: push,
+    ffmpegPath,
+    // a page yt-dlp does not know, but whose player exposed an HLS/DASH manifest
+    fallback: (job) => converter.add({ url: job.manifests[0], kind: "stream" }, job.audio ? "mp3" : "original", job.referer, job.base + (job.audio ? ".mp3" : ".mp4")),
+  });
+  grabber.warm();
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.webContents.on("before-input-event", (e, i) => shortcut(win.webContents, e, i));
+  win.on("resize", layout);
+  win.on("close", (e) => {
+    const pending = [...downloads.values()].some((d) => ["progress", "progressing", "paused", "queued", "recording"].includes(d.status));
+    if (pending) {
+      const choice = dialog.showMessageBoxSync(win, {
+        type: "question",
+        title: "Trwa pobieranie",
+        message: "Zamknąć Myhrome i przerwać bieżące pobieranie?",
+        buttons: ["Zostań", "Zamknij"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (choice === 0) {
+        e.preventDefault();
+        return;
+      }
+    }
+    saveNow();
+    recorder.abort();
+    converter.stop();
+    grabber.stop();
+  });
+  win.on("closed", () => {
+    clearTimeout(pushTimer);
+    for (const t of tabs.values()) if (!t.wc.isDestroyed()) t.wc.close();
+    tabs.clear();
+    win = null;
+  });
+  ipcMain.handle("browser:command", command);
+  function guest(e) {
+    const t = wcTab(e.sender.id);
+    if (!t || t !== tab() || !httpURL(e.senderFrame?.url)) throw Error("Nieaktywna karta.");
+    return t;
+  }
+  ipcMain.handle("record-begin", (e, m) => recorder.begin(guest(e).wc, e.senderFrame, m));
+  ipcMain.handle("record-write", (e, id, b) => recorder.write(id, b, e.senderFrame));
+  ipcMain.handle("record-end", (e, id, ok) => {
+    if (recorder.owns(id, e.senderFrame)) recorder.finish(id, ok);
+  });
+  ipcMain.handle("record-tab", async (e, audio) => {
+    const t = guest(e),
+      id = await recorder.begin(t.wc, null);
+    if (id)
+      try {
+        win.webContents.send("capture-tab", { source: t.wc.getMediaSourceId(win.webContents), id, audio });
+      } catch (err) {
+        recorder.finish(id, false);
+        throw err;
+      }
+  });
+  // Page frames: identify the tab and the top page whose exceptions apply.
+  function frameContext(e) {
+    const t = wcTab(e.sender.id),
+      url = httpURL(e.senderFrame?.url);
+    if (!t || !url) return null;
+    return { t, url, page: httpURL(t.url) || url, top: e.senderFrame === e.sender.mainFrame };
+  }
+  // Synchronous: the preload runs this before the page's own scripts.
+  ipcMain.on("myhrome:frame-start", (e, href) => {
+    let code = "";
+    try {
+      const t = wcTab(e.sender.id),
+        url = httpURL(href);
+      const page = t && (e.senderFrame === e.sender.mainFrame ? url : httpURL(t.url) || url);
+      if (t && url && !store.allow.includes(new URL(page).hostname)) {
+        code = shared.pageGuardSource;
+        if (filtersReady) code += "\n" + shared.scriptletBundle(filters.scripts(url, page));
+      }
+    } catch {}
+    e.returnValue = { code };
+  });
+  ipcMain.handle("myhrome:site-protection", (e) => {
+    const c = frameContext(e);
+    return c ? filters.status(c.page) : null;
+  });
+  ipcMain.handle("myhrome:cosmetics", (e, m) => {
+    const c = frameContext(e);
+    if (!c || !filtersReady || !m || typeof m !== "object") return {};
+    return filters.cosmetics({ url: c.url, pageUrl: c.page, initial: !!m.initial, classes: m.classes, ids: m.ids, hrefs: m.hrefs });
+  });
+  ipcMain.handle("myhrome:consent-init", (e) => {
+    const c = frameContext(e);
+    if (!c || !filters.status(c.page).cookies || !loadConsentRules()) return null;
+    return shared.initResponse(filterCompactRules, consentRules, { url: c.url, mainFrame: c.top, mode: store.consentMode });
+  });
+  ipcMain.handle("myhrome:manifests", (e) => streamsOf(guest(e), e.senderFrame.frameTreeNodeId));
+  // The video context menu: "Pobierz wideo" / "Pobierz sam dźwięk".
+  ipcMain.handle("myhrome:save-player", async (e, m) => {
+    const t = guest(e);
+    if (!m || typeof m !== "object") return;
+    const frameUrl = e.senderFrame.url;
+    const audio = !!(m.only || (m.audio && !m.url));
+    if (m.resolve) {
+      // No plain file: let the extractor read the player's page (the iframe URL for embedded players).
+      const manifests = [...new Set([...(Array.isArray(m.manifests) ? m.manifests : []), ...streamsOf(t, e.senderFrame.frameTreeNodeId)])].filter(httpURL);
+      const job = await grabber.add({ page: frameUrl, referer: t.url, audio, title: t.title, manifests });
+      if (!job) return;
+      panel = "downloads";
+      layout();
+      push();
+      return audio ? "Pobieram dźwięk. Postęp w panelu Pobieranie." : "Pobieram wideo. Postęp w panelu Pobieranie.";
+    }
+    const url = httpURL(m.url);
+    if (!url) throw Error("Nieobsługiwany adres materiału.");
+    const kind = m.stream ? "stream" : mediaKind(url) || (m.audio ? "audio" : "video");
+    if (m.only || kind === "stream") {
+      await converter.add({ url, kind }, m.only ? "mp3" : "original", frameUrl);
+      return "Zapisuję. Postęp w panelu Pobieranie.";
+    }
+    t.wc.downloadURL(url);
+  });
+  win.loadFile(path.join(__dirname, "index.html"));
+  win.webContents.once("did-finish-load", () => {
+    mark("uiReady");
+    newTab();
+    const urls = [...store.session];
+    const selected = store.active;
+    void initShield().finally(() => {
+      if (!win || win.isDestroyed()) return;
+      if (urls.length) {
+        navigate(tab(), urls[0]);
+        for (const url of urls.slice(1)) newTab(url);
+        select([...tabs.keys()][Math.min(selected, tabs.size - 1)]);
+      }
+      push();
+    });
+  });
+});
+app.on("window-all-closed", () => app.quit());

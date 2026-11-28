@@ -1,0 +1,25 @@
+{
+  "version": 4,
+  "resources": "https://raw.githubusercontent.com/ghostery/adblocker/master/packages/adblocker/assets/ublock-origin/resources.json",
+  "engines": {
+    "ads": [
+      { "file": "easylist.txt", "url": "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easylist.txt" },
+      { "file": "easyprivacy.txt", "url": "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easyprivacy.txt" },
+      { "file": "ublock-filters.txt", "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt" },
+      { "file": "ublock-badware.txt", "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt" },
+      { "file": "ublock-privacy.txt", "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt" },
+      { "file": "ublock-quick-fixes.txt", "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt" },
+      { "file": "ublock-unbreak.txt", "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt" },
+      { "file": "ublock-resource-abuse.txt", "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt" },
+      { "file": "peter-lowe.txt", "url": "https://raw.githubusercontent.com/ghostery/adblocker/master/packages/adblocker/assets/peter-lowe/serverlist.txt" },
+      { "file": "polish-adblock.txt", "url": "https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt" }
+    ],
+    "annoyances": [
+      { "file": "ublock-cookies.txt", "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt" },
+      { "file": "ublock-annoyances.txt", "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt" },
+      { "file": "fanboy-annoyance.txt", "url": "https://raw.githubusercontent.com/easylist/easylist/gh-pages/fanboy-annoyance.txt" },
+      { "file": "polish-cookies.txt", "url": "https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/cookies_filters/adblock_cookies.txt" },
+      { "file": "polish-annoyances.txt", "url": "https://raw.githubusercontent.com/PolishFiltersTeam/PolishAnnoyanceFilters/master/PPB.txt" }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "nodeTests": 18,
+  "javaMediaChecks": 15,
+  "lintErrors": 0,
+  "lintWarnings": 10,
+  "apkVersion": "0.1.2",
+  "apkVersionCode": 3,
+  "androidSignatureMatchesPrevious": true,
+  "windowsPESubsystem": "GUI x64",
+  "packagedAppNativeSmoke": "passed",
+  "currentOnetHTMLSnapshotCosmetics": "passed",
+  "physicalDevicesTested": false,
+  "androidEmulatorNativeReady": true,
+  "androidEmulatorBlankAddress": true,
+  "androidEmulatorBlockedRequests": 1
+}

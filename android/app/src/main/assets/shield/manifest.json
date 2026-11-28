@@ -1,0 +1,47 @@
+{
+  "manifest_version": 2,
+  "name": "Myhrome Shield",
+  "version": "0.3.0",
+  "description": "Bundled network, cosmetic, scriptlet and cookie-consent protection for Myhrome",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "shield@myhrome.local",
+      "strict_min_version": "115.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  },
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "webNavigation",
+    "storage",
+    "tabs",
+    "nativeMessaging",
+    "geckoViewAddons",
+    "<all_urls>",
+    "cookies"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+// Android media add-on, page part. Bundled to android/app/src/main/assets/media-bridge/media.js.
+// Native messages to MainActivity stay as before: save-player, capture, media.
+import { installPlayer } from './player.js';
+
+(() => {
+  'use strict';
+  let port;
+  try {
+    port = browser.runtime.connectNative('myhrome');
+  } catch {
+    return;
+  }
+  const streams = async () => [
+    ...new Set([
+      ...performance
+        .getEntriesByType('resource')
+        .map((r) => r.name)
+        .filter((u) => /^https?:/.test(u) && /\.(m3u8|mpd)(?:[?#]|$)/i.test(u)),
+      ...((await browser.runtime.sendMessage({ type: 'manifests' }).catch(() => [])) || []),
+    ]),
+  ];
+  installPlayer({
+    resolve: false,
+    audioFormat: 'M4A',
+    save: async (m) => {
+      port.postMessage({ type: 'save-player', url: m.url, audio: !!m.audio, only: !!m.only, stream: !!m.stream });
+      return 'Dodano do pobierania. Postęp w powiadomieniach.';
+    },
+    record: async (v, audio) => {
+      if (v.mediaKeys) throw Error('Ten materiał jest chroniony DRM. Nagrywanie nie jest możliwe.');
+      if (v.paused) await v.play().catch(() => {});
+      if (!audio && !document.fullscreenElement) v.requestFullscreen().catch(() => {});
+      port.postMessage({ type: 'capture', audio });
+    },
+    manifests: streams,
+  });
+
+  let timer,
+    closed = false;
+  function scan() {
+    if (closed) return;
+    const rows = [];
+    const seen = new Set();
+    function add(url, type, tag) {
+      if (rows.length >= 150 || !/^https?:\/\//i.test(url) || seen.has(url)) return;
+      seen.add(url);
+      rows.push({ url, type, tag });
+    }
+    for (const element of document.querySelectorAll('video,audio,video source,audio source,a[href]')) {
+      const url = element.currentSrc || element.src || element.href || '';
+      if (element.tagName === 'A' && !/\.(?:mp4|webm|mp3|m4a|aac|flac|ogg|opus|wav|m3u8|mpd)(?:[?#]|$)/i.test(url)) continue;
+      add(url, element.type || '', element.tagName);
+    }
+    for (const resource of performance.getEntriesByType('resource').slice(-400)) {
+      let type = '';
+      try {
+        type = new URL(resource.name).searchParams.get('mime') || '';
+      } catch {}
+      if (/\.(?:mp4|webm|mp3|m4a|aac|m3u8|mpd)(?:[?#]|$)/i.test(resource.name) || /^(?:audio|video)\//.test(type)) add(resource.name, type, 'RESOURCE');
+    }
+    try {
+      port.postMessage({ type: 'media', page: location.href, items: rows });
+    } catch {}
+  }
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(scan, 650);
+  }
+  port.onMessage.addListener((message) => {
+    if (message?.type === 'scan') scan();
+  });
+  const observer = new MutationObserver(schedule);
+  port.onDisconnect.addListener(() => {
+    closed = true;
+    clearTimeout(timer);
+    observer.disconnect();
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+  document.addEventListener('loadedmetadata', schedule, true);
+  document.addEventListener('play', schedule, true);
+  addEventListener(
+    'pagehide',
+    () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    },
+    { once: true },
+  );
+  scan();
+})();
