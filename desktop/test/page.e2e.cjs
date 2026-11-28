@@ -226,6 +226,22 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await context.close();
     });
 
+    await t.test('loading veil: page blurred under the favicon spinner while ads go, then sharp and clickable', async () => {
+      const { page, context } = await open(browser, SITE + 'portal');
+      const early = await page.evaluate(() => ({
+        veil: document.documentElement.getAttribute('data-myhrome-veil'),
+        host: !!document.querySelector('myhrome-veil'),
+        blur: document.body ? getComputedStyle(document.body).filter : '',
+      }));
+      assert.equal(early.veil, 'in');
+      assert.ok(early.host, 'spinner card mounted');
+      assert.match(early.blur, /blur/);
+      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-myhrome-veil') && !document.querySelector('myhrome-veil'), null, { timeout: 6000 });
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).filter), 'none', 'no filter left behind');
+      assert.equal(await page.$eval('#ad1', (e) => e.getBoundingClientRect().height), 0, 'ads were gone by the reveal');
+      await context.close();
+    });
+
     await t.test('video taps never open another page; the video plays; real links keep working', { skip: !ffmpegPath() }, async () => {
       const { page, context, opened } = await open(browser, SITE + 'hijack');
       await page.waitForFunction(() => document.getElementById('hv').readyState >= 1 && document.getElementById('hv2').readyState >= 1);

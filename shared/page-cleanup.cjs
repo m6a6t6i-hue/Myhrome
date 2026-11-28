@@ -101,6 +101,9 @@ function startCleanup(doc = document, options = {}) {
   function hide(n, why) {
     if (hidden.has(n) || n === doc.body || n === doc.documentElement) return;
     hidden.set(n, [n.style.getPropertyValue('display'), n.style.getPropertyPriority('display'), why]);
+    try {
+      options.onActivity?.();
+    } catch {}
     n.style.setProperty('display', 'none', 'important');
     n.setAttribute(HIDDEN_ATTR, why);
   }
@@ -177,7 +180,7 @@ function startCleanup(doc = document, options = {}) {
     }
     if (jsdom) return null;
     if (n.matches('a[href],div,span,section,aside,li,figure,p')) {
-      if (AD_LABEL.test(strip(w.getComputedStyle(n, '::before').content))) return 'pseudo';
+      if ((n.matches('a[href]') || n.childElementCount <= 8) && AD_LABEL.test(strip(w.getComputedStyle(n, '::before').content))) return 'pseudo';
       if ((n.matches('a[href]') || n.childElementCount <= 3) && AD_LABEL.test(strip(w.getComputedStyle(n, '::after').content))) return 'pseudo';
     }
     return null;
@@ -481,6 +484,9 @@ function startCleanup(doc = document, options = {}) {
         target.__myhromeClicked = true;
         clicks++;
         target.click();
+        try {
+          options.onActivity?.();
+        } catch {}
         w.setTimeout(unlockScroll, 600);
         w.setTimeout(unlockScroll, 2000);
       }

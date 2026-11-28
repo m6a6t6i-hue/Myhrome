@@ -4,6 +4,7 @@ const { startCleanup } = require('./page-cleanup.cjs');
 const { createExtended } = require('./extended.cjs');
 const { startConsent } = require('./consent.cjs');
 const { startVideoGuard } = require('./video-guard.cjs');
+const { startVeil } = require('./page-veil.cjs');
 
 // host: {
 //   status() -> Promise<{ads, cookies, consentMode} | null>
@@ -28,6 +29,8 @@ function startContent(host) {
 
   // Video tap protection starts at once (before page scripts add their listeners) and stops if the site is excepted.
   let videoGuard = startVideoGuard(document, { armTap: host.armTap });
+  // blurred page + favicon spinner until ads, banners and cookie prompts are gone
+  const veil = host.veil === false ? Object.assign(() => {}, { poke() {} }) : startVeil(document);
 
   host.onBlocked?.((urls) => {
     if (cleanup) cleanup.collapse(urls);
@@ -73,18 +76,19 @@ function startContent(host) {
   (async () => {
     const status = await host.status().catch(() => null);
     if (!status || stopped || !status.ads) {
+      veil();
       videoGuard();
       videoGuard = () => {};
     }
     if (!status || stopped) return;
-    if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: host.evaluate });
+    if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: (code, id) => (veil.poke(), host.evaluate(code, id)) });
     if (!status.ads && !status.cookies) return;
     scanDom();
     observer = new MutationObserver(schedule);
     observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
     const begin = () => {
       if (stopped) return;
-      cleanup = startCleanup(document, status);
+      cleanup = startCleanup(document, { ...status, onActivity: veil.poke });
       if (early.length) cleanup.collapse(early.splice(0));
       schedule();
     };
@@ -102,6 +106,7 @@ function startContent(host) {
       cleanup?.();
       extended?.stop();
       videoGuard();
+      veil();
     },
     { once: true },
   );

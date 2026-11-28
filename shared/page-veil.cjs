@@ -1,0 +1,142 @@
+'use strict';
+// Loading veil for the top document: the page stays blurred under a small card with its favicon and a spinning
+// ring while Myhrome removes ads, banners and cookie prompts, then comes into focus in one smooth move.
+// Runs in the isolated world (Android content script, Windows preload). The page never sees anything but a
+// <style> and one element with a closed shadow root, both gone after the reveal.
+
+const ATTR = 'data-myhrome-veil';
+const MAX_MS = 4500, // never keep the page veiled longer than this
+  QUIET_MS = 450, // reveal once nothing was removed for this long
+  SETTLE_MS = 900; // after DOMContentLoaded, give late ads a moment even if "load" is slow
+
+function startVeil(doc = document) {
+  try {
+    return veil(doc);
+  } catch {
+    return Object.assign(() => {}, { poke() {}, reveal() {} });
+  }
+}
+
+function veil(doc) {
+  const w = doc.defaultView;
+  const noop = Object.assign(() => {}, { poke() {}, reveal() {} });
+  try {
+    if (!w || w.top !== w || !/^https?:$/.test(w.location.protocol) || /jsdom/.test(w.navigator.userAgent)) return noop;
+    if (doc.contentType && !/html/.test(doc.contentType)) return noop;
+    const nav = w.performance?.getEntriesByType?.('navigation')?.[0];
+    if (nav && nav.type === 'back_forward') return noop;
+  } catch {
+    return noop;
+  }
+
+  const started = Date.now();
+  let last = started,
+    dcl = 0,
+    done = false,
+    timer = null,
+    root = null;
+
+  const style = doc.createElement('style');
+  style.textContent =
+    `html[${ATTR}] body{filter:blur(18px) saturate(1.1)!important;transition:filter .55s cubic-bezier(.2,.7,.2,1)!important}` +
+    `html[${ATTR}="out"] body{filter:blur(0) saturate(1)!important}`;
+
+  const host = doc.createElement('myhrome-veil');
+  host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:auto;display:block';
+  const shadow = host.attachShadow({ mode: 'closed' });
+  shadow.innerHTML = `<style>
+  :host{all:initial}
+  .wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(245,247,250,.18);transition:opacity .45s ease,background .45s ease;touch-action:none}
+  .card{position:relative;width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.94);box-shadow:0 10px 34px rgba(10,20,40,.22);display:flex;align-items:center;justify-content:center;transition:transform .45s cubic-bezier(.2,.7,.2,1),opacity .35s ease}
+  .ring{position:absolute;inset:-5px;border-radius:50%;background:conic-gradient(from 0deg,rgba(66,109,129,0) 0deg,rgba(66,109,129,.15) 90deg,#426d81 300deg,#55e2cb 360deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));animation:spin .9s linear infinite}
+  img{width:32px;height:32px;border-radius:7px;object-fit:contain}
+  .letter{font:600 26px system-ui,sans-serif;color:#426d81;display:none}
+  .out .wrap{opacity:0;background:rgba(245,247,250,0)}
+  .out .card{transform:scale(.6);opacity:0}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (prefers-color-scheme:dark){.wrap{background:rgba(16,18,22,.25)}.card{background:rgba(40,42,46,.94);box-shadow:0 10px 34px rgba(0,0,0,.5)}.letter{color:#9dc1d4}}
+  </style><div class="box"><div class="wrap"><div class="card"><div class="ring"></div><img alt=""><span class="letter"></span></div></div></div>`;
+  const box = shadow.querySelector('.box'),
+    img = shadow.querySelector('img'),
+    letter = shadow.querySelector('.letter');
+  letter.textContent = (w.location.hostname.replace(/^www\./, '')[0] || '•').toUpperCase();
+  const fallback = () => {
+    img.style.display = 'none';
+    letter.style.display = 'block';
+  };
+  img.onerror = fallback;
+  img.src = w.location.origin + '/favicon.ico';
+  // at document start <html> may not exist yet (Electron preload): mount as soon as it does
+  function mount() {
+    root = doc.documentElement;
+    root.setAttribute(ATTR, 'in');
+    root.appendChild(style);
+    root.appendChild(host);
+  }
+  if (doc.documentElement) mount();
+  else {
+    const mo = new w.MutationObserver(() => {
+      if (!doc.documentElement) return;
+      mo.disconnect();
+      if (!done) mount();
+    });
+    mo.observe(doc, { childList: true });
+  }
+  // swallow taps while veiled, so nothing gets clicked before it settles
+  for (const t of ['click', 'pointerdown', 'touchstart']) host.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+
+  function betterIcon() {
+    const links = [...doc.querySelectorAll('link[rel~="icon"],link[rel="apple-touch-icon"],link[rel="shortcut icon"]')];
+    if (!links.length) return;
+    const pick = links.find((l) => /apple-touch|192|180|152|128|96/.test(l.rel + ' ' + (l.sizes?.value || '') + l.href)) || links[links.length - 1];
+    if (pick?.href && pick.href !== img.src) {
+      img.style.display = '';
+      letter.style.display = 'none';
+      img.src = pick.href;
+    }
+  }
+
+  function reveal() {
+    if (done) return;
+    done = true;
+    w.clearTimeout(timer);
+    if (!root) return;
+    root.setAttribute(ATTR, 'out');
+    box.classList.add('out');
+    host.style.pointerEvents = 'none';
+    w.setTimeout(() => {
+      root.removeAttribute(ATTR);
+      style.remove();
+      host.remove();
+    }, 620);
+  }
+  function check() {
+    timer = null;
+    if (done) return;
+    const now = Date.now();
+    if (now - started > MAX_MS) return reveal();
+    const loaded = doc.readyState === 'complete' || (dcl && now - dcl > SETTLE_MS);
+    if (loaded && now - last > QUIET_MS) return reveal();
+    timer = w.setTimeout(check, 120);
+  }
+  doc.addEventListener(
+    'DOMContentLoaded',
+    () => {
+      dcl = Date.now();
+      betterIcon();
+    },
+    { once: true },
+  );
+  w.addEventListener('pagehide', reveal, { once: true });
+  // the page itself may wipe <html> children (rare); then just stop
+  timer = w.setTimeout(check, 200);
+
+  const api = () => reveal();
+  api.poke = () => {
+    last = Date.now();
+  };
+  api.reveal = reveal;
+  return api;
+}
+
+module.exports = { startVeil };
