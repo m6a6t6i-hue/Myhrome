@@ -2,6 +2,7 @@
 import AutoConsent, { evalSnippets } from '@duckduckgo/autoconsent';
 import { startContent } from './content-core.cjs';
 import { pageGuardSource } from './main-world.cjs';
+import { startImageGestures } from './image-gestures.cjs';
 
 let evalSeq = 0;
 // Runs code in the page's own world and reads back a boolean (autoconsent checks such as "__tcfapi present").
@@ -26,6 +27,13 @@ function inPage(code) {
 }
 
 if (/^https?:$/.test(location.protocol)) {
+  try {
+    if (/^image\//.test(document.contentType || '')) {
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startImageGestures(document), { once: true });
+      else startImageGestures(document);
+    }
+  } catch {}
+
   // pop-up guard and notification denial, before page scripts
   try {
     const s = document.createElement('script');
