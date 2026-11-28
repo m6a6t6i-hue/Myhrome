@@ -14,7 +14,7 @@ public class SwipeGeckoView extends GeckoView {
         void swipeMove(float dx);
         void swipeEnd(float dx, float velocityX);
         boolean rotateStart();
-        void rotateMove(float degrees);
+        void rotateMove(float degrees, float scale, float dx, float dy);
         void rotateEnd(float degrees);
         boolean pullStart();
         void pullMove(float dy);
@@ -25,7 +25,9 @@ public class SwipeGeckoView extends GeckoView {
     final int slop;
     float downX, downY;
     boolean swiping, locked, twisting, swallow, pulling;
-    float twistStart, twistDistance;
+    float twistStart, twistDistance, midX, midY;
+    boolean holding, zooming;
+    MotionEvent held;
     PanZoomController.InputResultDetail detail, twistDetail;
     VelocityTracker velocity;
 
@@ -42,11 +44,26 @@ public class SwipeGeckoView extends GeckoView {
     }
 
     float lastTwist;
+    static float mid(MotionEvent e, int axis) {
+        return axis == 0 ? (e.getRawX(0) + e.getRawX(1)) / 2 : (e.getRawY(0) + e.getRawY(1)) / 2;
+    }
+    // the gesture is a zoom after all: give Gecko the held second finger, then the current event
+    void release(MotionEvent current) {
+        holding = false;
+        zooming = true;
+        if (held != null) {
+            super.onTouchEvent(held);
+            held.recycle();
+            held = null;
+        }
+        if (current != null) super.onTouchEvent(current);
+    }
+    // screen coordinates: the view itself turns and scales during the gesture, its own coordinates would follow it
     static float rawAngle(MotionEvent e) {
-        return (float) Math.toDegrees(Math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0)));
+        return (float) Math.toDegrees(Math.atan2(e.getRawY(1) - e.getRawY(0), e.getRawX(1) - e.getRawX(0)));
     }
     static float distance(MotionEvent e) {
-        return (float) Math.hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0));
+        return (float) Math.hypot(e.getRawX(1) - e.getRawX(0), e.getRawY(1) - e.getRawY(0));
     }
     float twistAngle(MotionEvent e) {
         if (e.getPointerCount() < 2) return lastTwist;
@@ -65,6 +82,8 @@ public class SwipeGeckoView extends GeckoView {
             swiping = false;
             locked = false;
             pulling = false;
+            holding = false;
+            zooming = false;
             twisting = false;
             swallow = false;
             twistDistance = 0;
@@ -76,10 +95,10 @@ public class SwipeGeckoView extends GeckoView {
             return true;
         }
         if (velocity != null) velocity.addMovement(e);
-        // two-finger twist turns the whole page (pinch zoom stays with Gecko: a twist must clearly beat the pinch)
+        // Two fingers: the second finger is held back from Gecko until the gesture is clear. Spreading the fingers
+        // hands everything to Gecko (native zoom); a twist turns, zooms and moves the page with the fingers.
         if (twisting) {
-            float deg = twistAngle(e);
-            if (action == MotionEvent.ACTION_MOVE && e.getPointerCount() >= 2) listener.rotateMove(deg);
+            if (action == MotionEvent.ACTION_MOVE && e.getPointerCount() >= 2) listener.rotateMove(twistAngle(e), distance(e) / twistDistance, mid(e, 0) - midX, mid(e, 1) - midY);
             else if (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 twisting = false;
                 swallow = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL;
@@ -91,22 +110,31 @@ public class SwipeGeckoView extends GeckoView {
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) swallow = false;
             return true;
         }
-        if (action == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() == 2 && !swiping) {
+        if (action == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() == 2 && !swiping && !pulling && !zooming && listener != null) {
             twistStart = rawAngle(e);
-            twistDistance = distance(e);
-            twistDetail = null;
-            onTouchEventForDetailResult(e).accept(d -> twistDetail = d);
+            twistDistance = Math.max(1, distance(e));
+            midX = mid(e, 0);
+            midY = mid(e, 1);
+            lastTwist = 0;
+            if (held != null) held.recycle();
+            held = MotionEvent.obtain(e);
+            holding = true;
             return true;
         }
-        if (action == MotionEvent.ACTION_MOVE && e.getPointerCount() == 2 && !swiping && listener != null && twistDistance > 0) {
-            float deg = twistAngle(e), scale = distance(e) / twistDistance;
-            boolean content = twistDetail != null && twistDetail.handledResult() == PanZoomController.INPUT_RESULT_HANDLED_CONTENT;
-            if (Math.abs(deg) > 24 && Math.abs(scale - 1) < 0.2f && !content && listener.rotateStart()) {
-                twisting = true;
-                cancelToPage(e);
-                listener.rotateMove(deg);
+        if (holding) {
+            if (action == MotionEvent.ACTION_MOVE && e.getPointerCount() >= 2) {
+                float deg = twistAngle(e), scale = distance(e) / twistDistance;
+                if (Math.abs(deg) > 12 && listener.rotateStart()) {
+                    holding = false;
+                    twisting = true;
+                    cancelToPage(e);
+                    listener.rotateMove(deg, scale, mid(e, 0) - midX, mid(e, 1) - midY);
+                    return true;
+                }
+                if (Math.abs(scale - 1) > 0.06f) release(e);
                 return true;
             }
+            release(null);
         }
         // pull down at the top of the page: refresh
         if (pulling) {

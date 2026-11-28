@@ -312,7 +312,7 @@ public class MainActivity extends Activity {
         @Override public void swipeMove(float dx){dragTo(dx);}
         @Override public void swipeEnd(float dx,float vx){finishSwipe(vx);}
         @Override public boolean rotateStart(){return startTurn();}
-        @Override public void rotateMove(float deg){turnTo(deg);}
+        @Override public void rotateMove(float deg,float scale,float dx,float dy){turnTo(deg,scale,dx,dy);}
         @Override public void rotateEnd(float deg){endTurn(deg);}
         @Override public boolean pullStart(){if(current==null||!MediaRules.http(current.url)||swipeAnimating||turning)return false;if(puller==null){puller=label("↻",22,ACCENT);puller.setGravity(Gravity.CENTER);GradientDrawable c=new GradientDrawable();c.setShape(GradientDrawable.OVAL);c.setColor(PANEL);puller.setBackground(c);puller.setElevation(dp(6));content.addView(puller,new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.CENTER_HORIZONTAL));}puller.animate().cancel();puller.bringToFront();puller.setVisibility(View.VISIBLE);puller.setTranslationY(-dp(50));puller.setAlpha(0);return true;}
         @Override public void pullMove(float dy){if(puller==null)return;float d=Math.min(dy*.5f,dp(130));puller.setTranslationY(d-dp(50));puller.setRotation(dy*.8f);puller.setAlpha(Math.min(1,d/dp(70)));puller.setTextColor(d>dp(80)?ACCENT:MUTED);}
@@ -323,17 +323,17 @@ public class MainActivity extends Activity {
     // nearest quarter turn and the screen switches orientation (0 = portrait as set by the system)
     // The live page turns with the fingers (TextureView backend), the backdrop shows behind it.
     int turned=0;boolean turning,pendingTurn;
-    boolean startTurn(){if(turning||swipeAnimating||current==null||web.getVisibility()!=View.VISIBLE)return false;turning=true;web.animate().cancel();web.setElevation(dp(10));return true;}
+    boolean startTurn(){if(turning||swipeAnimating||current==null||web.getVisibility()!=View.VISIBLE)return false;turning=true;web.animate().cancel();return true;}
     float fit(float deg){float w=content.getWidth(),h=content.getHeight();if(w<=0||h<=0)return 1;double r=Math.toRadians(deg);double c=Math.abs(Math.cos(r)),s=Math.abs(Math.sin(r));return (float)Math.min(w/(w*c+h*s),h/(w*s+h*c));}
-    void turnTo(float deg){web.setRotation(deg);float f=fit(deg);web.setScaleX(f);web.setScaleY(f);}
+    void turnTo(float deg,float scale,float dx,float dy){web.setRotation(deg);float f=fit(deg)*Math.max(.4f,Math.min(3f,scale));web.setScaleX(f);web.setScaleY(f);web.setTranslationX(dx);web.setTranslationY(dy);}
     void endTurn(float deg){int steps=Math.round(deg/90f);float target=steps*90f;int next=((turned+steps*90)%360+360)%360;float f=fit(target);
-        web.animate().rotation(target).scaleX(f).scaleY(f).setDuration(lowMotion?90:240).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).withEndAction(()->{
-            if(next==turned){web.setRotation(0);web.setScaleX(1);web.setScaleY(1);web.setElevation(0);turning=false;return;}
+        web.animate().rotation(target).scaleX(f).scaleY(f).translationX(0).translationY(0).setDuration(lowMotion?90:260).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).withEndAction(()->{
+            if(next==turned){web.setRotation(0);web.setScaleX(1);web.setScaleY(1);web.setTranslationX(0);web.setTranslationY(0);turning=false;return;}
             turned=next;WindowManager.LayoutParams lp=getWindow().getAttributes();lp.rotationAnimation=WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT;getWindow().setAttributes(lp);
             pendingTurn=true;setRequestedOrientation(turned==0?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED:turned==90?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:turned==270?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT);
             main.postDelayed(this::settleTurn,900);}).start();}
     // the window has turned: the page stands straight again and fills the new shape
-    void settleTurn(){if(!turning)return;pendingTurn=false;web.animate().cancel();web.setRotation(0);web.setScaleX(1);web.setScaleY(1);web.setElevation(0);turning=false;}
+    void settleTurn(){if(!turning)return;pendingTurn=false;web.animate().cancel();web.setRotation(0);web.setScaleX(1);web.setScaleY(1);web.setTranslationX(0);web.setTranslationY(0);turning=false;}
     void dragTo(float dx){float w=content.getWidth();if(w<=0)return;float d=swipeDir>0?Math.min(0,dx):Math.max(0,dx);if(swipeTarget==null)d=d*.22f;View f=front();f.setTranslationX(d);float p=Math.min(1,Math.abs(d)/w);float s=.9f+.1f*p;under.setScaleX(s);under.setScaleY(s);under.setAlpha(.35f+.65f*p);}
     void finishSwipe(float vx){float w=content.getWidth();View f=front();float d=f.getTranslationX();boolean fling=Math.abs(vx)>dp(700)&&Math.signum(vx)==-swipeDir&&Math.abs(d)>dp(24);boolean go=swipeTarget!=null&&(Math.abs(d)>w*.32f||fling);swipeAnimating=true;long ms=lowMotion?110:(fling?180:260);
         if(go){Tab t=swipeTarget;f.animate().translationX(-swipeDir*w).setDuration(ms).setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).withEndAction(()->{select(t);main.postDelayed(()->{web.setTranslationX(0);home.setTranslationX(0);under.animate().alpha(0).setDuration(lowMotion?60:160).withEndAction(()->{under.setVisibility(View.GONE);swipeAnimating=false;}).start();},140);}).start();under.animate().scaleX(1).scaleY(1).alpha(1).setDuration(ms).start();}
