@@ -130,6 +130,7 @@ final class Glyph extends Drawable {
                 p.addCircle(12, 12, 8.5f, Path.Direction.CW);
                 line(p, 12, 11, 12, 16.5f); line(p, 12, 7.8f, 12, 7.9f);
                 break;
+            case "close": line(p, 6, 6, 18, 18); line(p, 18, 6, 6, 18); break;
             case "check": line(p, 5, 12.5f, 10, 17.5f, 19, 7); break;
             default: break;
         }
