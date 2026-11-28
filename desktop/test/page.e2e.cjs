@@ -111,6 +111,12 @@ setTimeout(function () {
 }, 500);
 </script></body></html>`;
 
+pages['/plansza'] = `<!doctype html><html><body style="margin:0;background:#111;color:#fff;font:14px sans-serif">
+<header style="display:flex;justify-content:space-between;align-items:center;padding:12px"><b>WP</b><span>REKLAMA: Przekierowanie za <span id="n">12</span> sekund</span><a id="skip" href="/artykul" style="border:1px solid #fff;padding:8px 14px;color:#fff">Przejdź teraz <svg width="10" height="10"></svg></a></header>
+<a href="https://sklep-test.pl/"><img src="/creative.png" width="360" height="600"></a>
+<script>var n=12;setInterval(function(){document.getElementById('n').textContent=--n},1000);</script></body></html>`;
+pages['/artykul'] = '<!doctype html><html><body><h1 id="ok">Artykuł</h1><p>Treść.</p></body></html>';
+
 let clip;
 function makeClip() {
   if (clip || !ffmpegPath()) return clip;
@@ -239,6 +245,13 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await page.waitForFunction(() => !document.documentElement.hasAttribute('data-myhrome-veil') && !document.querySelector('myhrome-veil'), null, { timeout: 6000 });
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).filter), 'none', 'no filter left behind');
       assert.equal(await page.$eval('#ad1', (e) => e.getBoundingClientRect().height), 0, 'ads were gone by the reveal');
+      await context.close();
+    });
+
+    await t.test('ad interstitial with a countdown is skipped at once', async () => {
+      const { page, context } = await open(browser, SITE + 'plansza');
+      await page.waitForURL(SITE + 'artykul', { timeout: 4000 });
+      assert.ok(await page.$('#ok'));
       await context.close();
     });
 

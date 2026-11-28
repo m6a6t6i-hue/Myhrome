@@ -55,6 +55,10 @@ const REJECT_BUTTON =
   /^(?:odrzuć(?: wszystk(?:ie|o)| opcjonalne)?|nie akceptuję|nie zgadzam się|tylko (?:niezbędne|wymagane|konieczne)(?: (?:pliki )?cookies)?|(?:akceptuj|zaakceptuj|zezwól na) tylko (?:niezbędne|wymagane|konieczne)(?: (?:pliki )?cookies)?|kontynuuj bez (?:akceptacji|zgody)|reject(?: all)?(?: cookies)?|decline(?: all)?|deny|necessary only|only necessary(?: cookies)?|use (?:only )?necessary cookies(?: only)?|continue without accepting|ablehnen|alle ablehnen|nur notwendige(?: cookies)?|tout refuser|refuser|rechazar(?: todo)?|rifiuta(?: tutto)?)$/i;
 const NAG_TEXT =
   /newsletter|subskryb|zapisz się|zasubskrybuj|powiadomie|notification|adblock|ad block|blokad\w* reklam|bloker\w* reklam|wyłącz (?:adblock|bloker|blokowanie)|disable (?:your )?ad ?block|whitelist|biał(?:ej|a) list|wesprzyj nas|support us|zostań z nami|nie przegap|don't miss|pobierz (?:naszą )?aplikac|download (?:our )?app/i;
+// Full-page ad interstitials before the site ("REKLAMA: Przekierowanie za 12 sekund · Przejdź teraz", wp.pl ?wga_sa=):
+// the countdown gives them away, the skip button takes us straight to the site.
+const INTERSTITIAL = /przekierowanie za|zostaniesz przekierowan|przejdziesz do serwisu za|redirect(?:ing)? in \d|weiterleitung in \d|reklama[^\n]{0,60}?\d+\s*(?:s\b|sek)/i;
+const SKIP_BUTTON = /^(?:przejdź teraz|przejdź dalej|przejdź do (?:serwisu|strony|portalu|artykułu|treści)|pomiń(?: reklamę)?|zamknij reklamę|skip(?: ad)?|continue(?: to (?:site|page|content))?|weiter(?: zur seite)?)$/i;
 const KNOWN_BANNERS =
   '#onetrust-banner-sdk,#onetrust-pc-sdk,#CybotCookiebotDialog,#didomi-host,#didomi-popup,.cmplz-cookiebanner,.cky-consent-container,#cookiescript_injected,#usercentrics-root,#qc-cmp2-container,.qc-cmp2-container,#cmpbox,#cmpwrapper,.fc-consent-root,#sp_message_container,[id^="sp_message_container"],#cookie-law-info-bar,#moove_gdpr_cookie_info_bar,#cookie-notice,.cookie-notice,#cookieConsent,.cookie-consent,.cookie-banner,#cookie-banner,.cookies-banner,#rodo-popup,.rodo-popup,[class*="cookie"][class*="banner"],[id*="cookie"][id*="banner"],[class*="consent"][class*="banner"],[aria-label*="cookie" i],[aria-label*="zgod" i],[role=dialog],[role=alertdialog],dialog[open]';
 
@@ -497,6 +501,23 @@ function startCleanup(doc = document, options = {}) {
     consentTimer = w.setTimeout(consentPass, delay);
   }
 
+  // --- ad interstitials ---------------------------------------------------------------------
+  let skipped = false;
+  function skipInterstitial() {
+    if (skipped || !ads || stopped || jsdom || w.top !== w || !doc.body || Date.now() - started > 30000) return;
+    const text = (doc.body.innerText || '').slice(0, 5000);
+    if (!INTERSTITIAL.test(text) || !/reklam|advert|anzeige|werbung|sponsor/i.test(text)) return;
+    for (const b of doc.querySelectorAll('a[href],button,[role=button],[role=link]')) {
+      if (!visible(b) || !SKIP_BUTTON.test(buttonText(b))) continue;
+      skipped = true;
+      try {
+        options.onActivity?.();
+      } catch {}
+      b.click();
+      return;
+    }
+  }
+
   // --- nag overlays and scroll locks ----------------------------------------------------------
   function bigOverlay() {
     if (jsdom || !doc.body) return null;
@@ -574,6 +595,7 @@ function startCleanup(doc = document, options = {}) {
       }
       if (Date.now() - started > 1200) scheduleConsent();
       scheduleNag();
+      if (!skipped && Date.now() - started < 30000) w.setTimeout(skipInterstitial, 0);
     });
     observer.observe(doc.documentElement, {
       childList: true,
@@ -589,6 +611,7 @@ function startCleanup(doc = document, options = {}) {
     w.addEventListener('pageshow', () => enqueue(doc.body));
     doc.addEventListener('load', (e) => e.target?.matches?.('img,iframe') && labels.size && scheduleAd(), true);
     for (const t of [1500, 4000, 8000, 15000]) timers.push(w.setTimeout(() => (scheduleNag(0), recheck()), t));
+    for (const t of [0, 300, 900, 2000]) timers.push(w.setTimeout(skipInterstitial, t));
   }
   if (doc.body) start();
   else doc.addEventListener('DOMContentLoaded', start, { once: true });
