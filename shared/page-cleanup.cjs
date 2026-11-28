@@ -225,6 +225,20 @@ function startCleanup(doc = document, options = {}) {
       }
     return false;
   }
+  // Ad-server metadata sits inside the creative's own container. When geometry says nothing (fixed or sticky
+  // formats such as top panels and interscrollers), take the outermost wrapper that holds nothing else.
+  function soloRoot(meta) {
+    let x = meta.parentElement;
+    if (!x || x === doc.body || !creativeIn(x)) return null;
+    const own = (p) => [...p.children].filter((c) => !c.matches('script,style,link,noscript,template') && (c.childElementCount || textOf(c) || c.matches(CREATIVE)));
+    for (let i = 0; i < 6; i++) {
+      const p = x.parentElement;
+      if (!p || p === doc.body || p.matches('main,article,header,footer,nav,form,section,html') || own(p).length !== 1) break;
+      x = p;
+    }
+    if (x.querySelector('h1,h2,h3,article,main') || links(x) > 4 || textOf(x).length > 400) return null;
+    return x;
+  }
   function removed(n) {
     for (let x = n.closest('[' + HIDDEN_ATTR + ']'); x; x = x.parentElement && x.parentElement.closest('[' + HIDDEN_ATTR + ']'))
       if (x.getAttribute(HIDDEN_ATTR) !== 'slot') return true;
@@ -241,7 +255,7 @@ function startCleanup(doc = document, options = {}) {
       }
       // already gone with an ad, a blocked request or a nag; a collapsed empty label box may still grow a creative
       if (removed(n)) continue;
-      const root = adRoot(n);
+      const root = adRoot(n) || (n.matches(CREATIVE_META) && now - since > 600 ? soloRoot(n) : null);
       if (root) {
         hide(root, 'ad');
         labels.delete(n);
