@@ -275,6 +275,99 @@ var require_main_world = __commonJS({
   }
 });
 
+// shared/privacy-world.cjs
+var require_privacy_world = __commonJS({
+  "shared/privacy-world.cjs"(exports2, module2) {
+    "use strict";
+    function privacy(o) {
+      const def = (obj, key, get, set) => {
+        try {
+          Object.defineProperty(obj, key, { get, set, configurable: true, enumerable: true });
+        } catch {
+        }
+      };
+      const wrap = (obj, key, apply) => {
+        try {
+          const orig = obj[key];
+          if (typeof orig !== "function") return;
+          obj[key] = new Proxy(orig, { apply: (target, self, args) => apply(target, self, args) });
+        } catch {
+        }
+      };
+      const N = Navigator.prototype;
+      if (!("globalPrivacyControl" in navigator)) def(N, "globalPrivacyControl", () => true);
+      const cores = navigator.hardwareConcurrency || 4;
+      def(N, "hardwareConcurrency", () => cores >= 8 ? 8 : 4);
+      if ("deviceMemory" in navigator) def(N, "deviceMemory", () => 8);
+      const seed = o.seed >>> 0;
+      const noise = (data) => {
+        for (let i = 0, p = 0; i < data.length; i += 4, p++) if ((Math.imul(p ^ seed, 2654435761) >>> 0) % 53 === 0) data[i] ^= 1;
+      };
+      const C2D = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+      const getImageData = C2D && C2D.getImageData;
+      if (C2D)
+        wrap(C2D, "getImageData", (target, self, args) => {
+          const r = Reflect.apply(target, self, args);
+          try {
+            noise(r.data);
+          } catch {
+          }
+          return r;
+        });
+      const noisyCopy = (canvas) => {
+        const w = canvas.width, h = canvas.height;
+        if (!w || !h || w * h > 16e6) return null;
+        const copy = document.createElement("canvas");
+        copy.width = w;
+        copy.height = h;
+        const ctx = copy.getContext("2d");
+        ctx.drawImage(canvas, 0, 0);
+        const img = Reflect.apply(getImageData, ctx, [0, 0, w, h]);
+        noise(img.data);
+        ctx.putImageData(img, 0, 0);
+        return copy;
+      };
+      const HC = HTMLCanvasElement.prototype;
+      for (const key of ["toDataURL", "toBlob"])
+        wrap(HC, key, (target, self, args) => {
+          let c = null;
+          try {
+            c = noisyCopy(self);
+          } catch {
+          }
+          return Reflect.apply(target, c || self, args);
+        });
+      const GL_VENDOR = 37445, GL_RENDERER = 37446;
+      for (const G of [window.WebGLRenderingContext, window.WebGL2RenderingContext])
+        if (G)
+          wrap(G.prototype, "getParameter", (target, self, args) => {
+            if (args[0] === GL_VENDOR) return "Google Inc. (Intel)";
+            if (args[0] === GL_RENDERER) return "ANGLE (Intel, Intel(R) UHD Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)";
+            return Reflect.apply(target, self, args);
+          });
+      const touched = /* @__PURE__ */ new WeakSet();
+      const shake = (arr) => {
+        if (!arr || touched.has(arr)) return arr;
+        touched.add(arr);
+        for (let i = seed % 97; i < arr.length; i += 97) arr[i] += (seed >>> i % 24 & 1 ? 1 : -1) * 1e-7;
+        return arr;
+      };
+      if (window.AudioBuffer) wrap(AudioBuffer.prototype, "getChannelData", (target, self, args) => shake(Reflect.apply(target, self, args)));
+      if (window.AnalyserNode)
+        wrap(AnalyserNode.prototype, "getFloatFrequencyData", (target, self, args) => {
+          const r = Reflect.apply(target, self, args);
+          const a = args[0];
+          if (a && a.length) for (let i = seed % 31; i < a.length; i += 31) a[i] += 1e-4;
+          return r;
+        });
+      if (o.thirdParty) def(Document.prototype, "cookie", () => "", () => {
+      });
+    }
+    var privacySource2 = (options) => "(" + privacy.toString() + ")(" + JSON.stringify(options) + ");";
+    module2.exports = { privacy, privacySource: privacySource2 };
+  }
+});
+
 // shared/consent.cjs
 var require_consent = __commonJS({
   "shared/consent.cjs"(exports2, module2) {
@@ -732,7 +825,8 @@ var require_video_guard = __commonJS({
 // shared/main-entry.cjs
 var { createShield, scriptletBundle, hostOf } = require_shield_core();
 var { pageGuardSource } = require_main_world();
+var { privacySource } = require_privacy_world();
 var { initResponse, consentConfig } = require_consent();
 var { spec, fetchAll, compile, config } = require_lists2();
 var { siteOf } = require_video_guard();
-module.exports = { createShield, scriptletBundle, hostOf, pageGuardSource, initResponse, consentConfig, spec, fetchAll, compile, config, siteOf };
+module.exports = { privacySource, createShield, scriptletBundle, hostOf, pageGuardSource, initResponse, consentConfig, spec, fetchAll, compile, config, siteOf };

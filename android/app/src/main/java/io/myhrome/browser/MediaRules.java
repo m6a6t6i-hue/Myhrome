@@ -45,4 +45,21 @@ public final class MediaRules {
         if(!master&&!end)throw new Exception("Zapis transmisji na żywo jest niedostępny w tej wersji.");
         if(!master&&result.segments.isEmpty())throw new Exception("Brak segmentów materiału.");return result;
     }
+
+    // tracking parameters removed from page addresses before they load (the same list as on Windows)
+    static final Set<String> TRACKING=new HashSet<>(Arrays.asList("utm_source","utm_medium","utm_campaign","utm_term","utm_content","utm_id","utm_name","utm_brand","utm_social","utm_social-type","utm_reader","utm_place","utm_pubreferrer","utm_swu","utm_viz_id","fbclid","gclid","gclsrc","dclid","gbraid","wbraid","msclkid","mc_eid","mc_cid","yclid","ysclid","twclid","ttclid","li_fat_id","igshid","igsh","_hsenc","_hsmi","__hssc","__hstc","__hsfp","hsctatracking","mkt_tok","oly_anon_id","oly_enc_id","rb_clickid","s_cid","vero_id","vero_conv","wickedid","_openstat","epik","srsltid","_ga","_gl","cmpid","sc_cid","at_medium","at_campaign","ref_src","ref_url","trk","trkcampaign","spm_id_from","vgo_ee"));
+    static final String[][] SITE_TRACKING={{"(^|.*\\.)(youtube\\.com|youtu\\.be|spotify\\.com)$","si","pp","feature"},{"(^|.*\\.)(x\\.com|twitter\\.com)$","s","t"},{"(^|.*\\.)instagram\\.com$","ig_rid","ig_mid"},{"(^|.*\\.)facebook\\.com$","__tn__","__cft__[0]","mibextid","rdid","share_url"},{"(^|.*\\.)linkedin\\.com$","trackingId","refId","lipi"},{"(^|.*\\.)tiktok\\.com$","_r","_t","is_from_webapp","sender_device"}};
+    public static String clean(String url){
+        if(!http(url))return url;
+        try{URI u=new URI(url);String query=u.getRawQuery();if(query==null||query.isEmpty())return url;String host=u.getHost()==null?"":u.getHost().toLowerCase(Locale.ROOT);
+            Set<String> extra=new HashSet<>();for(String[] rule:SITE_TRACKING)if(host.matches(rule[0]))extra.addAll(Arrays.asList(rule).subList(1,rule.length));
+            String[] parts=query.split("&",-1);StringBuilder keep=new StringBuilder();int kept=0;
+            for(String part:parts){String key=part.split("=",2)[0];try{key=java.net.URLDecoder.decode(key,"UTF-8");}catch(Exception ignored){}
+                if(TRACKING.contains(key.toLowerCase(Locale.ROOT))||key.toLowerCase(Locale.ROOT).startsWith("utm_")||extra.contains(key))continue;
+                if(kept++>0)keep.append('&');keep.append(part);}
+            if(kept==parts.length)return url;
+            int q=url.indexOf('?');int hash=url.indexOf('#',q);String base=url.substring(0,q),frag=hash>=0?url.substring(hash):"";
+            return kept==0?base+frag:base+"?"+keep+frag;
+        }catch(Exception e){return url;}
+    }
 }

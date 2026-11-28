@@ -50,4 +50,26 @@ function cookieLines(cookies) {
   return cookies.filter(c=>/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(c.name)&&!/[\r\n;]/.test(c.value||'')&&!/[\r\n;]/.test(c.domain||'')&&!/[\r\n;]/.test(c.path||''))
     .map(c=>`${c.name}=${c.value}; domain=${c.domain}; path=${c.path||'/'};${c.secure?' secure;':''}`).join('\n');
 }
-module.exports = {httpURL,address,mediaKind,blocked,nameFor,hosts,hlsManifest,cookieLines};
+// Tracking parameters removed from addresses before they load (campaign tags, click ids, mail and share trackers).
+const TRACKING = new Set(['utm_source','utm_medium','utm_campaign','utm_term','utm_content','utm_id','utm_name','utm_brand','utm_social','utm_social-type','utm_reader','utm_place','utm_pubreferrer','utm_swu','utm_viz_id','fbclid','gclid','gclsrc','dclid','gbraid','wbraid','msclkid','mc_eid','mc_cid','yclid','ysclid','twclid','ttclid','li_fat_id','igshid','igsh','_hsenc','_hsmi','__hssc','__hstc','__hsfp','hsctatracking','mkt_tok','oly_anon_id','oly_enc_id','rb_clickid','s_cid','vero_id','vero_conv','wickedid','_openstat','epik','srsltid','_ga','_gl','cmpid','sc_cid','at_medium','at_campaign','ref_src','ref_url','trk','trkcampaign','spm_id_from','vgo_ee']);
+const SITE_TRACKING = [[/(^|\.)(youtube\.com|youtu\.be|spotify\.com)$/, ['si','pp','feature']],[/(^|\.)(x\.com|twitter\.com)$/, ['s','t']],[/(^|\.)instagram\.com$/, ['ig_rid','ig_mid']],[/(^|\.)facebook\.com$/, ['__tn__','__cft__[0]','mibextid','rdid','share_url']],[/(^|\.)linkedin\.com$/, ['trackingId','refId','lipi']],[/(^|\.)tiktok\.com$/, ['_r','_t','is_from_webapp','sender_device']]];
+function stripTracking(value) {
+  const href = httpURL(value);
+  if (!href) return value;
+  const u = new URL(href);
+  if (!u.search) return href;
+  const extra = SITE_TRACKING.filter(([re]) => re.test(u.hostname)).flatMap(([, list]) => list);
+  // filter the raw pairs so the rest of the query keeps its exact encoding
+  const parts = u.search.slice(1).split('&');
+  const keep = parts.filter((part) => {
+    let key = part.split('=')[0];
+    try {
+      key = decodeURIComponent(key.replace(/\+/g, ' '));
+    } catch {}
+    return !(TRACKING.has(key.toLowerCase()) || /^utm_/i.test(key) || extra.includes(key));
+  });
+  if (keep.length === parts.length) return href;
+  u.search = keep.length ? '?' + keep.join('&') : '';
+  return u.href;
+}
+module.exports = { stripTracking,httpURL,address,mediaKind,blocked,nameFor,hosts,hlsManifest,cookieLines};

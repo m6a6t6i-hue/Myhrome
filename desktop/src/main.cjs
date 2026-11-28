@@ -22,7 +22,7 @@ function mark(name) {
     fs.writeFileSync(path.join(app.getPath("userData"), "startup.json"), JSON.stringify(startup));
   } catch {}
 }
-const { httpURL, address, mediaKind, blocked, nameFor } = require("./core.cjs");
+const { httpURL, address, mediaKind, blocked, nameFor, stripTracking } = require("./core.cjs");
 const { createConverter, ffmpegPath } = require("./media.cjs");
 const { createGrabber } = require("./grab.cjs");
 const shared = require("./shared.cjs");
@@ -51,6 +51,27 @@ let recorder,
   filtersBuilt = "",
   blending = false,
   blendSeq = 0;
+// hosts the user chose to open without encryption this session; favicons fetched through the page session
+const insecureOk = new Set(),
+  faviconCache = new Map(),
+  siteCache = new Map();
+function siteOfHost(host) {
+  let v = siteCache.get(host);
+  if (v === undefined) {
+    v = shared.siteOf(host) || host;
+    if (siteCache.size > 4000) siteCache.clear();
+    siteCache.set(host, v);
+  }
+  return v;
+}
+// fingerprint noise seed: the same for every page of one site during one launch, different everywhere else
+const seedSecret = require("node:crypto").randomBytes(16);
+function siteSeed(host) {
+  return require("node:crypto").createHmac("sha256", seedSecret).update(siteOfHost(host)).digest().readUInt32LE(0);
+}
+function localHost(host) {
+  return /^(localhost|127(?:\.\d{1,3}){3}|\[::1\]|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})$/.test(host) || host.endsWith(".local");
+}
 const ENGINES = [
   ["Google", "https://www.google.com/search?q="],
   ["DuckDuckGo", "https://duckduckgo.com/?q="],
@@ -68,7 +89,13 @@ const file = () => path.join(app.getPath("userData"), "myhrome.json");
 function load() {
   try {
     const s = JSON.parse(fs.readFileSync(file(), "utf8"));
+    // history, bookmarks, open tabs, site lists and logins are kept encrypted with the Windows account (DPAPI)
+    if (typeof s.vault === "string")
+      try {
+        Object.assign(s, JSON.parse(safeStorage.decryptString(Buffer.from(s.vault, "base64"))));
+      } catch {}
     return {
+      lock: ["off", "passwords", "start"].includes(s.lock) ? s.lock : "passwords",
       bookmarks: Array.isArray(s.bookmarks) ? s.bookmarks.slice(0, 1000) : [],
       history: Array.isArray(s.history) ? s.history.slice(0, 300) : [],
       allow: Array.isArray(s.allow) ? s.allow.filter((x) => typeof x === "string").slice(0, 1000) : [],
@@ -81,9 +108,10 @@ function load() {
       neverSave: Array.isArray(s.neverSave) ? s.neverSave.filter((x) => typeof x === "string") : [],
       theme: ["light", "dark"].includes(s.theme) ? s.theme : "system",
       engine: Number.isInteger(s.engine) && s.engine >= 0 && s.engine < ENGINES.length ? s.engine : 0,
+      httpsOnly: s.httpsOnly !== false,
     };
   } catch {
-    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system", engine: 0 };
+    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system", engine: 0, httpsOnly: true, lock: "passwords" };
   }
 }
 function syncFilters() {
@@ -92,6 +120,42 @@ function syncFilters() {
   filters.manual.clear();
   for (const h of store.manual) filters.manual.add(h);
   filters.consentMode = store.consentMode;
+}
+const VAULT = ["history", "bookmarks", "session", "active", "allow", "manual", "logins", "neverSave"];
+// --- Windows Hello: passwords (and optionally the browser itself) open only after PIN, fingerprint or face
+let unlockedUntil = 0,
+  helloState = "";
+function hello(reason) {
+  if (process.platform !== "win32") return Promise.resolve("unavailable");
+  const script = [
+    "Add-Type -AssemblyName System.Runtime.WindowsRuntime",
+    "$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]",
+    "function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }",
+    "[Windows.Security.Credentials.UI.UserConsentVerifier,Windows.Security.Credentials.UI,ContentType=WindowsRuntime] | Out-Null",
+    "$a = Await ([Windows.Security.Credentials.UI.UserConsentVerifier]::CheckAvailabilityAsync()) ([Windows.Security.Credentials.UI.UserConsentVerifierAvailability])",
+    "if ($a -ne 'Available') { Write-Output ('unavailable:' + $a); exit }",
+    "$r = Await ([Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync($env:MYHROME_REASON)) ([Windows.Security.Credentials.UI.UserConsentVerificationResult])",
+    "Write-Output $r",
+  ].join("\n");
+  return new Promise((resolve) => {
+    require("node:child_process").execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+      { windowsHide: true, timeout: 180000, env: { ...process.env, MYHROME_REASON: reason } },
+      (error, stdout) => {
+        const out = String(stdout || "").trim();
+        helloState = out.startsWith("unavailable") || (error && !out) ? "unavailable" : "ok";
+        resolve(out === "Verified" ? "ok" : helloState === "unavailable" ? "unavailable" : "denied");
+      },
+    );
+  });
+}
+async function unlock(reason) {
+  if (store.lock === "off" || Date.now() < unlockedUntil) return true;
+  const r = await hello(reason);
+  if (r === "ok") unlockedUntil = Date.now() + 5 * 60 * 1000;
+  // without Windows Hello set up there is nothing to check against: the lock cannot apply
+  return r !== "denied";
 }
 function saveNow() {
   if (!store) return;
@@ -104,7 +168,17 @@ function saveNow() {
   store.active = [...tabs.keys()].indexOf(active);
   try {
     const tmp = file() + ".tmp";
-    fs.writeFileSync(tmp, JSON.stringify(store));
+    let data = store;
+    if (safeStorage.isEncryptionAvailable()) {
+      const vault = {},
+        rest = { ...store };
+      for (const k of VAULT) {
+        vault[k] = store[k];
+        delete rest[k];
+      }
+      data = { ...rest, vault: safeStorage.encryptString(JSON.stringify(vault)).toString("base64") };
+    }
+    fs.writeFileSync(tmp, JSON.stringify(data));
     fs.renameSync(tmp, file());
   } catch {}
 }
@@ -117,7 +191,7 @@ function tab() {
 }
 function sameSite(a, b) {
   try {
-    return shared.siteOf(new URL(a).hostname) === shared.siteOf(new URL(b).hostname);
+    return siteOfHost(new URL(a).hostname) === siteOfHost(new URL(b).hostname);
   } catch {
     return false;
   }
@@ -142,6 +216,10 @@ function emit() {
     engine: store.engine,
     engines: ENGINES.map((e) => e[0]),
     listsDate: filtersBuilt,
+    httpsOnly: store.httpsOnly,
+    lock: store.lock,
+    helloMissing: helloState === "unavailable",
+    insecure: !!t?.insecure,
     tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv, favicon }) => ({
       id,
       title,
@@ -189,6 +267,9 @@ async function select(id, opts = {}) {
   const from = tab(),
     to = tabs.get(id);
   active = id;
+  try {
+    win?.setContentProtection(!!to.priv);
+  } catch {}
   push();
   save();
   const keys = () => (to.url && !to.error ? to.wc.focus() : focusAddress());
@@ -326,6 +407,10 @@ function newTab(url, opts = {}) {
     wc = view.webContents;
   const t = { id, view, wc, url: "", title: opts.priv ? "Karta prywatna" : "Nowa karta", loading: false, media: new Map(), allowed: false, count: 0, error: "", priv: !!opts.priv };
   tabs.set(id, t);
+  // WebRTC only uses the default route: no local addresses, no address behind a VPN
+  try {
+    wc.setWebRTCIPHandlingPolicy("default_public_interface_only");
+  } catch {}
   win.contentView.addChildView(view);
   view.setVisible(false);
   wc.setWindowOpenHandler(({ url, referrer }) => {
@@ -366,6 +451,8 @@ function newTab(url, opts = {}) {
     }
   });
   wc.on("did-navigate", (_e, url) => {
+    t.upgraded = null;
+    t.insecure = "";
     setLocation(t, url);
     remember(t);
     push();
@@ -377,9 +464,25 @@ function newTab(url, opts = {}) {
       push();
     }
   });
-  wc.on("page-favicon-updated", (_e, icons) => {
-    t.favicon = (icons || []).find((u) => /^https:\/\//.test(u) && u.length < 2000) || "";
-    push();
+  wc.on("page-favicon-updated", async (_e, icons) => {
+    const u = (icons || []).find((x) => /^https:\/\//.test(x) && x.length < 2000);
+    if (!u) return;
+    let data = faviconCache.get(u);
+    if (data === undefined) {
+      data = "";
+      try {
+        const r = await wc.session.fetch(u, { headers: { Referer: t.url } });
+        const type = (r.headers.get("content-type") || "").split(";")[0];
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (r.ok && /^image\//.test(type) && buf.length < 200000) data = "data:" + type + ";base64," + buf.toString("base64");
+      } catch {}
+      if (faviconCache.size > 300) faviconCache.clear();
+      faviconCache.set(u, data);
+    }
+    if (tabs.has(t.id)) {
+      t.favicon = data;
+      push();
+    }
   });
   wc.on("page-title-updated", (_e, title) => {
     t.title = String(title).slice(0, 180);
@@ -395,6 +498,20 @@ function newTab(url, opts = {}) {
     push();
   });
   wc.on("did-fail-load", (_e, code, desc, url, main) => {
+    if (main && code !== -3 && t.upgraded) {
+      let host = "";
+      try {
+        host = new URL(url).hostname;
+      } catch {}
+      if (host === t.upgraded.host) {
+        t.error = "Ta strona nie ma bezpiecznego połączenia (HTTPS). Dane, które tu wpiszesz lub zobaczysz, mogą zostać podejrzane.";
+        t.insecure = t.upgraded.http;
+        t.upgraded = null;
+        layout();
+        push();
+        return;
+      }
+    }
     if (main && code !== -3) {
       t.error =
         code === -202
@@ -509,6 +626,29 @@ function noteBlocked(t, url) {
 function installRequestFilters(s = webSession) {
   s.webRequest.onBeforeRequest((d, callback) => {
     const t = wcTab(d.webContentsId);
+    if (t && (d.resourceType === "mainFrame" || d.resourceType === "subFrame")) {
+      // tracking parameters never reach the server
+      const clean = stripTracking(d.url);
+      if (clean !== d.url) return callback({ redirectURL: clean });
+      // plain http is upgraded to https; a site without https gets a warning page instead of a silent downgrade
+      if (d.resourceType === "mainFrame" && store.httpsOnly && d.url.startsWith("http://")) {
+        const host = new URL(d.url).hostname;
+        if (!localHost(host) && !insecureOk.has(host)) {
+          const n = t.upgraded?.host === host && Date.now() - t.upgraded.at < 8000 ? t.upgraded.n + 1 : 1;
+          // the https address sends us back to http: the site has no working https
+          if (n > 2) {
+            t.error = "Ta strona nie ma bezpiecznego połączenia (HTTPS). Dane, które tu wpiszesz lub zobaczysz, mogą zostać podejrzane.";
+            t.insecure = d.url;
+            t.upgraded = null;
+            layout();
+            push();
+            return callback({ cancel: true });
+          }
+          t.upgraded = { host, http: d.url, at: Date.now(), n };
+          return callback({ redirectURL: "https://" + d.url.slice(7) });
+        }
+      }
+    }
     if (!t || d.resourceType === "mainFrame" || t.allowed) return callback({});
     let verdict;
     if (filtersReady) verdict = filters.request({ url: d.url, type: d.resourceType, sourceUrl: frameUrlOf(d, t), requestId: String(d.id) }, t.url);
@@ -521,12 +661,35 @@ function installRequestFilters(s = webSession) {
     if (verdict.redirect) callback({ redirectURL: verdict.redirect });
     else callback({ cancel: !!verdict.cancel });
   });
+  // every request: Global Privacy Control, referer cut to the origin across sites, no cookies to third parties
+  s.webRequest.onBeforeSendHeaders((d, callback) => {
+    const headers = d.requestHeaders || {};
+    headers["Sec-GPC"] = "1";
+    for (const name of Object.keys(headers)) {
+      const lower = name.toLowerCase();
+      if (lower === "referer") {
+        try {
+          if (!sameSite(headers[name], d.url)) headers[name] = new URL(headers[name]).origin + "/";
+        } catch {
+          delete headers[name];
+        }
+      } else if (lower === "cookie" && thirdParty(d)) delete headers[name];
+    }
+    callback({ requestHeaders: headers });
+  });
   s.webRequest.onHeadersReceived((d, callback) => {
     const t = wcTab(d.webContentsId);
-    if (!filtersReady || !t || t.allowed || (d.resourceType !== "mainFrame" && d.resourceType !== "subFrame")) return callback({});
+    let headers = null;
+    if (thirdParty(d))
+      for (const name of Object.keys(d.responseHeaders || {}))
+        if (name.toLowerCase() === "set-cookie") {
+          headers = headers || { ...d.responseHeaders };
+          delete headers[name];
+        }
+    if (!filtersReady || !t || t.allowed || (d.resourceType !== "mainFrame" && d.resourceType !== "subFrame")) return callback(headers ? { responseHeaders: headers } : {});
     const directives = filters.csp({ url: d.url, type: d.resourceType === "mainFrame" ? "main_frame" : "sub_frame", sourceUrl: d.url }, d.resourceType === "mainFrame" ? d.url : t.url);
-    if (!directives) return callback({});
-    const headers = { ...(d.responseHeaders || {}) };
+    if (!directives) return callback(headers ? { responseHeaders: headers } : {});
+    headers = headers || { ...(d.responseHeaders || {}) };
     const existing = [];
     for (const name of Object.keys(headers))
       if (name.toLowerCase() === "content-security-policy") {
@@ -536,6 +699,13 @@ function installRequestFilters(s = webSession) {
     headers["Content-Security-Policy"] = [...existing, directives];
     callback({ responseHeaders: headers });
   });
+}
+// a request to another site than the page in the tab (its own page load is always first party)
+function thirdParty(d) {
+  if (d.resourceType === "mainFrame") return false;
+  const t = wcTab(d.webContentsId);
+  if (!t || !t.url) return false;
+  return !sameSite(d.url, t.url);
 }
 function compileFilters(texts, resources) {
   return new Promise((resolve, reject) => {
@@ -727,6 +897,12 @@ async function command(event, cmd, arg) {
         nativeTheme.themeSource = value;
       } else if (key === "engine" && Number.isInteger(value) && value >= 0 && value < ENGINES.length) store.engine = value;
       else if (key === "lowMotion") store.lowMotion = !!value;
+      else if (key === "httpsOnly") store.httpsOnly = !!value;
+      else if (key === "lock" && ["off", "passwords", "start"].includes(value)) {
+        // changing or removing the lock needs the lock itself
+        if (store.lock !== "off" && !(await unlock("Zmień blokadę Myhrome"))) throw Error("Nie potwierdzono tożsamości.");
+        store.lock = value;
+      }
       else if (key === "consentMode" && ["accept", "reject"].includes(value)) {
         store.consentMode = value;
         syncFilters();
@@ -747,6 +923,14 @@ async function command(event, cmd, arg) {
       break;
     case "about":
       return about();
+    case "insecure":
+      if (t?.insecure) {
+        const u = t.insecure;
+        insecureOk.add(new URL(u).hostname);
+        t.insecure = "";
+        navigate(t, u);
+      }
+      break;
     case "blend-ready":
       blendHide(Number(arg));
       break;
@@ -784,6 +968,7 @@ async function command(event, cmd, arg) {
       focusAddress();
       break;
     case "panel":
+      if (arg === "passwords" && panel !== "passwords" && !(await unlock("Pokaż zapisane hasła"))) throw Error("Nie potwierdzono tożsamości.");
       panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about"].includes(arg) ? arg : "";
       layout();
       push();
@@ -870,6 +1055,7 @@ async function command(event, cmd, arg) {
       push();
       break;
     case "copy-password": {
+      if (!(await unlock("Skopiuj zapisane hasło"))) throw Error("Nie potwierdzono tożsamości.");
       const l = store.logins.find((x) => x.id === arg);
       if (l && safeStorage.isEncryptionAvailable()) clipboard.writeText(safeStorage.decryptString(Buffer.from(l.secret, "base64")));
       break;
@@ -1069,9 +1255,13 @@ app.on("second-instance", (_e, argv) => {
   const u = urlFromArgs(argv);
   if (u) newTab(u);
 });
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   mark("appReady");
   store = load();
+  if (store.lock === "start" && !(await unlock("Odblokuj Myhrome"))) {
+    app.quit();
+    return;
+  }
   nativeTheme.themeSource = store.theme;
   webSession = session.fromPartition("persist:myhrome-web");
   syncFilters();
@@ -1157,6 +1347,11 @@ app.whenReady().then(() => {
   privateSession = session.fromPartition("myhrome-private");
   installRequestFilters(privateSession);
   setupSession(privateSession);
+  // an ordinary Chrome identity: no "Electron" or app name for sites to single the browser out by
+  const agent = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split(".")[0]}.0.0.0 Safari/537.36`;
+  app.userAgentFallback = agent;
+  webSession.setUserAgent(agent, "pl-PL,pl,en-US,en");
+  privateSession.setUserAgent(agent, "pl-PL,pl,en-US,en");
   win = new BrowserWindow({
     title: "Myhrome",
     width: 1340,
@@ -1293,8 +1488,10 @@ app.whenReady().then(() => {
       const t = wcTab(e.sender.id),
         url = httpURL(href);
       const page = t && (e.senderFrame === e.sender.mainFrame ? url : httpURL(t.url) || url);
+      // privacy layer first, on every site (also where ad blocking is switched off)
+      if (t && url && page) code = shared.privacySource({ seed: siteSeed(new URL(page).hostname), thirdParty: e.senderFrame !== e.sender.mainFrame && !sameSite(url, page) }) + "\n";
       if (t && url && !store.allow.includes(new URL(page).hostname)) {
-        code = shared.pageGuardSource;
+        code += shared.pageGuardSource;
         if (filtersReady) code += "\n" + shared.scriptletBundle(filters.scripts(url, page));
       }
     } catch {}

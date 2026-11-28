@@ -205,6 +205,7 @@ function render(s) {
   $("homeview").hidden = !!t?.url && !t?.error;
   $("home-message").textContent = t?.error || "";
   $("home-message").style.display = t?.error ? "block" : "none";
+  $("insecure").hidden = !s.insecure;
   $("protection").textContent =
     s.shield === "lists"
       ? "Bez reklam, wyskakujących okien i pytań o cookies"
@@ -505,6 +506,18 @@ function renderSettings(body) {
   const search = group(body, "Wyszukiwanie");
   choice(search, "Wyszukiwarka", state.engines.map((n, i) => [i, n]), state.engine, (v) => cmd("set", { key: "engine", value: Number(v) }));
   const safe = group(body, "Prywatność i ochrona");
+  toggle(safe, "Tylko HTTPS", "Strony bez szyfrowania otwierają się dopiero po ostrzeżeniu", state.httpsOnly, (on) => cmd("set", { key: "httpsOnly", value: on }));
+  choice(
+    safe,
+    "Blokada Windows Hello",
+    [["off", "Wyłączona"], ["passwords", "Hasła"], ["start", "Hasła i uruchomienie"]],
+    state.lock,
+    async (v) => {
+      await cmd("set", { key: "lock", value: v });
+      renderPanel();
+    },
+  );
+  if (state.helloMissing) safe.append(node("div", "Windows Hello nie jest skonfigurowane (PIN, odcisk palca lub twarz), więc blokada nie działa. Ustaw je w ustawieniach Windows: Konta, Opcje logowania.", "row muted"));
   choice(safe, "Banery cookies", [["reject", "Odrzucaj"], ["accept", "Akceptuj"]], state.consentMode, (v) => cmd("set", { key: "consentMode", value: v }));
   const lists = row(safe, "Filtry reklam", "Aktualizują się same co tydzień. Kliknij, żeby teraz.", when(state.listsDate), async () => {
     lists.disabled = true;
@@ -650,3 +663,4 @@ $("address").addEventListener("keydown", (e) => {
 $("more").onclick = () => cmd("menu");
 
 $("recstop").onclick = () => cmd("record-stop");
+$("insecure").onclick = () => cmd("insecure");
