@@ -5,6 +5,7 @@ const { createExtended } = require('./extended.cjs');
 const { startConsent } = require('./consent.cjs');
 const { startVideoGuard } = require('./video-guard.cjs');
 const { startVeil, softLeave } = require('./page-veil.cjs');
+const { later } = require('./calm.cjs');
 
 // host: {
 //   status() -> Promise<{ads, cookies, consentMode} | null>
@@ -71,7 +72,7 @@ function startContent(host) {
     initial = false;
   }
   const schedule = () => {
-    if (!timer && !stopped) timer = setTimeout(scanDom, 200);
+    if (!timer && !stopped) timer = later(window, scanDom, 200);
   };
 
   (async () => {

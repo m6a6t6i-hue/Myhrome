@@ -10,6 +10,7 @@
 //  3. A link lying over a video is not followed. The tap goes to the video instead.
 // Visible controls of the player itself (play button, progress bar, visible "watch on ..." links) keep working.
 
+const { later } = require('./calm.cjs');
 const MARK = 'data-myhrome-overlay';
 const ARM_MS = 1600;
 const MEDIA = 'img,svg,canvas,video,picture,iframe,object,embed,input,button,select,textarea';
@@ -195,7 +196,7 @@ function startVideoGuard(doc = document, host = {}) {
     for (const el of neutralized) if (!el.isConnected) neutralized.delete(el);
   }
   const schedule = (delay = 250) => {
-    if (!scanTimer && !stopped) scanTimer = w.setTimeout(scan, delay);
+    if (!scanTimer && !stopped) scanTimer = later(w, scan, delay);
   };
 
   function arm(on) {
@@ -265,7 +266,8 @@ function startVideoGuard(doc = document, host = {}) {
   w.addEventListener('pointerdown', onDown, true);
   w.addEventListener('click', onClick, true);
   w.addEventListener('myhrome:popup-blocked', onPopupBlocked);
-  const interval = w.setInterval(() => schedule(0), 1500);
+  // periodic check only on pages that have players at all
+  const interval = w.setInterval(() => doc.querySelector('video,iframe,embed,object') && schedule(0), 2000);
   const observer = new w.MutationObserver(() => schedule());
   const begin = () => {
     if (stopped) return;

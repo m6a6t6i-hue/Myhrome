@@ -13,6 +13,7 @@ public class SwipeGeckoView extends GeckoView {
         boolean swipeStart(int dir); // dir: +1 = next tab (finger moves left), -1 = previous tab
         void swipeMove(float dx);
         void swipeEnd(float dx, float velocityX);
+        void rotatePrepare(); // second finger down: a turn may follow, get a snapshot ready
         boolean rotateStart();
         void rotateMove(float degrees, float scale, float dx, float dy);
         void rotateEnd(float degrees);
@@ -119,6 +120,7 @@ public class SwipeGeckoView extends GeckoView {
             if (held != null) held.recycle();
             held = MotionEvent.obtain(e);
             holding = true;
+            listener.rotatePrepare();
             return true;
         }
         if (holding) {

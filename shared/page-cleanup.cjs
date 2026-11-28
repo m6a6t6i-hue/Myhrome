@@ -6,6 +6,7 @@
 //  - closes cookie banners nobody wrote a rule for (accept or reject, per user setting),
 //  - removes full-screen nag overlays (newsletter, notifications, "turn off adblock") and unlocks page scrolling.
 // Runs in an isolated world (content script / Electron preload). No page globals are touched.
+const { later } = require('./calm.cjs');
 
 const SLOT_SELECTORS = [
   '.ods-ads__ad-space',
@@ -304,7 +305,7 @@ function startCleanup(doc = document, options = {}) {
     if (labels.size && now - started < 600000) scheduleAd([...labels.values()].some((t) => now - t < 10000) ? 400 : 1200);
   }
   function scheduleAd(delay = 250) {
-    if (!adTimer && !stopped && ads) adTimer = w.setTimeout(adPass, delay);
+    if (!adTimer && !stopped && ads) adTimer = later(w, adPass, delay);
   }
 
   // WP group portals (wp.pl, money.pl, o2.pl, pudelek.pl, sportowefakty...) give every ad slot one class name,
@@ -378,12 +379,12 @@ function startCleanup(doc = document, options = {}) {
     }
     retryBlocked();
     if (labels.size) scheduleAd();
-    if (walkers.length) timer = w.setTimeout(scan, 16);
+    if (walkers.length) timer = later(w, scan, 16);
   }
   function enqueue(n) {
     if (!ads || stopped || !n?.matches) return;
     pending.add(n);
-    if (!timer) timer = w.setTimeout(scan, 90);
+    if (!timer) timer = later(w, scan, 90);
   }
 
   // --- blocked request collapse -------------------------------------------------------------
@@ -502,7 +503,8 @@ function startCleanup(doc = document, options = {}) {
   }
 
   // --- ad interstitials ---------------------------------------------------------------------
-  let skipped = false;
+  let skipped = false,
+    interstitialTimer = null;
   function skipInterstitial() {
     if (skipped || !ads || stopped || jsdom || w.top !== w || !doc.body || Date.now() - started > 30000) return;
     const text = (doc.body.innerText || '').slice(0, 5000);
@@ -568,7 +570,7 @@ function startCleanup(doc = document, options = {}) {
   }
   function scheduleNag(delay = 700) {
     if (!ads || stopped || nagTimer || jsdom) return;
-    nagTimer = w.setTimeout(nagPass, delay);
+    nagTimer = later(w, nagPass, delay);
   }
 
   let observer;
@@ -595,7 +597,7 @@ function startCleanup(doc = document, options = {}) {
       }
       if (Date.now() - started > 1200) scheduleConsent();
       scheduleNag();
-      if (!skipped && Date.now() - started < 30000) w.setTimeout(skipInterstitial, 0);
+      if (!skipped && Date.now() - started < 30000 && !interstitialTimer) interstitialTimer = later(w, () => ((interstitialTimer = null), skipInterstitial()), 0);
     });
     observer.observe(doc.documentElement, {
       childList: true,

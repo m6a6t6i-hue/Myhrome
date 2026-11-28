@@ -434,10 +434,40 @@ var require_lists2 = __commonJS({
   }
 });
 
+// shared/calm.cjs
+var require_calm = __commonJS({
+  "shared/calm.cjs"(exports2, module2) {
+    "use strict";
+    var states = /* @__PURE__ */ new WeakMap();
+    function watch(w) {
+      let s = states.get(w);
+      if (!s) {
+        s = { until: 0 };
+        const mark = () => s.until = Date.now() + 260;
+        for (const t of ["scroll", "touchmove", "wheel"]) w.addEventListener(t, mark, { capture: true, passive: true });
+        states.set(w, s);
+      }
+      return s;
+    }
+    function later(w, fn, delay = 0) {
+      const s = watch(w);
+      const run = () => {
+        const wait = s.until - Date.now();
+        if (wait > 0) return w.setTimeout(run, wait + 40);
+        if (w.requestIdleCallback) w.requestIdleCallback(() => fn(), { timeout: 500 });
+        else fn();
+      };
+      return w.setTimeout(run, delay);
+    }
+    module2.exports = { later, watch };
+  }
+});
+
 // shared/video-guard.cjs
 var require_video_guard = __commonJS({
   "shared/video-guard.cjs"(exports2, module2) {
     "use strict";
+    var { later } = require_calm();
     var MARK = "data-myhrome-overlay";
     var ARM_MS = 1600;
     var MEDIA = "img,svg,canvas,video,picture,iframe,object,embed,input,button,select,textarea";
@@ -607,7 +637,7 @@ var require_video_guard = __commonJS({
         for (const el of neutralized) if (!el.isConnected) neutralized.delete(el);
       }
       const schedule = (delay = 250) => {
-        if (!scanTimer && !stopped) scanTimer = w.setTimeout(scan, delay);
+        if (!scanTimer && !stopped) scanTimer = later(w, scan, delay);
       };
       function arm(on) {
         if (on) {
@@ -676,7 +706,7 @@ var require_video_guard = __commonJS({
       w.addEventListener("pointerdown", onDown, true);
       w.addEventListener("click", onClick, true);
       w.addEventListener("myhrome:popup-blocked", onPopupBlocked);
-      const interval = w.setInterval(() => schedule(0), 1500);
+      const interval = w.setInterval(() => doc.querySelector("video,iframe,embed,object") && schedule(0), 2e3);
       const observer = new w.MutationObserver(() => schedule());
       const begin = () => {
         if (stopped) return;

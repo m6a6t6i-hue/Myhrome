@@ -31,8 +31,12 @@ public class MainActivity extends Activity {
     LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     LinearLayout horizontal(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     TextView action(String text,String description,Runnable callback){TextView v=label(text,21,TEXT);v.setGravity(Gravity.CENTER);v.setMinWidth(dp(40));v.setMinHeight(dp(48));v.setContentDescription(description);v.setBackground(background(PANEL,12));v.setOnClickListener(x->callback.run());v.setOnTouchListener((x,event)->{if(!lowMotion&&ValueAnimator.areAnimatorsEnabled()){if(event.getAction()==MotionEvent.ACTION_DOWN)x.animate().scaleX(.9f).scaleY(.9f).setDuration(90).start();else if(event.getAction()==MotionEvent.ACTION_UP||event.getAction()==MotionEvent.ACTION_CANCEL)x.animate().scaleX(1).scaleY(1).setDuration(160).start();}return false;});return v;}
+    // ask for the panel's fastest mode (120 Hz on most flagships); without it Samsung and others may keep the
+    // browser at 60 Hz, which is what makes flings look stepped
+    void fastest(){try{android.view.Display d=getDisplay();if(d==null)return;android.view.Display.Mode cur=d.getMode(),best=cur;for(android.view.Display.Mode m:d.getSupportedModes())if(m.getPhysicalWidth()==cur.getPhysicalWidth()&&m.getPhysicalHeight()==cur.getPhysicalHeight()&&m.getRefreshRate()>best.getRefreshRate()+.5f)best=m;WindowManager.LayoutParams lp=getWindow().getAttributes();lp.preferredDisplayModeId=best.getModeId();lp.preferredRefreshRate=best.getRefreshRate();getWindow().setAttributes(lp);}catch(Exception ignored){}}
     @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("myhrome",MODE_PRIVATE);lowMotion=prefs.getBoolean("lowMotion",false);try{history=new JSONArray(prefs.getString("history","[]"));bookmarks=new JSONArray(prefs.getString("bookmarks","[]"));}catch(Exception ignored){}
         dark=wantsDark(getResources().getConfiguration());
+        fastest();
         palette();
         setTheme(dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);bars();
         
@@ -43,7 +47,7 @@ public class MainActivity extends Activity {
     void buildUi(){root=vertical();root.setFocusableInTouchMode(true);root.setBackgroundColor(BG);setContentView(root);
         root.setOnApplyWindowInsetsListener((view,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());view.setPadding(bars.left,bars.top,bars.right,bars.bottom);}else view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;});
         top=horizontal();top.setBackgroundColor(PANEL);root.addView(top);
-        content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));under=makeUnder();content.addView(under,new FrameLayout.LayoutParams(-1,-1));web=new SwipeGeckoView(this);web.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW);web.listener=swipes;content.setBackgroundColor(BG);content.addView(web,new FrameLayout.LayoutParams(-1,-1));home=makeHome();content.addView(home,new FrameLayout.LayoutParams(-1,-1));
+        content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));under=makeUnder();content.addView(under,new FrameLayout.LayoutParams(-1,-1));web=new SwipeGeckoView(this);web.listener=swipes;content.setBackgroundColor(BG);content.addView(web,new FrameLayout.LayoutParams(-1,-1));home=makeHome();content.addView(home,new FrameLayout.LayoutParams(-1,-1));
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));progress.setVisibility(View.GONE);root.addView(progress,new LinearLayout.LayoutParams(-1,dp(2)));
         bottom=vertical();bottom.setBackgroundColor(PANEL);LinearLayout addressRow=horizontal();addressRow.setPadding(dp(7),dp(5),dp(7),0);
         addressRow.addView(action("⌂","Start",()->newTab(null)));
@@ -318,13 +322,13 @@ public class MainActivity extends Activity {
     static final String[] THEMES={"Jak w systemie","Jasny","Ciemny"};
     boolean wantsDark(android.content.res.Configuration c){int t=prefs==null?0:prefs.getInt("theme",0);return t==2||(t==0&&night(c));}
     void applyTheme(){try{int t=prefs.getInt("theme",0);runtime.getSettings().setPreferredColorScheme(t==1?GeckoRuntimeSettings.COLOR_SCHEME_LIGHT:t==2?GeckoRuntimeSettings.COLOR_SCHEME_DARK:GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM);}catch(Exception ignored){}
-        boolean d=wantsDark(getResources().getConfiguration());if(d==dark||root==null)return;dark=d;palette();bars();Tab cur=current;puller=null;fade=null;fading=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(cur!=null&&cur.session.isOpen())web.setSession(cur.session);update();}
+        boolean d=wantsDark(getResources().getConfiguration());if(d==dark||root==null)return;dark=d;palette();bars();Tab cur=current;puller=null;fade=null;fading=false;stage=null;stageShot=null;turning=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(cur!=null&&cur.session.isOpen())web.setSession(cur.session);update();}
     int dialogTheme(){return dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert;}
     void palette(){BG=dark?0xff191a1b:0xffffffff;PANEL=dark?0xff303133:0xffffffff;RAISED=dark?0xff252627:0xffedf0f2;TEXT=dark?0xffeeeeee:0xff343940;MUTED=dark?0xffa9aaae:0xff68717a;ACCENT=dark?0xff9dc1d4:0xff426d81;}
     void bars(){getWindow().setStatusBarColor(PANEL);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);}
     @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);if(pendingTurn)settleTurn();boolean d=wantsDark(c);if(d==dark||root==null)return;dark=d;palette();bars();
         // rebuild the chrome in the new colours; the tabs (and their pages) stay as they are
-        Tab t=current;puller=null;fade=null;fading=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(t!=null&&t.session.isOpen())web.setSession(t.session);update();}
+        Tab t=current;puller=null;fade=null;fading=false;stage=null;stageShot=null;turning=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(t!=null&&t.session.isOpen())web.setSession(t.session);update();}
     // --- swiping between tabs ---------------------------------------------------------------
     // The current page slides away with the finger and uncovers the neighbouring tab (its last snapshot) that grows
     // from behind. Only where the page does not scroll sideways itself (SwipeGeckoView asks Gecko per touch).
@@ -341,6 +345,7 @@ public class MainActivity extends Activity {
             underDots.setText(dots(t==null?tabs.indexOf(current):tabs.indexOf(t)));under.setScaleX(.9f);under.setScaleY(.9f);under.setAlpha(.35f);return true;}
         @Override public void swipeMove(float dx){dragTo(dx);}
         @Override public void swipeEnd(float dx,float vx){finishSwipe(vx);}
+        @Override public void rotatePrepare(){prepareTurn();}
         @Override public boolean rotateStart(){return startTurn();}
         @Override public void rotateMove(float deg,float scale,float dx,float dy){turnTo(deg,scale,dx,dy);}
         @Override public void rotateEnd(float deg){endTurn(deg);}
@@ -351,19 +356,27 @@ public class MainActivity extends Activity {
     TextView puller;
     // --- turning the page with two fingers: the page snapshot follows the fingers, on release it settles on the
     // nearest quarter turn and the screen switches orientation (0 = portrait as set by the system)
-    // The live page turns with the fingers (TextureView backend), the backdrop shows behind it.
-    int turned=0;boolean turning,pendingTurn;
-    boolean startTurn(){if(turning||swipeAnimating||current==null||web.getVisibility()!=View.VISIBLE)return false;turning=true;web.animate().cancel();return true;}
+    // The page stays a SurfaceView (smooth scrolling); while turning, a full screen stage with the page snapshot
+    // covers it and turns with the fingers. The snapshot is taken as soon as the second finger lands.
+    int turned=0;boolean turning,pendingTurn;FrameLayout stage;ImageView stageShot;android.graphics.Bitmap turnShot;Tab turnTab;
+    void prepareTurn(){if(turning||current==null||web.getVisibility()!=View.VISIBLE)return;final Tab t=current;turnTab=t;turnShot=null;
+        try{web.capturePixels().accept(b->{if(b==null||turnTab!=t)return;turnShot=b;if(turning&&stageShot!=null)stageShot.setImageBitmap(b);},e->{});}catch(Exception ignored){}}
+    boolean startTurn(){if(turning||swipeAnimating||current==null||web.getVisibility()!=View.VISIBLE)return false;turning=true;
+        if(stage==null){stage=new FrameLayout(this);stage.setClickable(true);stageShot=new ImageView(this);stageShot.setScaleType(ImageView.ScaleType.FIT_XY);stage.addView(stageShot,new FrameLayout.LayoutParams(-1,-1));content.addView(stage,new FrameLayout.LayoutParams(-1,-1));}
+        stage.animate().cancel();stage.setBackgroundColor(dark?0xff0b0c0e:0xff2a2d31);stage.setAlpha(1);stageShot.animate().cancel();stageShot.setRotation(0);stageShot.setScaleX(1);stageShot.setScaleY(1);stageShot.setTranslationX(0);stageShot.setTranslationY(0);
+        stageShot.setImageBitmap(turnTab==current?turnShot:null);stage.bringToFront();stage.setVisibility(View.VISIBLE);return true;}
     float fit(float deg){float w=content.getWidth(),h=content.getHeight();if(w<=0||h<=0)return 1;double r=Math.toRadians(deg);double c=Math.abs(Math.cos(r)),s=Math.abs(Math.sin(r));return (float)Math.min(w/(w*c+h*s),h/(w*s+h*c));}
-    void turnTo(float deg,float scale,float dx,float dy){web.setRotation(deg);float f=fit(deg)*Math.max(.4f,Math.min(3f,scale));web.setScaleX(f);web.setScaleY(f);web.setTranslationX(dx);web.setTranslationY(dy);}
-    void endTurn(float deg){int steps=Math.round(deg/90f);float target=steps*90f;int next=((turned+steps*90)%360+360)%360;float f=fit(target);
-        web.animate().rotation(target).scaleX(f).scaleY(f).translationX(0).translationY(0).setDuration(lowMotion?90:260).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).withEndAction(()->{
-            if(next==turned){web.setRotation(0);web.setScaleX(1);web.setScaleY(1);web.setTranslationX(0);web.setTranslationY(0);turning=false;return;}
+    void turnTo(float deg,float scale,float dx,float dy){if(stageShot==null)return;stageShot.setRotation(deg);float f=fit(deg)*Math.max(.4f,Math.min(3f,scale));stageShot.setScaleX(f);stageShot.setScaleY(f);stageShot.setTranslationX(dx);stageShot.setTranslationY(dy);}
+    void endTurn(float deg){if(stageShot==null){turning=false;return;}int steps=Math.round(deg/90f);float target=steps*90f;int next=((turned+steps*90)%360+360)%360;float f=fit(target);
+        stageShot.animate().rotation(target).scaleX(f).scaleY(f).translationX(0).translationY(0).setDuration(lowMotion?90:260).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).withEndAction(()->{
+            if(next==turned){hideStage(0);return;}
             turned=next;WindowManager.LayoutParams lp=getWindow().getAttributes();lp.rotationAnimation=WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT;getWindow().setAttributes(lp);
             pendingTurn=true;setRequestedOrientation(turned==0?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED:turned==90?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:turned==270?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT);
             main.postDelayed(this::settleTurn,900);}).start();}
-    // the window has turned: the page stands straight again and fills the new shape
-    void settleTurn(){if(!turning)return;pendingTurn=false;web.animate().cancel();web.setRotation(0);web.setScaleX(1);web.setScaleY(1);web.setTranslationX(0);web.setTranslationY(0);turning=false;}
+    // the window has turned: the snapshot stands straight in the new shape, then fades onto the live page once Gecko
+    // has laid it out again
+    void settleTurn(){if(!turning)return;if(pendingTurn){pendingTurn=false;if(stageShot!=null){stageShot.animate().cancel();stageShot.setRotation(0);stageShot.setScaleX(1);stageShot.setScaleY(1);stageShot.setTranslationX(0);stageShot.setTranslationY(0);stageShot.setScaleType(ImageView.ScaleType.FIT_CENTER);}}hideStage(lowMotion?60:280);}
+    void hideStage(long wait){turning=false;turnShot=null;turnTab=null;if(stage==null)return;final FrameLayout st=stage;st.animate().cancel();st.animate().alpha(0).setStartDelay(wait).setDuration(lowMotion?80:200).withEndAction(()->{st.setVisibility(View.GONE);st.setAlpha(1);if(stageShot!=null){stageShot.setImageDrawable(null);stageShot.setScaleType(ImageView.ScaleType.FIT_XY);}}).start();}
     void dragTo(float dx){float w=content.getWidth();if(w<=0)return;float d=swipeDir>0?Math.min(0,dx):Math.max(0,dx);if(swipeTarget==null)d=d*.22f;View f=front();f.setTranslationX(d);float p=Math.min(1,Math.abs(d)/w);float s=.9f+.1f*p;under.setScaleX(s);under.setScaleY(s);under.setAlpha(.35f+.65f*p);}
     void finishSwipe(float vx){float w=content.getWidth();View f=front();float d=f.getTranslationX();boolean fling=Math.abs(vx)>dp(700)&&Math.signum(vx)==-swipeDir&&Math.abs(d)>dp(24);boolean go=swipeTarget!=null&&(Math.abs(d)>w*.32f||fling);swipeAnimating=true;long ms=lowMotion?110:(fling?180:260);
         if(go){Tab t=swipeTarget;f.animate().translationX(-swipeDir*w).setDuration(ms).setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).withEndAction(()->{select(t);main.postDelayed(()->{web.setTranslationX(0);home.setTranslationX(0);under.animate().alpha(0).setDuration(lowMotion?60:160).withEndAction(()->{under.setVisibility(View.GONE);swipeAnimating=false;}).start();},140);}).start();under.animate().scaleX(1).scaleY(1).alpha(1).setDuration(ms).start();}

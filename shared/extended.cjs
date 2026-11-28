@@ -1,6 +1,7 @@
 'use strict';
 // Procedural cosmetic filters (:has-text, :upward, :xpath, :remove ...) evaluated in the isolated world.
 const { querySelectorAll, handlePseudoDirective } = require('@ghostery/adblocker-extended-selectors');
+const { later } = require('./calm.cjs');
 
 function createExtended(doc = document) {
   const rules = new Map(),
@@ -31,7 +32,7 @@ function createExtended(doc = document) {
     if (!added) return;
     if (!observer) {
       observer = new MutationObserver(() => {
-        if (!timer) timer = setTimeout(apply, 180);
+        if (!timer) timer = later(doc.defaultView, apply, 180);
       });
       observer.observe(doc, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'id', 'href', 'src'] });
     }
