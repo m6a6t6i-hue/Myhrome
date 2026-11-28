@@ -23,7 +23,8 @@
     "nativeMessaging",
     "geckoViewAddons",
     "<all_urls>",
-    "cookies"
+    "cookies",
+    "unlimitedStorage"
   ],
   "background": {
     "scripts": [

@@ -6,6 +6,7 @@ import { parse } from 'tldts-experimental';
 import { filterCompactRules } from '@duckduckgo/autoconsent';
 import { createShield, scriptletBundle, hostOf } from './shield-core.cjs';
 import { initResponse } from './consent.cjs';
+import { fetchAll, spec } from './lists.cjs';
 
 const filters = createShield({ Request, parse, ads: null, annoyances: null });
 let ready = false,
@@ -23,7 +24,61 @@ const send = (message) => {
     port?.postMessage(message);
   } catch {}
 };
-const settings = (type) => ({ type, total, allow: [...filters.allow], manual: [...filters.manual], consentMode: filters.consentMode });
+let listsDate = 0,
+  listsState = 'idle',
+  listsError = '';
+const settings = (type) => ({ type, total, allow: [...filters.allow], manual: [...filters.manual], consentMode: filters.consentMode, listsDate, listsState, listsError });
+
+// --- filter lists stay fresh: downloaded weekly (or on request), compiled in a worker, kept in storage ---------
+const WEEK = 7 * 24 * 3600 * 1000;
+let updating = false;
+function compileInWorker(texts, resources) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(browser.runtime.getURL('lists-worker.js'));
+    const stop = setTimeout(() => (w.terminate(), reject(Error('Kompilacja list trwała zbyt długo'))), 180000);
+    w.onmessage = (e) => {
+      clearTimeout(stop);
+      w.terminate();
+      e.data && e.data.ok ? resolve(e.data.bins) : reject(Error((e.data && e.data.error) || 'Kompilacja list nie powiodła się'));
+    };
+    w.onerror = (e) => {
+      clearTimeout(stop);
+      w.terminate();
+      reject(Error(e.message || 'Kompilacja list nie powiodła się'));
+    };
+    w.postMessage({ texts, resources });
+  });
+}
+async function updateLists() {
+  if (updating) return;
+  updating = true;
+  listsState = 'updating';
+  listsError = '';
+  send({ type: 'lists', listsDate, listsState, listsError });
+  try {
+    const data = await fetchAll((u, o) => fetch(u, { ...o, cache: 'no-store', credentials: 'omit' }));
+    const texts = Object.fromEntries(Object.entries(data.engines).map(([k, v]) => [k, v.map((l) => l.text)]));
+    const bins = await compileInWorker(texts, data.resources);
+    const engines = { ads: FiltersEngine.deserialize(bins.ads), annoyances: FiltersEngine.deserialize(bins.annoyances) };
+    filters.setEngines(engines);
+    listsDate = Date.now();
+    await browser.storage.local.set({ lists: { ads: bins.ads, annoyances: bins.annoyances, date: listsDate, version: spec.version } });
+    listsState = 'done';
+  } catch (e) {
+    listsState = 'error';
+    listsError = String(e && e.message ? e.message : e).slice(0, 200);
+  } finally {
+    updating = false;
+    send({ type: 'lists', listsDate, listsState, listsError });
+  }
+}
+function scheduleLists() {
+  const check = () => {
+    if (Date.now() - listsDate > WEEK) updateLists();
+  };
+  setTimeout(check, 90000);
+  setInterval(check, 6 * 3600 * 1000);
+}
 async function persist() {
   await browser.storage.local.set({ allow: [...filters.allow], manual: [...filters.manual], consentMode: filters.consentMode });
 }
@@ -46,6 +101,7 @@ function connect() {
             if (CONSENT_COOKIES.test(c.name)) await browser.cookies.remove({ name: c.name, url: 'https://' + m.host + c.path }).catch(() => {});
         send(settings('settings'));
       }
+      if (m.type === 'update-lists') updateLists();
       if (m.type === 'consent-mode') {
         filters.consentMode = m.mode === 'reject' ? 'reject' : 'accept';
         await persist();
@@ -174,7 +230,21 @@ browser.runtime.onMessage.addListener(async (m, sender) => {
       if (!r.ok) throw Error('Bundled filters unavailable: ' + name);
       return FiltersEngine.deserialize(new Uint8Array(await r.arrayBuffer()));
     };
-    filters.setEngines({ ads: await load('engine-ads.bin'), annoyances: await load('engine-annoyances.bin') });
+    // newer lists downloaded on the phone win over the ones in the APK
+    let fresh = null;
+    try {
+      const info = await (await fetch(browser.runtime.getURL('engine.json'))).json();
+      listsDate = Date.parse(info.built) || 0;
+      const stored = (await browser.storage.local.get('lists')).lists;
+      if (stored && stored.version === spec.version && stored.date > listsDate) {
+        fresh = { ads: FiltersEngine.deserialize(new Uint8Array(stored.ads)), annoyances: FiltersEngine.deserialize(new Uint8Array(stored.annoyances)) };
+        listsDate = stored.date;
+      }
+    } catch {
+      fresh = null;
+    }
+    filters.setEngines(fresh || { ads: await load('engine-ads.bin'), annoyances: await load('engine-annoyances.bin') });
+    scheduleLists();
     try {
       const r = await fetch(browser.runtime.getURL('consent-rules.json'));
       if (r.ok) consentRules = await r.json();

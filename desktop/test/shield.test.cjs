@@ -192,6 +192,9 @@ test('Android shield: native handshake, two engines, collapse notice, cosmetics 
     TextDecoder,
     setTimeout,
     clearTimeout,
+    setInterval: (fn, ms) => setInterval(fn, ms).unref(),
+    clearInterval,
+    AbortSignal,
     fetch: async (u) => {
       const b = files[u.split('/').pop()];
       return { ok: !!b, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), json: async () => JSON.parse(b.toString()) };

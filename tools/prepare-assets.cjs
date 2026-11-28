@@ -32,6 +32,7 @@ for (const engine of Object.keys(spec.engines)) {
   report.engines[engine] = { lists: spec.engines[engine].map((l) => l.file), bytes: binary.length, ms: Date.now() - start };
 }
 fs.writeFileSync(path.join(assets, 'engine.json'), JSON.stringify({ version: spec.version, built }));
+fs.writeFileSync(path.join(shield, 'engine.json'), JSON.stringify({ version: spec.version, built }));
 fs.copyFileSync(path.join(desktop, 'node_modules/@duckduckgo/autoconsent/rules/compact-rules.json'), path.join(shield, 'consent-rules.json'));
 for (const old of [path.join(assets, 'filters-v3.bin'), path.join(shield, 'filters.bin')]) fs.rmSync(old, { force: true });
 
@@ -40,6 +41,7 @@ const browserBuild = (entry, outfile) =>
   esbuild.buildSync({ entryPoints: [path.join(base, 'shared', entry)], outfile, bundle: true, platform: 'browser', target: 'firefox115', minify: true, nodePaths, legalComments: 'eof' });
 browserBuild('shield-background.js', path.join(shield, 'background.js'));
 browserBuild('shield-content.js', path.join(shield, 'content.js'));
+browserBuild('lists-worker.js', path.join(shield, 'lists-worker.js'));
 browserBuild('android-media.js', path.join(bridge, 'media.js'));
 esbuild.buildSync({
   entryPoints: [path.join(base, 'shared/guest-preload.cjs')],

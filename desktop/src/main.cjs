@@ -500,7 +500,12 @@ async function initShield(refresh = false) {
     shield = "lists";
     mark("protectionReady");
     push();
-    if (refresh) for (const t of tabs.values()) if (t.url) t.wc.reload();
+    if (refresh && refresh !== "auto") for (const t of tabs.values()) if (t.url) t.wc.reload();
+    if (!refresh) {
+      // filter lists older than a week are refreshed quietly in the background
+      const info = readInfo(dir);
+      if (!info || Date.now() - Date.parse(info.built) > 7 * 24 * 3600 * 1000) setTimeout(() => initShield("auto").catch(() => {}), 90000);
+    }
   } catch (error) {
     if (!filtersReady) shield = "starter";
     push();
