@@ -66,7 +66,17 @@ function collect() {
     for (let x = e.parentElement, i = 0; x && x !== document.body && i < 6; x = x.parentElement, i++) chain.push(x.tagName.toLowerCase() + (x.id ? '#' + x.id : '') + (x.getAttribute('class') ? '.' + x.getAttribute('class').trim().split(/\s+/).join('.') : ''));
     big.push({ tag: e.tagName.toLowerCase(), src: (e.currentSrc || e.src || '').slice(0, 200), y: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height), chain, link: e.closest('a')?.href?.slice(0, 200) });
   }
-  return { found, big };
+  // what really lies at a few points of the screen (fixed / sticky creatives, backgrounds)
+  const points = [];
+  for (const [x, y] of [[200, 130], [200, 200], [200, 330], [200, 520]]) {
+    const chain = [];
+    for (let e = document.elementFromPoint(x, y), i = 0; e && e !== document.documentElement && i < 10; e = e.parentElement, i++) {
+      const s = getComputedStyle(e);
+      chain.push(e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.getAttribute('class') ? '.' + e.getAttribute('class').trim().split(/\s+/).slice(0, 3).join('.') : '') + ` [${s.position} z${s.zIndex}${s.backgroundImage !== 'none' ? ' bg:' + s.backgroundImage.slice(0, 50) : ''}${e.getAttribute('data-myhrome-hidden') ? ' HIDDEN:' + e.getAttribute('data-myhrome-hidden') : ''}${e.tagName === 'IMG' ? ' src:' + (e.currentSrc || '').slice(0, 50) : ''}]`);
+    }
+    points.push({ x, y, chain });
+  }
+  return { found, big, points };
 }
 
 async function probe(browser, url, mode) {
@@ -111,6 +121,7 @@ async function probe(browser, url, mode) {
       const r = await page.evaluate(collect).catch((e) => ({ found: [], big: [], err: String(e) }));
       log.markers.push(...r.found.map((f) => ({ step: i, ...f })));
       log.big.push(...r.big.map((b) => ({ step: i, ...b })));
+      (log.points ||= []).push({ step: i, points: r.points });
       if (i % 2 === 0) await page.screenshot({ path: path.join(out, `${tag}_${String(i).padStart(2, '0')}.jpg`), type: 'jpeg', quality: 55 }).catch(() => {});
       await page.evaluate(() => scrollBy(0, Math.round(innerHeight * 0.85)));
       await page.waitForTimeout(1300);
