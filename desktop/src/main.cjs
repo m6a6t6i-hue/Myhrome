@@ -46,7 +46,19 @@ let recorder,
   initializing = false,
   pushTimer = null,
   saveTimer = null,
-  consentRules = null;
+  consentRules = null,
+  permissionsRef = null,
+  filtersBuilt = "",
+  blending = false,
+  blendSeq = 0;
+const ENGINES = [
+  ["Google", "https://www.google.com/search?q="],
+  ["DuckDuckGo", "https://duckduckgo.com/?q="],
+  ["Bing", "https://www.bing.com/search?q="],
+  ["Startpage", "https://www.startpage.com/do/search?query="],
+  ["Brave Search", "https://search.brave.com/search?q="],
+  ["Ecosia", "https://www.ecosia.org/search?q="],
+];
 // Filtering decisions shared with Android. Engines are attached once deserialized.
 const filters = shared.createShield({ Request, parse: parseDomain, ads: null, annoyances: null });
 let filtersReady = false;
@@ -68,9 +80,10 @@ function load() {
       logins: Array.isArray(s.logins) ? s.logins.filter((l) => l && typeof l.origin === "string" && typeof l.secret === "string").slice(0, 2000) : [],
       neverSave: Array.isArray(s.neverSave) ? s.neverSave.filter((x) => typeof x === "string") : [],
       theme: ["light", "dark"].includes(s.theme) ? s.theme : "system",
+      engine: Number.isInteger(s.engine) && s.engine >= 0 && s.engine < ENGINES.length ? s.engine : 0,
     };
   } catch {
-    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system" };
+    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system", engine: 0 };
   }
 }
 function syncFilters() {
@@ -125,9 +138,15 @@ function emit() {
     lowMotion: store.lowMotion,
     ffmpeg: !!ffmpegPath(),
     passwords: store.logins.map((l) => ({ id: l.id, origin: l.origin, username: l.username })),
-    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv }) => ({
+    theme: store.theme,
+    engine: store.engine,
+    engines: ENGINES.map((e) => e[0]),
+    listsDate: filtersBuilt,
+    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv, favicon }) => ({
       id,
-      title: (priv ? "◐ " : "") + title,
+      title,
+      priv,
+      favicon: favicon || "",
       url,
       loading,
       media: media.size,
@@ -159,16 +178,58 @@ function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
   for (const t of tabs.values()) {
-    t.view.setVisible(t.id === active && !!t.url && !t.error);
+    t.view.setVisible(t.id === active && !!t.url && !t.error && !blending);
     t.view.setBounds({ x: 0, y: 80, width: Math.max(1, w - (panel ? 340 : 0)), height: Math.max(1, h - 80) });
   }
 }
-function select(id) {
+// Switching tabs blends: the outgoing page (a fresh snapshot) fades into the incoming one (its last snapshot) in the
+// window's own layer, then the live page takes over. Native page views cannot fade themselves.
+async function select(id, opts = {}) {
   if (!tabs.has(id)) return;
+  const from = tab(),
+    to = tabs.get(id);
   active = id;
-  layout();
   push();
   save();
+  const keys = () => (to.url && !to.error ? to.wc.focus() : focusAddress());
+  if (from === to || store.lowMotion || opts.instant || !win) {
+    layout();
+    if (from !== to && !opts.instant) keys();
+    return;
+  }
+  const n = ++blendSeq;
+  let fromShot = null;
+  if (from && from.url && !from.error && !from.wc.isDestroyed()) {
+    try {
+      const img = await from.wc.capturePage();
+      if (!img.isEmpty()) from.shot = fromShot = "data:image/jpeg;base64," + img.toJPEG(80).toString("base64");
+    } catch {}
+  }
+  if (n !== blendSeq || !win || win.isDestroyed()) return;
+  const page = !!to.url && !to.error;
+  // the page views hide only once the window has painted the snapshots, so nothing flashes in between
+  win.webContents.send("blend", { n, from: fromShot, to: page ? to.shot || null : null, page });
+  setTimeout(() => blendHide(n), 120);
+}
+function blendHide(n) {
+  if (n !== blendSeq || blending === n) return;
+  blending = n;
+  layout();
+  setTimeout(() => {
+    if (n !== blendSeq) return;
+    blending = false;
+    layout();
+    const t = tab();
+    if (t?.url && !t.error) t.wc.focus();
+    else focusAddress();
+    setTimeout(() => win?.webContents.send("blend-end"), 50);
+  }, 190);
+}
+// a new tab starts in the address bar: typing goes there, not to the page or a button
+function focusAddress() {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.focus();
+  win.webContents.send("focus-address");
 }
 function allowed(t) {
   try {
@@ -204,12 +265,14 @@ function shortcut(wc, event, input) {
       const u = closedTabs.pop();
       if (u) newTab(u);
     } else newTab();
+    if (!input.shift) focusAddress();
   } else if (ctrl && key === "p") {
     event.preventDefault();
     tab()?.wc.print({});
   } else if (ctrl && input.shift && key === "n") {
     event.preventDefault();
     newTab(undefined, { priv: true });
+    focusAddress();
   } else if (ctrl && key === "w") {
     event.preventDefault();
     closeTab(active);
@@ -224,6 +287,11 @@ function shortcut(wc, event, input) {
   } else if (ctrl && key === "d") {
     event.preventDefault();
     bookmark();
+  } else if (ctrl && key === ",") {
+    event.preventDefault();
+    panel = panel === "settings" ? "" : "settings";
+    layout();
+    push();
   } else if (ctrl && key === "f") {
     event.preventDefault();
     panel = panel === "find" ? "" : "find";
@@ -309,6 +377,10 @@ function newTab(url, opts = {}) {
       push();
     }
   });
+  wc.on("page-favicon-updated", (_e, icons) => {
+    t.favicon = (icons || []).find((u) => /^https:\/\//.test(u) && u.length < 2000) || "";
+    push();
+  });
   wc.on("page-title-updated", (_e, title) => {
     t.title = String(title).slice(0, 180);
     if (t.url) remember(t);
@@ -350,7 +422,7 @@ function newTab(url, opts = {}) {
       items.push({
         label: "Otwórz w nowej karcie",
         click: () => {
-          if (tabs.size < 32) newTab(p.linkURL);
+          if (tabs.size < 32) newTab(p.linkURL, { background: true, priv: t.priv });
         },
       });
     if (httpURL(p.srcURL) && p.mediaType === "image") items.push({ label: "Zapisz obraz…", click: () => wc.downloadURL(p.srcURL) });
@@ -360,7 +432,10 @@ function newTab(url, opts = {}) {
     Menu.buildFromTemplate(items).popup({ window: win });
   });
   wc.on("before-input-event", (e, i) => shortcut(wc, e, i));
-  select(id);
+  if (opts.background) {
+    layout();
+    push();
+  } else select(id, { instant: opts.instant });
   if (httpURL(url)) navigate(t, url);
   return t;
 }
@@ -515,6 +590,7 @@ async function initShield(refresh = false) {
     if (!win || win.isDestroyed()) return;
     filters.setEngines(engines);
     filtersReady = true;
+    filtersBuilt = readInfo(dir)?.built || filtersBuilt;
     shield = "lists";
     mark("protectionReady");
     push();
@@ -605,56 +681,74 @@ async function command(event, cmd, arg) {
     case "record-end":
       if (recorder.owns(arg.id, null)) recorder.finish(arg.id, arg.ok);
       break;
-    case "menu":
-      Menu.buildFromTemplate(
-        [
-          ["Pobrane", "downloads"],
-          ["Media na stronie", "media"],
-          ["Zakładki", "bookmarks"],
-          ["Historia", "history"],
-          ["Znajdź na stronie", "find"],
-          ["Hasła", "passwords"],
-        ]
-          .map(([label, key]) => ({
-            label,
-            click: () => {
-              panel = key;
-              layout();
-              push();
-            },
-          }))
-          .concat([
-            { type: "separator" },
-            { label: "Nowa karta prywatna", accelerator: "CmdOrCtrl+Shift+N", click: () => newTab(undefined, { priv: true }) },
-            { label: "Tryb czytania", click: () => tab()?.wc.send("myhrome:reader") },
-            { label: "Przetłumacz na polski", click: () => translate(tab()) },
-            { type: "separator" },
-            { label: "Drukuj…", accelerator: "CmdOrCtrl+P", click: () => tab()?.wc.print({}) },
-            { label: "Zapisz jako PDF…", click: () => savePdf(tab()) },
-            { type: "separator" },
-            {
-              label: "Motyw",
-              submenu: [
-                ["system", "Jak w systemie"],
-                ["light", "Jasny"],
-                ["dark", "Ciemny"],
-              ].map(([value, label]) => ({
-                label,
-                type: "radio",
-                checked: store.theme === value,
-                click: () => {
-                  store.theme = value;
-                  nativeTheme.themeSource = value;
-                  save();
-                },
-              })),
-            },
-            { label: "Ustaw jako domyślną przeglądarkę", click: () => makeDefault() },
-          ]),
-      ).popup({ window: win });
+    case "menu": {
+      const open = (key) => () => {
+        panel = key;
+        layout();
+        push();
+      };
+      const page = !!httpURL(t?.url);
+      Menu.buildFromTemplate([
+        { label: "Nowa karta", accelerator: "CmdOrCtrl+T", click: () => (newTab(), focusAddress()) },
+        { label: "Nowa karta prywatna", accelerator: "CmdOrCtrl+Shift+N", click: () => (newTab(undefined, { priv: true }), focusAddress()) },
+        { type: "separator" },
+        { label: "Zakładki", click: open("bookmarks") },
+        { label: "Historia", click: open("history") },
+        { label: "Pobrane", click: open("downloads") },
+        { label: "Hasła", click: open("passwords") },
+        { type: "separator" },
+        { label: "Tryb czytania", enabled: page, click: () => tab()?.wc.send("myhrome:reader") },
+        { label: "Przetłumacz na polski", enabled: page, click: () => translate(tab()) },
+        { label: "Pobierz wideo i audio", enabled: page, click: open("media") },
+        { label: "Znajdź na stronie", accelerator: "CmdOrCtrl+F", enabled: page, click: open("find") },
+        { label: "Drukuj…", accelerator: "CmdOrCtrl+P", enabled: page, click: () => tab()?.wc.print({}) },
+        { label: "Zapisz jako PDF…", enabled: page, click: () => savePdf(tab()) },
+        { type: "separator" },
+        { label: "Ustawienia", accelerator: "CmdOrCtrl+,", click: open("settings") },
+        { label: "O Myhrome", click: open("about") },
+      ]).popup({ window: win });
       break;
+    }
     case "new":
       newTab();
+      focusAddress();
+      break;
+    case "new-private":
+      newTab(undefined, { priv: true });
+      focusAddress();
+      break;
+    case "open-new":
+      if (httpURL(arg)) newTab(arg);
+      break;
+    case "set": {
+      const { key, value } = arg || {};
+      if (key === "theme" && ["system", "light", "dark"].includes(value)) {
+        store.theme = value;
+        nativeTheme.themeSource = value;
+      } else if (key === "engine" && Number.isInteger(value) && value >= 0 && value < ENGINES.length) store.engine = value;
+      else if (key === "lowMotion") store.lowMotion = !!value;
+      else if (key === "consentMode" && ["accept", "reject"].includes(value)) {
+        store.consentMode = value;
+        syncFilters();
+      } else throw Error("Nieznane ustawienie");
+      save();
+      push();
+      break;
+    }
+    case "clear-data":
+      await webSession.clearStorageData();
+      await webSession.clearCache();
+      break;
+    case "clear-permissions":
+      permissionsRef?.clear();
+      break;
+    case "make-default":
+      makeDefault();
+      break;
+    case "about":
+      return about();
+    case "blend-ready":
+      blendHide(Number(arg));
       break;
     case "select":
       select(Number(arg));
@@ -663,9 +757,10 @@ async function command(event, cmd, arg) {
       closeTab(Number(arg));
       break;
     case "go": {
-      const url = address(arg);
+      const url = address(arg, ENGINES[store.engine]?.[1]);
       if (!url) throw Error("Nieprawidłowy lub nieobsługiwany adres.");
       navigate(t, url);
+      t?.wc.focus();
       break;
     }
     case "open":
@@ -686,9 +781,10 @@ async function command(event, cmd, arg) {
       break;
     case "home":
       newTab();
+      focusAddress();
       break;
     case "panel":
-      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find"].includes(arg) ? arg : "";
+      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about"].includes(arg) ? arg : "";
       layout();
       push();
       break;
@@ -825,6 +921,55 @@ async function command(event, cmd, arg) {
   }
   return null;
 }
+// --- about: what the browser is and what it uses right now
+let diskCache = { at: 0, bytes: 0 };
+async function dirSize(dir) {
+  let sum = 0;
+  let entries = [];
+  try {
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const e of entries) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) sum += await dirSize(p);
+    else if (e.isFile()) sum += (await fs.promises.stat(p).catch(() => ({ size: 0 }))).size;
+  }
+  return sum;
+}
+async function about() {
+  const os = require("node:os");
+  const metrics = app.getAppMetrics();
+  const memory = metrics.reduce((a, m) => a + (m.memory?.workingSetSize || 0), 0) * 1024;
+  if (Date.now() - diskCache.at > 30000) diskCache = { at: Date.now(), bytes: await dirSize(app.getPath("userData")) };
+  const all = [...tabs.values()];
+  return {
+    version: (() => {
+      try {
+        return require("../package.json").version;
+      } catch {
+        return app.getVersion();
+      }
+    })(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    os: (process.platform === "win32" ? "Windows " : process.platform + " ") + os.release() + " " + process.arch,
+    tabs: all.length,
+    privateTabs: all.filter((x) => x.priv).length,
+    memory,
+    processes: metrics.length,
+    freeMem: os.freemem(),
+    totalMem: os.totalmem(),
+    disk: diskCache.bytes,
+    uptime: Math.round(process.uptime()),
+    bookmarks: store.bookmarks.length,
+    history: store.history.length,
+    passwords: store.logins.length,
+    downloads: downloads.size,
+    filters: filtersBuilt,
+  };
+}
 // --- translate, PDF, default browser, saved logins -----------------------------------------
 function translate(t) {
   if (!t || !httpURL(t.url)) return;
@@ -932,6 +1077,7 @@ app.whenReady().then(() => {
   syncFilters();
   installRequestFilters();
   const permissions = new Set();
+  permissionsRef = permissions;
   // permissions, media discovery and downloads, the same for the normal and the private session
   const setupSession = (s) => {
   s.setSpellCheckerLanguages(["pl", "en-US"]);
@@ -1197,7 +1343,8 @@ app.whenReady().then(() => {
   win.loadFile(path.join(__dirname, "index.html"));
   win.webContents.once("did-finish-load", () => {
     mark("uiReady");
-    newTab();
+    newTab(undefined, { instant: true });
+    focusAddress();
     const urls = [...store.session];
     const selected = store.active;
     void initShield().finally(() => {
@@ -1206,8 +1353,8 @@ app.whenReady().then(() => {
       if (launch) urls.push(launch);
       if (urls.length) {
         navigate(tab(), urls[0]);
-        for (const url of urls.slice(1)) newTab(url);
-        select([...tabs.keys()][Math.min(selected, tabs.size - 1)]);
+        for (const url of urls.slice(1)) newTab(url, { instant: true });
+        select([...tabs.keys()][Math.min(selected, tabs.size - 1)], { instant: true });
       }
       push();
     });

@@ -4,13 +4,13 @@ function httpURL(value) {
   if (typeof value !== 'string' || value.length > 32768 || /[\r\n\x00]/.test(value)) return null;
   try { const u = new URL(value); return ['http:','https:'].includes(u.protocol) && !u.username && !u.password ? u.href : null; } catch { return null; }
 }
-function address(value) {
+function address(value, engine = 'https://www.google.com/search?q=') {
   const s = String(value ?? '').trim(); if (!s || s.length > 16000) return null;
   if (/^https?:\/\//i.test(s)) return httpURL(s);
   const local = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?(?:\/|$)/i.test(s);
   if (/^[a-z][a-z\d+.-]*:/i.test(s) && !local) return null;
   if (!/\s/.test(s) && (local || /^(?:[^\s/]+\.)+[^\s/]+/.test(s))) return httpURL((local ? 'http://' : 'https://') + s);
-  return 'https://www.google.com/search?q=' + encodeURIComponent(s);
+  return engine + encodeURIComponent(s);
 }
 function mediaKind(url, mime = '') {
   const u = httpURL(url); if (!u) return null;

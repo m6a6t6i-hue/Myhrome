@@ -25,13 +25,15 @@ const paths = {
   film: "M3 4h18v16H3zM7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4",
   audio: "M4 15v-3a8 8 0 0 1 16 0v3M4 13h3v7H4zM17 13h3v7h-3z",
   stop: "M6 6h12v12H6z",
+  more: "M12 5.5h.01M12 12h.01M12 18.5h.01",
+  priv: "M3.5 11h17M6.5 11l1.8-6.2h7.4l1.8 6.2M7.8 16.3m-2.7 0a2.7 2.7 0 1 0 5.4 0 2.7 2.7 0 1 0-5.4 0M16.2 16.3m-2.7 0a2.7 2.7 0 1 0 5.4 0 2.7 2.7 0 1 0-5.4 0M10.5 16h3",
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.7");
+  svg.setAttribute("stroke-width", name === "more" ? "3" : "1.7");
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");
@@ -86,6 +88,95 @@ function formatBytes(bytes) {
         ? Math.round(bytes / 1024) + " KB"
         : bytes + " B";
 }
+// tabs are kept as elements between updates, so they can grow in, shrink out and keep hover state
+const tabEls = new Map();
+function makeTab(id) {
+  const el = node("div", null, "tab");
+  const main = button("", () => cmd("select", id), "tab-main");
+  main.setAttribute("role", "tab");
+  const close = button("", (e) => {
+    e.stopPropagation();
+    cmd("close", id);
+  }, "tab-close");
+  close.append(icon("close"));
+  el.append(main, close);
+  el.addEventListener("auxclick", (e) => {
+    if (e.button === 1) cmd("close", id);
+  });
+  el.addEventListener("mousedown", (e) => {
+    if (e.button === 1) e.preventDefault();
+  });
+  return el;
+}
+function faviconOf(a) {
+  if (a.loading) return node("span", null, "spin");
+  if (a.priv) {
+    const f = node("span", null, "fav");
+    f.append(icon("priv"));
+    return f;
+  }
+  if (a.favicon) {
+    const img = node("img", null, "fav");
+    img.src = a.favicon;
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.onerror = () => img.replaceWith(letterOf(a));
+    return img;
+  }
+  if (!a.url) {
+    const f = node("span", null, "fav");
+    f.append(icon("plus"));
+    return f;
+  }
+  return letterOf(a);
+}
+function letterOf(a) {
+  let host = "";
+  try {
+    host = new URL(a.url).hostname.replace(/^www\./, "");
+  } catch {}
+  return node("span", (host[0] || "•").toUpperCase(), "fav letter");
+}
+function renderTabs(s) {
+  const strip = $("tabs"),
+    seen = new Set();
+  s.tabs.forEach((a, i) => {
+    let el = tabEls.get(a.id);
+    if (!el) {
+      el = makeTab(a.id);
+      tabEls.set(a.id, el);
+      if (!s.lowMotion) {
+        el.classList.add("enter");
+        requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("enter")));
+      }
+    }
+    seen.add(a.id);
+    el.classList.toggle("active", a.id === s.active);
+    el.classList.toggle("priv", !!a.priv);
+    const main = el.firstChild,
+      key = [a.loading, a.favicon, a.priv, !!a.url].join("|");
+    const title = a.title || (a.url ? a.url : "Nowa karta");
+    if (main.dataset.key !== key) {
+      main.dataset.key = key;
+      main.replaceChildren(faviconOf(a), node("span", title, "ttl"));
+    } else if (main.lastChild.textContent !== title) main.lastChild.textContent = title;
+    main.title = title;
+    main.setAttribute("aria-selected", String(a.id === s.active));
+    el.lastChild.setAttribute("aria-label", "Zamknij kartę " + title);
+    const live = [...strip.children].filter((c) => !c.classList.contains("leave"));
+    if (live[i] !== el) strip.insertBefore(el, live[i] || null);
+  });
+  for (const [id, el] of tabEls)
+    if (!seen.has(id)) {
+      tabEls.delete(id);
+      if (s.lowMotion) {
+        el.remove();
+        continue;
+      }
+      el.classList.add("leave");
+      setTimeout(() => el.remove(), 220);
+    }
+}
 function render(s) {
   const previous = state;
   state = s;
@@ -93,20 +184,7 @@ function render(s) {
   const t = active();
   document.body.classList.toggle("low-motion", s.lowMotion);
   $("motion").setAttribute("aria-pressed", String(s.lowMotion));
-  $("tabs").replaceChildren();
-  for (const a of s.tabs) {
-    const row = node("div", null, "tab" + (a.id === s.active ? " active" : "") + (a.loading ? " loading" : ""));
-    const label = button(a.title, () => cmd("select", a.id), "tab-label");
-    label.title = a.title;
-    label.setAttribute("role", "tab");
-    label.setAttribute("aria-selected", String(a.id === s.active));
-    label.setAttribute("aria-pressed", String(a.id === s.active));
-    const close = button("", () => cmd("close", a.id), "tab-close");
-    close.append(icon("close"));
-    close.setAttribute("aria-label", "Zamknij kartę " + a.title);
-    row.append(label, close);
-    $("tabs").append(row);
-  }
+  renderTabs(s);
   if (document.activeElement !== $("address") || previous?.active !== s.active) $("address").value = t?.url || "";
   $("secure").replaceChildren(icon(t?.url.startsWith("https:") ? "lock" : "globe"));
   $("back").disabled = !s.canBack;
@@ -115,10 +193,15 @@ function render(s) {
   $("count").textContent = t?.count || "";
   $("mcount").textContent = t?.media || "";
   $("shield").style.opacity = t?.allowed ? ".45" : "1";
-  $("star").style.color = s.bookmarks.some((x) => x.url === t?.url) ? "var(--accent)" : "";
+  $("star").classList.toggle("on", s.bookmarks.some((x) => x.url === t?.url));
+  $("star").hidden = !t?.url;
+  document.body.classList.toggle("loading", !!t?.loading);
+  $("downloads").hidden = !s.downloads.length;
+  $("blend").style.right = s.panel ? "340px" : "0";
   $("dcount").textContent = s.downloads.filter((d) => ["progress", "progressing", "queued", "paused"].includes(d.status)).length || "";
   $("side").hidden = !s.panel;
-  $("homeview").style.right = s.panel ? "352px" : "12px";
+  $("homeview").style.right = s.panel ? "340px" : "0";
+  $("homeview").classList.toggle("error", !!t?.error);
   $("homeview").hidden = !!t?.url && !t?.error;
   $("home-message").textContent = t?.error || "";
   $("home-message").style.display = t?.error ? "block" : "none";
@@ -149,6 +232,9 @@ function renderPanel() {
     p = state.panel,
     t = active();
   if (p === "find" && body.querySelector(".find-input")) return;
+  // the about panel refreshes itself; state updates must not rebuild it
+  if (p === "about" && body.querySelector(".about-head")) return;
+  if (p === "settings" && document.activeElement?.tagName === "SELECT" && body.contains(document.activeElement)) return;
   // keep typing in the library search while state updates arrive
   if ((p === "bookmarks" || p === "history") && document.activeElement?.classList?.contains("find-input") && body.contains(document.activeElement)) return;
   body.replaceChildren();
@@ -160,7 +246,11 @@ function renderPanel() {
     shield: "Ochrona witryny",
     find: "Znajdź na stronie",
     passwords: "Hasła",
+    settings: "Ustawienia",
+    about: "O Myhrome",
   }[p];
+  if (p === "settings") renderSettings(body);
+  if (p === "about") renderAbout(body);
   if (p === "passwords") {
     if (!state.passwords?.length) body.append(node("p", "Nie masz zapisanych haseł. Myhrome zapyta o zapis po zalogowaniu na stronie. Hasła są szyfrowane kontem Windows.", "muted"));
     for (const l of state.passwords || []) {
@@ -359,6 +449,134 @@ function renderPanel() {
     setTimeout(() => input.focus(), 50);
   }
 }
+// --- settings and about ---------------------------------------------------------------
+function group(body, title) {
+  body.append(node("div", title, "group"));
+  const card = node("div", null, "card");
+  body.append(card);
+  return card;
+}
+function row(card, title, hint, right, onclick) {
+  const r = node(onclick ? "button" : "div", null, "row");
+  if (onclick) {
+    r.type = "button";
+    r.onclick = onclick;
+  }
+  const t = node("span", null, "t");
+  t.append(node("b", title));
+  if (hint) t.append(node("small", hint));
+  r.append(t);
+  if (right != null) r.append(typeof right === "string" ? node("span", right, "v") : right);
+  card.append(r);
+  return r;
+}
+function choice(card, title, options, value, set) {
+  const sel = node("select");
+  sel.setAttribute("aria-label", title);
+  options.forEach(([v, label]) => {
+    const o = node("option", label);
+    o.value = String(v);
+    sel.append(o);
+  });
+  sel.value = String(value);
+  sel.onchange = () => set(sel.value);
+  return row(card, title, null, sel);
+}
+function toggle(card, title, hint, on, set) {
+  const r = row(card, title, hint, node("span", null, "switch"), () => {
+    const next = !r.classList.contains("on");
+    r.classList.toggle("on", next);
+    r.setAttribute("aria-checked", String(next));
+    set(next);
+  });
+  r.setAttribute("role", "switch");
+  r.setAttribute("aria-checked", String(on));
+  r.classList.toggle("on", on);
+  return r;
+}
+function when(iso) {
+  const d = iso ? new Date(iso) : null;
+  return d && !isNaN(d) ? d.toLocaleDateString("pl-PL", { day: "numeric", month: "short", year: "numeric" }) : "wbudowane";
+}
+function renderSettings(body) {
+  const look = group(body, "Wygląd");
+  choice(look, "Motyw", [["system", "Jak w systemie"], ["light", "Jasny"], ["dark", "Ciemny"]], state.theme, (v) => cmd("set", { key: "theme", value: v }));
+  toggle(look, "Animacje", "Przejścia między kartami i panelami", !state.lowMotion, (on) => cmd("set", { key: "lowMotion", value: !on }));
+  const search = group(body, "Wyszukiwanie");
+  choice(search, "Wyszukiwarka", state.engines.map((n, i) => [i, n]), state.engine, (v) => cmd("set", { key: "engine", value: Number(v) }));
+  const safe = group(body, "Prywatność i ochrona");
+  choice(safe, "Banery cookies", [["reject", "Odrzucaj"], ["accept", "Akceptuj"]], state.consentMode, (v) => cmd("set", { key: "consentMode", value: v }));
+  const lists = row(safe, "Filtry reklam", "Aktualizują się same co tydzień. Kliknij, żeby teraz.", when(state.listsDate), async () => {
+    lists.disabled = true;
+    lists.querySelector(".v").textContent = "pobieram…";
+    await cmd("refresh-lists");
+    lists.disabled = false;
+    lists.querySelector(".v").textContent = when(state.listsDate);
+  });
+  row(safe, "Hasła", null, String(state.passwords.length) + "  ›", () => cmd("panel", "passwords"));
+  const wipe = group(body, "Czyszczenie");
+  row(wipe, "Historia", null, String(state.history.length) + "  ›", () => confirm("Wyczyścić historię?") && cmd("clear-history"));
+  row(wipe, "Uprawnienia stron", "Kamera, mikrofon i lokalizacja zapytają ponownie", "›", () => confirm("Wyczyścić uprawnienia stron?") && cmd("clear-permissions"));
+  row(wipe, "Cookies i dane stron", "Wylogujesz się ze wszystkich stron", "›", async () => {
+    if (!confirm("Wyczyścić cookies i dane stron? Zostaniesz wylogowany ze wszystkich stron.")) return;
+    await cmd("clear-data");
+    error("Dane stron wyczyszczone.");
+  });
+  const app = group(body, "Myhrome");
+  row(app, "Domyślna przeglądarka", "Otwiera ustawienia aplikacji domyślnych Windows", "›", () => cmd("make-default"));
+  row(app, "O aplikacji", null, "›", () => cmd("panel", "about"));
+}
+function mb(bytes) {
+  const m = bytes / 1048576;
+  return m >= 1024 ? (m / 1024).toFixed(1) + " GB" : Math.round(m) + " MB";
+}
+function duration(s) {
+  return s >= 3600 ? Math.floor(s / 3600) + " h " + Math.floor((s % 3600) / 60) + " min" : s >= 60 ? Math.floor(s / 60) + " min " + (s % 60) + " s" : s + " s";
+}
+let aboutTimer;
+async function renderAbout(body) {
+  clearTimeout(aboutTimer);
+  const head = node("div", null, "about-head");
+  const logo = node("img");
+  logo.src = "icon.png";
+  logo.alt = "";
+  const name = node("div");
+  name.append(node("b", "Myhrome"), node("small", "Przeglądarka bez reklam"));
+  head.append(logo, name);
+  body.append(head);
+  const prog = group(body, "Program"),
+    live = group(body, "Teraz"),
+    mine = group(body, "Twoje dane");
+  const foot = node("div", "© " + new Date().getFullYear() + " Mateusz Kanik · kanik.dev", "foot");
+  body.append(foot);
+  const cells = {};
+  const tick = async () => {
+    if (state?.panel !== "about" || !body.contains(head)) return;
+    const a = await cmd("about");
+    if (!a || state?.panel !== "about") return;
+    if (!prog.childElementCount) {
+      row(prog, "Wersja", null, a.version);
+      row(prog, "Autor", null, "Mateusz Kanik");
+      row(prog, "Strona", null, "kanik.dev  ›", () => cmd("open-new", "https://kanik.dev"));
+      row(prog, "Silnik", null, "Chromium " + a.chrome.split(".")[0] + " · Electron " + a.electron.split(".")[0]);
+      row(prog, "Ochrona", null, "filtry z " + when(a.filters));
+      row(prog, "System", null, a.os);
+      for (const k of ["Otwarte karty", "Pamięć przeglądarki", "Pamięć komputera", "Dane na dysku", "Działa od"]) cells[k] = row(live, k, null, "").querySelector(".v");
+      for (const k of ["Zakładki", "Historia", "Pobrane", "Hasła"]) cells[k] = row(mine, k, null, "").querySelector(".v");
+    }
+    cells["Otwarte karty"].textContent = a.tabs + (a.privateTabs ? " (prywatne: " + a.privateTabs + ")" : "");
+    cells["Pamięć przeglądarki"].textContent = mb(a.memory) + " · procesy: " + a.processes;
+    cells["Pamięć komputera"].textContent = "wolne " + mb(a.freeMem) + " z " + mb(a.totalMem);
+    cells["Dane na dysku"].textContent = mb(a.disk);
+    cells["Działa od"].textContent = duration(a.uptime);
+    cells["Zakładki"].textContent = a.bookmarks;
+    cells["Historia"].textContent = a.history;
+    cells["Pobrane"].textContent = a.downloads;
+    cells["Hasła"].textContent = a.passwords;
+    aboutTimer = setTimeout(tick, 2000);
+  };
+  tick();
+}
 for (const c of ["new", "back", "forward", "reload", "home", "bookmark", "motion"]) $(c === "bookmark" ? "star" : c).onclick = () => cmd(c);
 for (const panel of ["shield", "media", "downloads", "bookmarks", "history"]) $(panel).onclick = () => cmd("panel", panel);
 $("dismiss").onclick = () => {
@@ -385,13 +603,49 @@ for (const [name, url, letter] of [
   $("shortcuts").append(b);
 }
 api.subscribe(render);
+// tab switch: the snapshots cross-fade, the live page then takes over above this layer
+api.blend(
+  (m) => {
+    const b = $("blend"),
+      from = b.querySelector(".from"),
+      to = b.querySelector(".to");
+    b.classList.remove("go");
+    b.classList.toggle("page", !!m.page);
+    from.hidden = !m.from;
+    to.hidden = !m.to;
+    if (m.from) from.src = m.from;
+    if (m.to) to.src = m.to;
+    b.classList.add("on");
+    void b.offsetWidth;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        b.classList.add("go");
+        cmd("blend-ready", m.n);
+      }),
+    );
+  },
+  () => {
+    const b = $("blend");
+    b.classList.remove("on", "go");
+    b.querySelector(".from").removeAttribute("src");
+    b.querySelector(".to").removeAttribute("src");
+  },
+);
 api.focus(() => {
+  // already typing there: leave the text and the caret alone
+  if (document.activeElement === $("address") && document.hasFocus()) return;
   $("address").focus();
   $("address").select();
 });
 cmd("state");
 
 $("address").addEventListener("focus", () => $("address").select());
+$("address").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    $("address").value = active()?.url || "";
+    $("address").select();
+  }
+});
 
 $("more").onclick = () => cmd("menu");
 
