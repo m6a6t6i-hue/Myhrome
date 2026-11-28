@@ -33,7 +33,7 @@ jobs:
           if [ -n "$KEY" ]; then mkdir -p android/.signing && echo "$KEY" | base64 -d > android/.signing/myhrome-debug.keystore; echo "Uzywam klucza z sekretu"; else echo "Brak sekretu: domyslny klucz debug (APK nie zaktualizuje obecnej instalacji)"; fi
       - name: Build
         run: cd android && gradle assembleDebug --no-daemon --stacktrace
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Myhrome-0.3.0-android-arm64
           path: android/app/build/outputs/apk/debug/*.apk
