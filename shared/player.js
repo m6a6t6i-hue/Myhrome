@@ -1,10 +1,15 @@
-// Classic context menu for <video>/<audio>: right click on PC, long press on a phone.
+// Classic context menu for <video>/<audio> and images: right click on PC, long press on a phone.
+// Images are found under the finger even when the page covers them with a transparent layer, blocks the menu or
+// paints them as a CSS background.
 // host: {
 //   save(m)            m = { url?, stream?, audio, only, resolve?, page, manifests? }  -> Promise<string|void> (message to show)
 //   record(el, audio)  -> Promise
 //   manifests()        -> Promise<string[]>   (HLS / DASH seen in this frame)
 //   resolve: boolean   (host can extract video from the page itself, e.g. yt-dlp on Windows)
 //   audioFormat: label of the audio-only format ('MP3', 'M4A')
+//   saveImage?(m)      m = { url, page } -> Promise<string|void>
+//   copyImage?(url)    -> Promise<string|void>
+//   openTab?(url)
 // }
 function installPlayer(host) {
   let menu = null,
@@ -56,6 +61,66 @@ function installPlayer(host) {
       if (a.length === 1) return a[0];
     }
     return null;
+  }
+
+  // the picture under the pointer: <img>, <picture>, or an element painted with a background image
+  function imageAt(x, y) {
+    let list;
+    try {
+      list = document.elementsFromPoint(x, y);
+    } catch {
+      return null;
+    }
+    for (const n of list) {
+      if (n === document.body || n === document.documentElement) break;
+      if (n.matches?.('video,audio')) return null;
+      if (n.closest?.('[data-myhrome-hidden]')) continue;
+      const r = n.getBoundingClientRect();
+      if (r.width < 24 || r.height < 24) continue;
+      if (n.matches('img') && (n.currentSrc || n.src)) return { url: n.currentSrc || n.src, el: n };
+      if (n.matches('picture')) {
+        const i = n.querySelector('img');
+        if (i && (i.currentSrc || i.src)) return { url: i.currentSrc || i.src, el: i };
+      }
+      const m = /url\(\s*["']?([^"')]+)["']?\s*\)/.exec(getComputedStyle(n).backgroundImage || '');
+      if (m && !/^data:image\/svg/.test(m[1])) {
+        try {
+          return { url: new URL(m[1], location.href).href, el: n };
+        } catch {}
+      }
+    }
+    return null;
+  }
+  function linkAt(x, y) {
+    try {
+      for (const n of document.elementsFromPoint(x, y)) {
+        const a = n.closest?.('a[href]');
+        if (a && /^https?:/i.test(a.href)) return a.href;
+      }
+    } catch {}
+    return '';
+  }
+  function showImage(img, link, x, y) {
+    const web = /^https?:/i.test(img.url),
+      data = /^data:image\//i.test(img.url);
+    open(x, y, () => {
+      if (host.saveImage) item('⇩', 'Zapisz obraz', () => host.saveImage({ url: img.url, page: location.href }), !web && !data);
+      if (host.copyImage) item('⧉', 'Kopiuj obraz', () => host.copyImage(img.url));
+      if (host.openTab && web) item('↗', 'Otwórz obraz w nowej karcie', () => host.openTab(img.url));
+      if (web)
+        item('🔗', 'Kopiuj adres obrazu', async () => {
+          await navigator.clipboard.writeText(img.url);
+          return 'Skopiowano adres obrazu.';
+        });
+      if (link) {
+        line();
+        if (host.openTab) item('↗', 'Otwórz link w nowej karcie', () => host.openTab(link));
+        item('🔗', 'Kopiuj adres linku', async () => {
+          await navigator.clipboard.writeText(link);
+          return 'Skopiowano adres linku.';
+        });
+      }
+    });
   }
 
   function layer() {
@@ -203,7 +268,18 @@ function installPlayer(host) {
     (e) => {
       if (!e.isTrusted || e.shiftKey) return; // Shift + right click keeps the site's own menu
       const v = target(e);
-      if (!v) return;
+      if (!v) {
+        // text and plain links keep the normal menu; pictures get ours (also where the site blocks right click)
+        const sel = getSelection?.();
+        if (!host.saveImage || (sel && !sel.isCollapsed)) return;
+        const img = imageAt(e.clientX, e.clientY);
+        if (!img) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        clearTimeout(hold);
+        showImage(img, linkAt(e.clientX, e.clientY), e.clientX, e.clientY);
+        return;
+      }
       e.preventDefault();
       e.stopImmediatePropagation();
       clearTimeout(hold);

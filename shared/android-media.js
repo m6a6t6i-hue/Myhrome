@@ -34,6 +34,29 @@ import { startReader } from './reader.cjs';
       port.postMessage({ type: 'capture', audio });
     },
     manifests: streams,
+    saveImage: async (m) => {
+      if (!/^https?:/i.test(m.url)) throw Error('Tego obrazu nie da się zapisać jako pliku.');
+      port.postMessage({ type: 'save-player', url: m.url, image: true });
+      return 'Zapisuję obraz w Pobrane / Myhrome.';
+    },
+    copyImage: async (url) => {
+      // the add-on may fetch across sites; the bytes become a PNG on a canvas that is never tainted
+      try {
+        const blob = await (await fetch(url, { credentials: 'include' })).blob();
+        const bmp = await createImageBitmap(blob);
+        const c = document.createElement('canvas');
+        c.width = bmp.width;
+        c.height = bmp.height;
+        c.getContext('2d').drawImage(bmp, 0, 0);
+        const png = await new Promise((r) => c.toBlob(r, 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+        return 'Skopiowano obraz.';
+      } catch {
+        await navigator.clipboard.writeText(url).catch(() => {});
+        return 'Ten telefon nie przyjmuje obrazów w schowku z przeglądarki. Skopiowałem adres obrazu.';
+      }
+    },
+    openTab: (url) => port.postMessage({ type: 'open-tab', url }),
   });
 
   let reader = null;

@@ -29,6 +29,8 @@ window.__player = installPlayer({
   save: async (m) => (window.__saved.push(m), 'ok'),
   record: async (v, audio) => window.__recorded.push({ audio, time: v.currentTime }),
   manifests: async () => [],
+  saveImage: async (m) => (window.__saved.push(m), 'ok'),
+  openTab: () => {},
 });
 
 window.__reader = startReader(document);

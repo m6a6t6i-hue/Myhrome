@@ -1108,6 +1108,35 @@ app.whenReady().then(() => {
     const t = wcTab(e.sender.id);
     if (t && m && typeof m.password === "string") offerSave(t, e.senderFrame?.origin || "", { username: String(m.username || ""), password: m.password.slice(0, 1000) });
   });
+  // pictures: save, copy (fetched with the page's cookies and referrer), open in a new tab
+  ipcMain.handle("myhrome:save-image", (e, m) => {
+    const t = wcTab(e.sender.id);
+    const url = String(m?.url || "");
+    if (!t || !(httpURL(url) || /^data:image\//i.test(url))) throw Error("Tego obrazu nie da się zapisać.");
+    t.wc.downloadURL(url);
+  });
+  ipcMain.handle("myhrome:fetch-image", async (e, url) => {
+    const t = wcTab(e.sender.id);
+    if (!t) throw Error("Brak karty.");
+    if (/^data:image\//i.test(url)) return url;
+    if (!httpURL(url)) throw Error("Tego obrazu nie da się skopiować.");
+    const r = await t.wc.session.fetch(url, { headers: { Referer: e.senderFrame?.url || t.url } });
+    if (!r.ok) throw Error("Źródło odrzuciło pobranie obrazu (" + r.status + ").");
+    const type = (r.headers.get("content-type") || "image/png").split(";")[0];
+    const bytes = Buffer.from(await r.arrayBuffer());
+    if (bytes.length > 40 * 1024 * 1024) throw Error("Obraz jest zbyt duży.");
+    return "data:" + type + ";base64," + bytes.toString("base64");
+  });
+  ipcMain.handle("myhrome:clip-image", (_e, png) => {
+    const { nativeImage } = require("electron");
+    const img = nativeImage.createFromDataURL(String(png || ""));
+    if (img.isEmpty()) throw Error("Nie udało się skopiować obrazu.");
+    clipboard.writeImage(img);
+  });
+  ipcMain.on("myhrome:open-tab", (e, url) => {
+    const t = wcTab(e.sender.id);
+    if (httpURL(url) && tabs.size < 32) newTab(url, { priv: !!t?.priv });
+  });
   ipcMain.on("myhrome:tap-guard", (e, on) => {
     const t = wcTab(e.sender.id);
     if (t) t.tapUntil = on ? Date.now() + 1600 : 0;

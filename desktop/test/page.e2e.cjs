@@ -122,6 +122,11 @@ pages['/czytaj'] = `<!doctype html><html><head><title>Długi artykuł</title></h
 pages['/login'] = `<!doctype html><html><body><form id="f" action="/login" onsubmit="event.preventDefault()"><input id="u" type="email" name="email"><input id="p" type="password" name="pass"><button id="go">Zaloguj</button></form>
 <form id="f2" onsubmit="event.preventDefault()"><input id="u2" type="text"><input id="p2" type="password"><button id="go2">Zaloguj</button></form></body></html>`;
 
+pages['/obraz'] = `<!doctype html><html><body style="margin:0">
+<div style="position:relative;width:400px;height:300px"><img id="pic" src="/pic.png" width="400" height="300"><div id="shield" style="position:absolute;inset:0"></div></div>
+<a href="https://sklep-test.pl/p"><div id="bg" style="width:300px;height:200px;background:url(/bg2.png) center/cover"></div></a>
+<script>document.addEventListener('contextmenu',function(e){e.preventDefault()});</script></body></html>`;
+
 let clip;
 function makeClip() {
   if (clip || !ffmpegPath()) return clip;
@@ -282,6 +287,23 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await page.click('#go2');
       const saved = await page.evaluate(() => window.__savedLogins);
       assert.deepEqual(saved.at(-1), { username: 'ola', password: 'nowe-haslo' });
+      await context.close();
+    });
+
+    await t.test('pictures: our menu opens over a covering layer and a blocked right click, also for CSS backgrounds in links', async () => {
+      const { page, context } = await open(browser, SITE + 'obraz');
+      const items = () =>
+        page.evaluate(() => {
+          const host = [...document.querySelectorAll('div[popover]')].pop();
+          return host ? [...host.shadowRoot.querySelectorAll('button')].map((b) => b.lastChild.textContent.trim()) : [];
+        });
+      await page.mouse.click(200, 150, { button: 'right' });
+      const a = await items();
+      assert.ok(a.includes('Zapisz obraz') && a.includes('Kopiuj adres obrazu'), 'image menu over a transparent layer: ' + a.join(' | '));
+      await page.mouse.click(5, 5);
+      await page.mouse.click(150, 400, { button: 'right' });
+      const b = await items();
+      assert.ok(b.includes('Zapisz obraz') && b.includes('Kopiuj adres linku'), 'background image inside a link: ' + b.join(' | '));
       await context.close();
     });
 
