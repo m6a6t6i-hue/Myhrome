@@ -21,7 +21,7 @@ final class StreamExport {
     @Override public void onError(Composition c,ExportResult r,ExportException e){error[0]=new IOException("Nie udało się zapisać strumienia ("+e.getErrorCodeName()+").",e);done.countDown();}
    }).build();MediaItem item=new MediaItem.Builder().setUri(url).setMimeType(mime).build();t[0].start(new EditedMediaItem.Builder(item).setRemoveVideo(audio).build(),out.getAbsolutePath());
   }catch(Exception e){error[0]=e;done.countDown();}});
-  try{while(!done.await(400,TimeUnit.MILLISECONDS)){if(status.cancelled())throw new InterruptedIOException("Anulowano");h.post(()->{if(t[0]!=null){ProgressHolder p=new ProgressHolder();if(t[0].getProgress(p)==Transformer.PROGRESS_STATE_AVAILABLE)status.progress(p.progress);}});}if(error[0]!=null)throw error[0];}
+  long[] grow={out.length(),System.currentTimeMillis()};try{while(!done.await(400,TimeUnit.MILLISECONDS)){if(status.cancelled())throw new InterruptedIOException("Anulowano");long len=out.length(),now=System.currentTimeMillis();if(len!=grow[0]){grow[0]=len;grow[1]=now;}else if(now-grow[1]>60000)throw new IOException("Zapis strumienia utknął. Spróbuj ponownie albo nagraj materiał.");h.post(()->{if(t[0]!=null){ProgressHolder p=new ProgressHolder();if(t[0].getProgress(p)==Transformer.PROGRESS_STATE_AVAILABLE)status.progress(p.progress);}});}if(error[0]!=null)throw error[0];}
   finally{CountDownLatch stopped=new CountDownLatch(1);h.post(()->{try{if(t[0]!=null)t[0].cancel();}finally{stopped.countDown();thread.quitSafely();}});stopped.await(10,TimeUnit.SECONDS);}
  }
 }
