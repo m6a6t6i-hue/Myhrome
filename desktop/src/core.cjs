@@ -10,7 +10,7 @@ function address(value) {
   const local = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?(?:\/|$)/i.test(s);
   if (/^[a-z][a-z\d+.-]*:/i.test(s) && !local) return null;
   if (!/\s/.test(s) && (local || /^(?:[^\s/]+\.)+[^\s/]+/.test(s))) return httpURL((local ? 'http://' : 'https://') + s);
-  return 'https://duckduckgo.com/?q=' + encodeURIComponent(s);
+  return 'https://www.google.com/search?q=' + encodeURIComponent(s);
 }
 function mediaKind(url, mime = '') {
   const u = httpURL(url); if (!u) return null;

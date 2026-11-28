@@ -11,7 +11,7 @@ public final class MediaRules {
     public static boolean http(String value) {
         try { if(value==null||value.length()>32768||value.indexOf('\r')>=0||value.indexOf('\n')>=0||value.indexOf('\0')>=0)return false;URI uri=new URI(value);return ("https".equalsIgnoreCase(uri.getScheme())||"http".equalsIgnoreCase(uri.getScheme()))&&uri.getHost()!=null&&uri.getRawUserInfo()==null; } catch(Exception error){return false;}
     }
-    static volatile String engine="https://duckduckgo.com/?q=";
+    static volatile String engine="https://www.google.com/search?q=";
     public static String address(String value) {
         String text=value==null?"":value.trim();if(text.isEmpty()||text.length()>16000)return null;if(http(text))return text;
         boolean local=text.matches("(?i)^(localhost|127(?:\\.[0-9]{1,3}){3}|\\[::1\\])(?::[0-9]+)?(?:/.*)?$");
