@@ -9,15 +9,15 @@ const MAX_MS = 4500, // never keep the page veiled longer than this
   QUIET_MS = 450, // reveal once nothing was removed for this long
   SETTLE_MS = 900; // after DOMContentLoaded, give late ads a moment even if "load" is slow
 
-function startVeil(doc = document) {
+function startVeil(doc = document, opts = {}) {
   try {
-    return veil(doc);
+    return veil(doc, opts);
   } catch {
     return Object.assign(() => {}, { poke() {}, reveal() {} });
   }
 }
 
-function veil(doc) {
+function veil(doc, opts) {
   const w = doc.defaultView;
   const noop = Object.assign(() => {}, { poke() {}, reveal() {} });
   try {
@@ -46,15 +46,15 @@ function veil(doc) {
   const shadow = host.attachShadow({ mode: 'closed' });
   shadow.innerHTML = `<style>
   :host{all:initial}
-  .wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(245,247,250,.18);transition:opacity .45s ease,background .45s ease;touch-action:none}
-  .card{position:relative;width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.94);box-shadow:0 10px 34px rgba(10,20,40,.22);display:flex;align-items:center;justify-content:center;transition:transform .45s cubic-bezier(.2,.7,.2,1),opacity .35s ease}
+  .wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#fff;transition:opacity .45s ease,background .6s ease;touch-action:none}.see .wrap{background:rgba(245,247,250,.18)}
+  .card{position:relative;width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.94);box-shadow:0 10px 34px rgba(10,20,40,.22);display:flex;align-items:center;justify-content:center;transition:transform .45s cubic-bezier(.2,.7,.2,1),opacity .35s ease;animation:pop .35s cubic-bezier(.2,.7,.2,1) both}@keyframes pop{from{transform:scale(.8);opacity:0}}
   .ring{position:absolute;inset:-5px;border-radius:50%;background:conic-gradient(from 0deg,rgba(66,109,129,0) 0deg,rgba(66,109,129,.15) 90deg,#426d81 300deg,#55e2cb 360deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));animation:spin .9s linear infinite}
   img{width:32px;height:32px;border-radius:7px;object-fit:contain}
   .letter{font:600 26px system-ui,sans-serif;color:#426d81;display:none}
   .out .wrap{opacity:0;background:rgba(245,247,250,0)}
   .out .card{transform:scale(.6);opacity:0}
   @keyframes spin{to{transform:rotate(360deg)}}
-  @media (prefers-color-scheme:dark){.wrap{background:rgba(16,18,22,.25)}.card{background:rgba(40,42,46,.94);box-shadow:0 10px 34px rgba(0,0,0,.5)}.letter{color:#9dc1d4}}
+  @media (prefers-color-scheme:dark){.wrap{background:#191a1b}.see .wrap{background:rgba(16,18,22,.25)}.card{background:rgba(40,42,46,.94);box-shadow:0 10px 34px rgba(0,0,0,.5)}.letter{color:#9dc1d4}}
   </style><div class="box"><div class="wrap"><div class="card"><div class="ring"></div><img alt=""><span class="letter"></span></div></div></div>`;
   const box = shadow.querySelector('.box'),
     img = shadow.querySelector('img'),
@@ -66,6 +66,8 @@ function veil(doc) {
   };
   img.onerror = fallback;
   img.src = w.location.origin + '/favicon.ico';
+  // the outgoing page (or Android's snapshot of it) already went soft, so the new page shows through at once
+  if (opts.through !== false) box.classList.add('see');
   // at document start <html> may not exist yet (Electron preload): mount as soon as it does
   function mount() {
     root = doc.documentElement;
@@ -102,7 +104,7 @@ function veil(doc) {
     w.clearTimeout(timer);
     if (!root) return;
     root.setAttribute(ATTR, 'out');
-    box.classList.add('out');
+    box.classList.add('see', 'out');
     host.style.pointerEvents = 'none';
     w.setTimeout(() => {
       root.removeAttribute(ATTR);
@@ -119,14 +121,18 @@ function veil(doc) {
     if (loaded && now - last > QUIET_MS) return reveal();
     timer = w.setTimeout(check, 120);
   }
+  // once the page has something to show, let it come through the backdrop (still blurred)
+  const see = () => box.classList.contains('see') || box.classList.add('see');
   doc.addEventListener(
     'DOMContentLoaded',
     () => {
       dcl = Date.now();
       betterIcon();
+      w.setTimeout(see, 120);
     },
     { once: true },
   );
+  w.setTimeout(see, 1500);
   w.addEventListener('pagehide', reveal, { once: true });
   // the page itself may wipe <html> children (rare); then just stop
   timer = w.setTimeout(check, 200);
@@ -139,4 +145,27 @@ function veil(doc) {
   return api;
 }
 
-module.exports = { startVeil };
+// The page being left goes soft before the next one arrives (top document only).
+function softLeave(doc = document) {
+  const w = doc.defaultView;
+  if (!w || w.top !== w || /jsdom/.test(w.navigator.userAgent)) return;
+  w.addEventListener('beforeunload', () => {
+    const b = doc.body;
+    if (!b) return;
+    const old = [b.style.getPropertyValue('filter'), b.style.getPropertyValue('transition')];
+    b.style.setProperty('transition', 'filter .35s ease', 'important');
+    b.style.setProperty('filter', 'blur(14px) saturate(1.1)', 'important');
+    // still here after a while: it was a download, a prompt or a cancelled navigation
+    w.setTimeout(() => {
+      b.style.setProperty('filter', old[0] || 'none');
+      w.setTimeout(() => {
+        if (old[0]) b.style.setProperty('filter', old[0]);
+        else b.style.removeProperty('filter');
+        if (old[1]) b.style.setProperty('transition', old[1]);
+        else b.style.removeProperty('transition');
+      }, 400);
+    }, 2500);
+  });
+}
+
+module.exports = { startVeil, softLeave };

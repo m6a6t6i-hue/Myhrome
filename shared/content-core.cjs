@@ -4,7 +4,7 @@ const { startCleanup } = require('./page-cleanup.cjs');
 const { createExtended } = require('./extended.cjs');
 const { startConsent } = require('./consent.cjs');
 const { startVideoGuard } = require('./video-guard.cjs');
-const { startVeil } = require('./page-veil.cjs');
+const { startVeil, softLeave } = require('./page-veil.cjs');
 
 // host: {
 //   status() -> Promise<{ads, cookies, consentMode} | null>
@@ -31,6 +31,7 @@ function startContent(host) {
   let videoGuard = startVideoGuard(document, { armTap: host.armTap });
   // blurred page + favicon spinner until ads, banners and cookie prompts are gone
   const veil = host.veil === false ? Object.assign(() => {}, { poke() {} }) : startVeil(document);
+  if (host.veil !== false) softLeave(document);
 
   host.onBlocked?.((urls) => {
     if (cleanup) cleanup.collapse(urls);

@@ -32,11 +32,11 @@ public class MainActivity extends Activity {
     LinearLayout horizontal(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     TextView action(String text,String description,Runnable callback){TextView v=label(text,21,TEXT);v.setGravity(Gravity.CENTER);v.setMinWidth(dp(40));v.setMinHeight(dp(48));v.setContentDescription(description);v.setBackground(background(PANEL,12));v.setOnClickListener(x->callback.run());v.setOnTouchListener((x,event)->{if(!lowMotion&&ValueAnimator.areAnimatorsEnabled()){if(event.getAction()==MotionEvent.ACTION_DOWN)x.animate().scaleX(.9f).scaleY(.9f).setDuration(90).start();else if(event.getAction()==MotionEvent.ACTION_UP||event.getAction()==MotionEvent.ACTION_CANCEL)x.animate().scaleX(1).scaleY(1).setDuration(160).start();}return false;});return v;}
     @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("myhrome",MODE_PRIVATE);lowMotion=prefs.getBoolean("lowMotion",false);try{history=new JSONArray(prefs.getString("history","[]"));bookmarks=new JSONArray(prefs.getString("bookmarks","[]"));}catch(Exception ignored){}
-        dark=night(getResources().getConfiguration());
+        dark=wantsDark(getResources().getConfiguration());
         palette();
         setTheme(dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);bars();
         
-        runtime=BrowserRuntime.get(this);MediaService.controls=mediaControls;applyBrowsingPrefs();runtime.setAutocompleteStorageDelegate(logins);buildUi();if(Build.VERSION.SDK_INT>=33)registerReceiver(captureState,new IntentFilter(CaptureService.STATE),RECEIVER_NOT_EXPORTED);else registerReceiver(captureState,new IntentFilter(CaptureService.STATE));installExtensions();
+        runtime=BrowserRuntime.get(this);MediaService.controls=mediaControls;applyBrowsingPrefs();try{int th=prefs.getInt("theme",0);runtime.getSettings().setPreferredColorScheme(th==1?GeckoRuntimeSettings.COLOR_SCHEME_LIGHT:th==2?GeckoRuntimeSettings.COLOR_SCHEME_DARK:GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM);}catch(Exception ignored){}runtime.setAutocompleteStorageDelegate(logins);buildUi();if(Build.VERSION.SDK_INT>=33)registerReceiver(captureState,new IntentFilter(CaptureService.STATE),RECEIVER_NOT_EXPORTED);else registerReceiver(captureState,new IntentFilter(CaptureService.STATE));installExtensions();
         String launch=getIntent().getDataString();if(MediaRules.http(launch))newTab(launch);else{try{JSONArray savedTabs=new JSONArray(prefs.getString("tabs","[]"));for(int i=0;i<savedTabs.length()&&tabs.size()<15;i++)if(MediaRules.http(savedTabs.optString(i)))newTab(savedTabs.optString(i));}catch(Exception ignored){}if(tabs.isEmpty())newTab(null);}
         if(getIntent().getBooleanExtra("downloads",false))main.postDelayed(this::showDownloads,500);
     }
@@ -97,12 +97,13 @@ public class MainActivity extends Activity {
         @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession session,LoadRequest request){String url=request.uri;boolean internal=url.startsWith("moz-extension://")||url.equals("about:blank");if(!MediaRules.http(url)&&!internal)return GeckoResult.fromValue(AllowOrDeny.DENY);if(SystemClock.uptimeMillis()<tapGuardUntil&&MediaRules.http(url)&&(request.target==TARGET_WINDOW_NEW||!sameSite(t.url,url))){tapRefused();return GeckoResult.fromValue(AllowOrDeny.DENY);}if(request.target==TARGET_WINDOW_NEW&&MediaRules.http(url)){if(request.hasUserGesture&&tabs.size()<24)newTab(url);return GeckoResult.fromValue(AllowOrDeny.DENY);}return GeckoResult.fromValue(AllowOrDeny.ALLOW);}
         @Override public GeckoResult<String> onLoadError(GeckoSession session,String url,WebRequestError error){return GeckoResult.fromValue(errorPage(url,error));}
     });t.session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
-        @Override public void onPageStart(GeckoSession session,String url){t.loading=true;t.media.clear();if(t==current){progress.setVisibility(View.VISIBLE);progress.setProgress(5);}}
+        @Override public void onPageStart(GeckoSession session,String url){t.loading=true;t.media.clear();if(t==current)beginTransition(url);if(t==current){progress.setVisibility(View.VISIBLE);progress.setProgress(5);}}
         @Override public void onProgressChange(GeckoSession session,int value){if(t==current)progress.setProgress(value);}
-        @Override public void onPageStop(GeckoSession session,boolean success){t.loading=false;if(MediaRules.http(t.url))remember(t,"history");if(t==current){progress.setVisibility(View.GONE);update();main.postDelayed(()->captureThumb(t),1200);}}
+        @Override public void onPageStop(GeckoSession session,boolean success){t.loading=false;if(t==current)main.postDelayed(this_::endTransition,300);if(MediaRules.http(t.url))remember(t,"history");if(t==current){progress.setVisibility(View.GONE);update();main.postDelayed(()->captureThumb(t),1200);}}
     });t.session.setContentDelegate(new GeckoSession.ContentDelegate(){
         @Override public void onTitleChange(GeckoSession session,String title){if(title!=null&&!title.isEmpty())t.title=title.length()>180?title.substring(0,180):title;}
         @Override public void onCloseRequest(GeckoSession session){if(tabs.contains(t))close(t);}
+        @Override public void onFirstContentfulPaint(GeckoSession session){if(t==current)main.postDelayed(this_::endTransition,60);}
         @Override public void onCrash(GeckoSession session){main.post(()->revive(t));}
         @Override public void onKill(GeckoSession session){main.post(()->revive(t));}
         @Override public void onFullScreen(GeckoSession session,boolean full){top.setVisibility(full?View.GONE:View.VISIBLE);bottom.setVisibility(full?View.GONE:View.VISIBLE);}
@@ -170,6 +171,7 @@ public class MainActivity extends Activity {
     void applyBrowsingPrefs(){int e=Math.max(0,Math.min(ENGINES.length-1,prefs.getInt("engine",0)));MediaRules.engine=ENGINE_URLS[e];
         try{GeckoRuntimeSettings rs=runtime.getSettings();int size=prefs.getInt("textSize",100);rs.setAutomaticFontSizeAdjustment(size==100);rs.setFontSizeFactor(size/100f);rs.setAllowInsecureConnections(prefs.getBoolean("httpsOnly",false)?GeckoRuntimeSettings.HTTPS_ONLY:GeckoRuntimeSettings.ALLOW_ALL);}catch(Exception ignored){}}
     void showSettings(){LinearLayout list=vertical();Dialog dialog=sheet("Ustawienia",list,0);Runnable again=()->{dialog.dismiss();showSettings();};
+        settingRow(list,"Motyw",THEMES[Math.max(0,Math.min(2,prefs.getInt("theme",0)))],()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Motyw").setSingleChoiceItems(THEMES,prefs.getInt("theme",0),(d,i)->{prefs.edit().putInt("theme",i).apply();d.dismiss();dialog.dismiss();applyTheme();main.postDelayed(this::showSettings,250);}).show());
         settingRow(list,"Wyszukiwarka",ENGINES[Math.max(0,Math.min(ENGINES.length-1,prefs.getInt("engine",0)))],()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Wyszukiwarka").setSingleChoiceItems(ENGINES,prefs.getInt("engine",0),(d,i)->{prefs.edit().putInt("engine",i).apply();applyBrowsingPrefs();d.dismiss();again.run();}).show());
         String[] sizes=new String[TEXT_SIZES.length];int at=2;for(int i=0;i<sizes.length;i++){sizes[i]=TEXT_SIZES[i]+"%";if(TEXT_SIZES[i]==prefs.getInt("textSize",100))at=i;}
         settingRow(list,"Rozmiar tekstu na stronach",prefs.getInt("textSize",100)+"%",()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Rozmiar tekstu").setSingleChoiceItems(sizes,0,(d,i)->{prefs.edit().putInt("textSize",TEXT_SIZES[i]).apply();applyBrowsingPrefs();d.dismiss();again.run();}).show());
@@ -183,6 +185,19 @@ public class MainActivity extends Activity {
         settingRow(list,"Wyczyść uprawnienia stron","Kamera, mikrofon i lokalizacja zapytają ponownie",()->{SharedPreferences.Editor ed=prefs.edit();for(String k:prefs.getAll().keySet())if(k.startsWith("perm:"))ed.remove(k);ed.apply();toast("Wyczyszczono uprawnienia stron");});
         settingRow(list,"Wyczyść dane przeglądania","Cookies, pamięć stron, pamięć podręczna. Wylogujesz się ze stron.",()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Wyczyścić dane przeglądania?").setMessage("Zostaniesz wylogowany ze wszystkich stron.").setPositiveButton("Wyczyść",(d,w)->{runtime.getStorageController().clearData(StorageController.ClearFlags.ALL);toast("Wyczyszczono dane przeglądania");}).setNegativeButton("Anuluj",null).show());}
     void settingRow(LinearLayout list,String title,String value,Runnable run){LinearLayout row=vertical();row.setPadding(dp(4),dp(12),dp(4),dp(12));ripple(row);TextView a=label(title,16,TEXT);TextView b=label(value,13,MUTED);row.addView(a);row.addView(b);row.setOnClickListener(v->run.run());list.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+
+    // --- page to page: the old page (snapshot) melts into a blur, the new page fades in under it, still blurred
+    // behind its veil (page-veil.cjs), and then comes into focus.
+    final MainActivity this_=this;ImageView fade;boolean fading;int fadeSeq;
+    void beginTransition(String url){if(!MediaRules.http(url)||fading||swipeAnimating||turning||lowMotion||isDestroyed())return;fading=true;int seq=++fadeSeq;
+        if(fade==null||fade.getParent()!=content){fade=new ImageView(this);fade.setScaleType(ImageView.ScaleType.FIT_XY);content.addView(fade,new FrameLayout.LayoutParams(-1,-1));}
+        fade.animate().cancel();fade.setAlpha(1f);fade.setImageDrawable(null);
+        if(web.getVisibility()==View.VISIBLE){try{web.capturePixels().accept(b->{if(b!=null&&fading&&seq==fadeSeq)showFade(b);},e->{});}catch(Exception e){fading=false;}}
+        else if(home.getWidth()>0){Bitmap b=Bitmap.createBitmap(home.getWidth(),home.getHeight(),Bitmap.Config.ARGB_8888);home.draw(new Canvas(b));showFade(b);}
+        main.postDelayed(()->{if(seq==fadeSeq)endTransition();},3500);}
+    void showFade(Bitmap b){fade.setImageBitmap(b);fade.setVisibility(View.VISIBLE);fade.bringToFront();if(puller!=null)puller.bringToFront();
+        if(Build.VERSION.SDK_INT>=31){ValueAnimator a=ValueAnimator.ofFloat(0f,22f);a.setDuration(340);a.addUpdateListener(v->{float r=(float)v.getAnimatedValue();if(fade!=null)fade.setRenderEffect(r<.5f?null:android.graphics.RenderEffect.createBlurEffect(r,r,Shader.TileMode.CLAMP));});a.start();}}
+    void endTransition(){if(!fading)return;fading=false;fadeSeq++;if(fade==null||fade.getVisibility()!=View.VISIBLE)return;fade.animate().alpha(0f).setDuration(420).withEndAction(()->{fade.setVisibility(View.GONE);fade.setImageDrawable(null);if(Build.VERSION.SDK_INT>=31)fade.setRenderEffect(null);fade.setAlpha(1f);}).start();}
 
     // --- crashed tabs, error pages ----------------------------------------------------------
     void revive(Tab t){if(!tabs.contains(t)||isDestroyed())return;long now=SystemClock.uptimeMillis();boolean again=now-t.crashedAt<20000;t.crashedAt=now;boolean shown=web.getSession()==t.session;if(shown)web.releaseSession();try{t.session.close();}catch(Exception ignored){}
@@ -289,12 +304,17 @@ public class MainActivity extends Activity {
 
     // --- day / night, following the system -------------------------------------------------
     static boolean night(android.content.res.Configuration c){return (c.uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;}
+    // 0 = follow the system, 1 = light, 2 = dark; pages get the same through prefers-color-scheme
+    static final String[] THEMES={"Jak w systemie","Jasny","Ciemny"};
+    boolean wantsDark(android.content.res.Configuration c){int t=prefs==null?0:prefs.getInt("theme",0);return t==2||(t==0&&night(c));}
+    void applyTheme(){try{int t=prefs.getInt("theme",0);runtime.getSettings().setPreferredColorScheme(t==1?GeckoRuntimeSettings.COLOR_SCHEME_LIGHT:t==2?GeckoRuntimeSettings.COLOR_SCHEME_DARK:GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM);}catch(Exception ignored){}
+        boolean d=wantsDark(getResources().getConfiguration());if(d==dark||root==null)return;dark=d;palette();bars();Tab cur=current;puller=null;fade=null;fading=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(cur!=null&&cur.session.isOpen())web.setSession(cur.session);update();}
     int dialogTheme(){return dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert;}
     void palette(){BG=dark?0xff191a1b:0xffffffff;PANEL=dark?0xff303133:0xffffffff;RAISED=dark?0xff252627:0xffedf0f2;TEXT=dark?0xffeeeeee:0xff343940;MUTED=dark?0xffa9aaae:0xff68717a;ACCENT=dark?0xff9dc1d4:0xff426d81;}
     void bars(){getWindow().setStatusBarColor(PANEL);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);}
-    @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);if(pendingTurn)settleTurn();boolean d=night(c);if(d==dark||root==null)return;dark=d;palette();bars();
+    @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);if(pendingTurn)settleTurn();boolean d=wantsDark(c);if(d==dark||root==null)return;dark=d;palette();bars();
         // rebuild the chrome in the new colours; the tabs (and their pages) stay as they are
-        Tab t=current;puller=null;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(t!=null&&t.session.isOpen())web.setSession(t.session);update();}
+        Tab t=current;puller=null;fade=null;fading=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(t!=null&&t.session.isOpen())web.setSession(t.session);update();}
     // --- swiping between tabs ---------------------------------------------------------------
     // The current page slides away with the finger and uncovers the neighbouring tab (its last snapshot) that grows
     // from behind. Only where the page does not scroll sideways itself (SwipeGeckoView asks Gecko per touch).

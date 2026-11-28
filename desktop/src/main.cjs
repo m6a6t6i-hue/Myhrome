@@ -67,9 +67,10 @@ function load() {
       consentMode: s.consentMode === "reject" ? "reject" : "accept",
       logins: Array.isArray(s.logins) ? s.logins.filter((l) => l && typeof l.origin === "string" && typeof l.secret === "string").slice(0, 2000) : [],
       neverSave: Array.isArray(s.neverSave) ? s.neverSave.filter((x) => typeof x === "string") : [],
+      theme: ["light", "dark"].includes(s.theme) ? s.theme : "system",
     };
   } catch {
-    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [] };
+    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system" };
   }
 }
 function syncFilters() {
@@ -631,6 +632,23 @@ async function command(event, cmd, arg) {
             { label: "Drukuj…", accelerator: "CmdOrCtrl+P", click: () => tab()?.wc.print({}) },
             { label: "Zapisz jako PDF…", click: () => savePdf(tab()) },
             { type: "separator" },
+            {
+              label: "Motyw",
+              submenu: [
+                ["system", "Jak w systemie"],
+                ["light", "Jasny"],
+                ["dark", "Ciemny"],
+              ].map(([value, label]) => ({
+                label,
+                type: "radio",
+                checked: store.theme === value,
+                click: () => {
+                  store.theme = value;
+                  nativeTheme.themeSource = value;
+                  save();
+                },
+              })),
+            },
             { label: "Ustaw jako domyślną przeglądarkę", click: () => makeDefault() },
           ]),
       ).popup({ window: win });
@@ -909,6 +927,7 @@ app.on("second-instance", (_e, argv) => {
 app.whenReady().then(() => {
   mark("appReady");
   store = load();
+  nativeTheme.themeSource = store.theme;
   webSession = session.fromPartition("persist:myhrome-web");
   syncFilters();
   installRequestFilters();
