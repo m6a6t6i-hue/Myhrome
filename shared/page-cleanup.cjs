@@ -153,6 +153,7 @@ function startCleanup(doc = document, options = {}) {
   // --- labelled creatives ---------------------------------------------------------------------
   function strip(s) {
     return String(s || '')
+      .replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, '')
       .replace(/^["'„”]+|["'„”:]+$/g, '')
       .replace(/\s+/g, ' ')
       .trim();
@@ -172,8 +173,10 @@ function startCleanup(doc = document, options = {}) {
       return 'text';
     }
     if (jsdom) return null;
-    if (n.matches('a[href],div,span,section,aside,li,figure,p') && (n.matches('a[href]') || n.childElementCount <= 3))
-      for (const p of ['::before', '::after']) if (AD_LABEL.test(strip(w.getComputedStyle(n, p).content))) return 'pseudo';
+    if (n.matches('a[href],div,span,section,aside,li,figure,p')) {
+      if (AD_LABEL.test(strip(w.getComputedStyle(n, '::before').content))) return 'pseudo';
+      if ((n.matches('a[href]') || n.childElementCount <= 3) && AD_LABEL.test(strip(w.getComputedStyle(n, '::after').content))) return 'pseudo';
+    }
     return null;
   }
   function creativeIn(x) {
@@ -194,8 +197,13 @@ function startCleanup(doc = document, options = {}) {
   }
   // The box of the creative a label belongs to: the first ancestor holding a picture/frame/player, grown while
   // the parent only adds the labels and some padding. Never a part of the page that carries real content.
-  function adRoot(start) {
+  function adRoot(start, kind) {
     let root = null;
+    // a block the site itself labels as an ad (::before "REKLAMA"): the block is the ad, whatever it holds
+    if (kind === 'pseudo' && !start.matches('a') && !start.matches('main,article,body,html,header,footer,nav')) {
+      const r = start.getBoundingClientRect();
+      if (r.height > 0 && r.height <= 1500 && !start.querySelector('h1,article,main')) return start;
+    }
     for (let x = start.matches('script') ? start.parentElement : start, i = 0; x && x !== doc.body && x !== doc.documentElement && i < 10; x = x.parentElement, i++) {
       if (x.matches('main,article,header,footer,nav,form,h1,h2,h3,h4,h5,h6')) break;
       if (hidden.has(x)) {
@@ -255,7 +263,8 @@ function startCleanup(doc = document, options = {}) {
       }
       // already gone with an ad, a blocked request or a nag; a collapsed empty label box may still grow a creative
       if (removed(n)) continue;
-      const root = adRoot(n) || (n.matches(CREATIVE_META) && now - since > 600 ? soloRoot(n) : null);
+      const kind = n.matches(CREATIVE_META) ? 'meta' : null;
+      const root = adRoot(n, kind || adLabel(n)) || (kind ? soloRoot(n) : null);
       if (root) {
         hide(root, 'ad');
         labels.delete(n);
@@ -268,7 +277,7 @@ function startCleanup(doc = document, options = {}) {
       lastRecheck = now;
       recheck();
     }
-    if (labels.size && now - started < 600000) scheduleAd(1200);
+    if (labels.size && now - started < 600000) scheduleAd([...labels.values()].some((t) => now - t < 10000) ? 400 : 1200);
   }
   function scheduleAd(delay = 250) {
     if (!adTimer && !stopped && ads) adTimer = w.setTimeout(adPass, delay);
@@ -278,7 +287,7 @@ function startCleanup(doc = document, options = {}) {
     if (!n.matches || hidden.has(n)) return;
     const kind = !labels.has(n) && adLabel(n);
     if (kind) {
-      const root = adRoot(n);
+      const root = adRoot(n, kind) || (kind === 'meta' ? soloRoot(n) : null);
       if (root) return hide(root, 'ad');
       // a lone label in an empty box collapses right away below; next to a loading creative it waits
       if (kind === 'meta' || kind === 'pseudo' || nearCreative(n)) {
