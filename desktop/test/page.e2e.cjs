@@ -84,6 +84,8 @@ document.getElementById('fixedlayer').addEventListener('click', function () { wi
 // wp.pl-like portal: random class names, labels around the creative, ad-server metadata, sponsored teaser
 pages['/portal'] = `<!doctype html><html><head><style>.t9x::before{content:"REKLAMA";font-size:10px}body{margin:0;width:412px}</style></head><body><main>
 <div id="panel-premium" style="position:sticky;top:0;z-index:5"><div class="z9w"><span data-dv-view="" style="display:block"><div class="j0o" style="position:fixed;left:0;top:0;width:0;height:0"><a href="https://www.wiadomosci-test.pl/c/p"><img src="/panel.png" style="position:fixed;left:0;top:0;width:412px;height:120px"></a></div></span><script data-advertiser-id="SKLEP" data-creative-id="1888932" data-custom3="panelPremiumMobile"></script></div></div>
+<script>var __INIT_CONFIG__ = {"randvar":"QwErTyUiOp","randomClasses":{"250":"ftfQk","transparent":"YUMHO","screeningWallpaper":"uxvqx"},"productId":"5927206335214209","isMobile":true,"cookieDomain":".wiadomosci-test.pl"};</script>
+<div class="wp-inner-content"><div id="isl" class="QwErTyUiOp ftfQk YUMHO" style="position:relative;height:300px"><div style="position:relative;height:300px"><a href="https://www.wiadomosci-test.pl/c/i" style="position:absolute;inset:0"><div style="position:fixed;left:0;top:60px;width:412px;height:300px;background:#c00 url(/bg.png)"></div></a></div></div></div>
 <div class="tiles"><h2>Najnowsze</h2><a href="/a1">Pierwsza wiadomość</a></div>
 <div class="wp-inner-content" style="margin:20px 0"><div id="ad1" class="Qx1 Rr2 Ty3 k9z" style="position:relative;height:280px">
  <img role="presentation" src="/logo.png" width="100" height="30" style="position:absolute;left:150px;top:120px">
@@ -214,6 +216,7 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       });
       await page.waitForTimeout(300);
       assert.equal(await page.$eval('#panel-premium', (e) => getComputedStyle(e).display), 'none', 'stays removed when the page rewrites its style');
+      assert.equal(await page.$eval('#isl', (e) => getComputedStyle(e).display), 'none', 'interscroller slot (WP randvar class, fixed background, no labels) removed');
       assert.equal(await h('#promo'), 0, '"MAT. PROMOCYJNY" tile removed');
       assert.equal(await h('#gz-ad'), 0, '"REKLAMA GEELY" tile (article) removed');
       assert.ok((await h('#gz-news')) > 80, 'news tile (article) next to it stays');

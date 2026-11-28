@@ -300,8 +300,27 @@ function startCleanup(doc = document, options = {}) {
     if (!adTimer && !stopped && ads) adTimer = w.setTimeout(adPass, delay);
   }
 
+  // WP group portals (wp.pl, money.pl, o2.pl, pudelek.pl, sportowefakty...) give every ad slot one class name,
+  // random per page load, published in window.__INIT_CONFIG__.randvar. Read it from the inline config script.
+  let slotClass = null,
+    slotTries = 0;
+  function findSlotClass() {
+    if (slotClass || slotTries > 60) return;
+    slotTries++;
+    for (const sc of doc.querySelectorAll('script:not([src])')) {
+      const t = sc.textContent;
+      if (t.length < 100 || !t.includes('randvar')) continue;
+      const m = /"randvar"\s*:\s*"([A-Za-z][\w-]{5,40})"/.exec(t);
+      if (!m) continue;
+      slotClass = m[1];
+      for (const el of [...doc.getElementsByClassName(slotClass)]) hide(el, 'ad');
+      return;
+    }
+  }
+
   function inspect(n) {
     if (!n.matches || hidden.has(n)) return;
+    if (slotClass && n.classList && n.classList.contains(slotClass) && !n.matches('html,body,main')) return hide(n, 'ad');
     const kind = !labels.has(n) && adLabel(n);
     if (kind) {
       const root = adRoot(n, kind) || (kind === 'meta' ? soloRoot(n) : null);
@@ -336,6 +355,7 @@ function startCleanup(doc = document, options = {}) {
   function scan() {
     timer = null;
     if (stopped) return;
+    if (ads) findSlotClass();
     for (const n of pending)
       if (n.isConnected) {
         inspect(n);
