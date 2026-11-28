@@ -1,0 +1,35 @@
+name: Live probe
+on:
+  workflow_dispatch:
+    inputs:
+      urls: { description: 'Adresy (spacja)', default: 'https://www.wp.pl/' }
+      browser: { description: 'firefox lub chromium', default: 'firefox' }
+      tag: { description: 'Tag release na wyniki', default: 'probe' }
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Zależności
+        run: |
+          cd desktop && npm ci --no-audit --no-fund && cd ..
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i playwright@1 --no-audit --no-fund
+          npx playwright install --with-deps ${{ inputs.browser }}
+      - name: Sonda
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
+          PROBE_URLS: ${{ inputs.urls }}
+          PROBE_BROWSER: ${{ inputs.browser }}
+          PROBE_OUT: ${{ runner.temp }}/probe-out
+        run: cd desktop && node test/live-probe.cjs
+      - name: Wyniki do release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$RUNNER_TEMP" && tar czf probe.tar.gz probe-out
+          gh release delete "${{ inputs.tag }}" -y --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create "${{ inputs.tag }}" probe.tar.gz --prerelease -t "Sonda ${{ inputs.tag }}" -n "Wyniki sondy" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
