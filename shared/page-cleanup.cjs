@@ -36,7 +36,7 @@ const LABEL = /^(reklama|koniec reklamy|advertisement|advertising|ad|ads|anzeige
 const CONTAINERS = 'div,aside,section,figure,ins,span,p,small,label,center,li';
 // Labels that mark a creative next to them. Portals with randomized class names (wp.pl, money.pl, o2.pl) are
 // recognized by these and by the metadata scripts their ad server puts inside the creative.
-const AD_LABEL = /^(reklama|koniec reklamy|advertisement|anzeige|werbung|sponsored|sponsorowane|materiał sponsorowany|artykuł sponsorowany|materiał promocyjny|treść sponsorowana|materiał partnera)$/i;
+const AD_LABEL = /^(?:reklama|koniec reklamy|advertisement|anzeige|werbung|sponsored|sponsorowane|sponsorowany|(?:mat\.?|materiał) ?(?:sponsorowany|promocyjny|partnera|reklamowy)|artykuł (?:sponsorowany|partnera|promocyjny)|treść sponsorowana|wpis sponsorowany)$/i;
 const CREATIVE_META = 'script[data-advertiser-id],script[data-creative-id],[data-dv-view],[data-ad-position][data-creative-id]';
 const CREATIVE = 'img,iframe,video,canvas,picture,object,embed';
 const CONTENT =
@@ -165,8 +165,13 @@ function startCleanup(doc = document, options = {}) {
   // 'text' | 'pseudo' | 'meta' | null
   function adLabel(n) {
     if (n.matches(CREATIVE_META)) return 'meta';
-    if (jsdom) return n.childElementCount <= 2 && AD_LABEL.test(ownText(n)) && !n.closest('a[href]') ? 'text' : null;
-    if (n.childElementCount <= 2 && AD_LABEL.test(ownText(n))) return n.closest('a[href],button') ? null : 'text';
+    if (n.childElementCount <= 2 && AD_LABEL.test(ownText(n))) {
+      // "Reklama" as a footer link is navigation; a label inside a teaser tile (picture + title) marks the tile
+      const a = n.closest('a[href],button');
+      if (a && (a === n || a.matches('button') || !a.querySelector('img,picture,video'))) return null;
+      return 'text';
+    }
+    if (jsdom) return null;
     if (n.matches('a[href],div,span,section,aside,li,figure,p') && (n.matches('a[href]') || n.childElementCount <= 3))
       for (const p of ['::before', '::after']) if (AD_LABEL.test(strip(w.getComputedStyle(n, p).content))) return 'pseudo';
     return null;
@@ -176,6 +181,9 @@ function startCleanup(doc = document, options = {}) {
       if (m.closest('[' + HIDDEN_ATTR + ']')) continue;
       const r = m.getBoundingClientRect();
       if (r.width >= 50 && r.height >= 30) return true;
+      // still loading (lazy creatives have no size yet); tracking pixels do not count
+      if (m.matches('img') && m.getAttribute('src') && !(m.complete && m.naturalWidth <= 2)) return true;
+      if (m.matches('iframe') && (m.getAttribute('src') || m.hasAttribute('srcdoc')) && !blockedUrls.has(m.src)) return true;
     }
     return !jsdom && w.getComputedStyle(x).backgroundImage.includes('url(');
   }

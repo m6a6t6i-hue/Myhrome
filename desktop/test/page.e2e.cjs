@@ -93,6 +93,8 @@ pages['/portal'] = `<!doctype html><html><head><style>.t9x::before{content:"REKL
 <div class="w-full"><div class="teaser-native-21 wp-native-inline-teaser" id="native"><a class="t9x" href="https://sponsor-test.pl/oferta"><img src="/thumb.png" width="120" height="80"><span>Najlepsza oferta tygodnia</span></a></div></div>
 <article id="news"><h2>Artykuł dnia</h2><img src="/news.png" width="375" height="200"><p>Treść artykułu o rynku reklamy w Polsce.</p></article>
 <div id="late-wrap" class="wp-inner-content" style="margin:20px 0"></div>
+<div class="wp-inner-content"><a id="promo" class="wp-teaser-tile" href="/promo-1"><img src="/promo.png" width="375" height="210"><h3 class="wp-title">Cenowe szaleństwo na elektronikę</h3><span class="lbl">MAT. PROMOCYJNY</span></a></div>
+<div class="wp-teasers-grid"><div><a id="sponsored" class="wp-tile-small" href="/s-1"><img src="/s.png" width="120" height="80"><div class="wp-tile-small-text"><span>Mat. Sponsorowany</span>Kredyt bez tajemnic</div></a></div><div><a id="regular" class="wp-tile-small" href="/n-1"><img src="/n.png" width="120" height="80"><div class="wp-tile-small-text"><span>Wiadomości</span>Zwykła wiadomość</div></a></div></div>
 <footer><a id="foot" href="/biuro-ogloszen">Reklama</a></footer>
 </main>
 <script>
@@ -153,7 +155,7 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       assert.equal(await box('#labelled'), 0, 'REKLAMA slot collapsed');
       assert.ok((await box('#news')) > 20, 'article visible');
       assert.equal(await page.evaluate(() => window.__onload), null, 'window.open without a click refused');
-      await page.mouse.click(400, 900);
+      await page.mouse.click(400, 650);
       assert.equal(await page.evaluate(() => window.__popup), null, 'pop-under on a click anywhere refused');
       assert.equal(await page.evaluate(() => Notification.permission), 'denied');
       const before = opened.length;
@@ -200,6 +202,9 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       assert.ok((await h('#news')) > 150, 'article stays');
       assert.ok((await h('.tiles')) > 20, 'news tiles stay');
       assert.ok((await h('#foot')) > 5, 'footer link "Reklama" stays');
+      assert.equal(await h('#promo'), 0, '"MAT. PROMOCYJNY" tile removed');
+      assert.equal(await h('#sponsored'), 0, '"Mat. Sponsorowany" tile removed');
+      assert.ok((await h('#regular img')) > 50, 'regular tile next to it stays');
       await context.close();
     });
 
