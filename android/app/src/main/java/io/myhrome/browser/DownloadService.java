@@ -105,6 +105,15 @@ public final class DownloadService extends Service {
             catch(InterruptedIOException e){throw e;}catch(Exception e){last=e;Thread.sleep(700L*(attempt+1));}}
         throw new IOException("Segment nie dał się pobrać po 5 próbach",last);
     }
+    // A dropped connection resumes from the byte it stopped at (HTTP Range), up to 6 times with growing pauses.
+    private void copyResuming(Task task,WebResponse first,OutputStream output)throws Exception{WebResponse r=first;int failures=0;
+        while(true){try{copy(task,r.body,output);if(task.total>0&&task.received<task.total)throw new IOException("Połączenie przerwane");return;}
+            catch(IOException e){if(task.cancelled)throw new InterruptedIOException("Anulowano");if(++failures>6)throw new IOException("Połączenie zrywało się zbyt wiele razy",e);
+                update(task,"Wznawianie pobierania…");Thread.sleep(1500L*failures);if(task.cancelled)throw new InterruptedIOException("Anulowano");
+                WebRequest.Builder request=new WebRequest.Builder(task.url).header("Range","bytes="+task.received+"-");if(MediaRules.http(task.referer))request.header("Referer",task.referer);
+                WebResponse next;try{next=network.fetch(request.build()).poll(30000);}catch(Throwable t){if(t instanceof Error)throw (Error)t;continue;}
+                if(next==null)continue;next.setReadTimeoutMillis(30000);if(next.statusCode==206&&next.body!=null){r=next;continue;}close(next);
+                if(next.statusCode>=500||next.statusCode==429)continue;throw new IOException("Serwer nie pozwala wznowić pobierania ("+next.statusCode+")",e);}}}
     private void copy(Task task,InputStream input,OutputStream output)throws Exception{
         task.input=input;byte[] buffer=new byte[128*1024];try(input){int count;while((count=input.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException("Anulowano");output.write(buffer,0,count);task.received+=count;update(task,String.format(Locale.ROOT,"%.1f MB",task.received/1048576.0));}}finally{task.input=null;}
     }
@@ -155,8 +164,8 @@ public final class DownloadService extends Service {
                 WebResponse response=task.response!=null?task.response:fetch(task,task.url);task.response=null;
                 if(response.body==null)throw new IOException("Źródło nie udostępniło pliku");String content=response.headers.get("Content-Type");if(content==null)content=response.headers.get("content-type");mime=content==null?("audio".equals(task.kind)?"audio/mpeg":"video/mp4"):content.split(";")[0];
                 try{task.total=Long.parseLong(response.headers.getOrDefault("Content-Length",response.headers.getOrDefault("content-length","0")));}catch(Exception ignored){}
-                if("audio".equals(task.mode)){temporary=File.createTempFile("myhrome-",".media",getCacheDir());try(OutputStream output=new FileOutputStream(temporary)){copy(task,response.body,output);}if(task.cancelled)throw new InterruptedIOException("Anulowano");update(task,"Wyodrębnianie audio");mime="audio/mp4";destination=createOutput(task,mime);extractAudio(temporary,destination);}
-                else{destination=createOutput(task,mime);try(OutputStream output=getContentResolver().openOutputStream(destination)){if(output==null)throw new IOException("Nie można otworzyć pliku");copy(task,response.body,output);}}
+                if("audio".equals(task.mode)){temporary=File.createTempFile("myhrome-",".media",getCacheDir());try(OutputStream output=new FileOutputStream(temporary)){copyResuming(task,response,output);}if(task.cancelled)throw new InterruptedIOException("Anulowano");update(task,"Wyodrębnianie audio");mime="audio/mp4";destination=createOutput(task,mime);extractAudio(temporary,destination);}
+                else{destination=createOutput(task,mime);try(OutputStream output=getContentResolver().openOutputStream(destination)){if(output==null)throw new IOException("Nie można otworzyć pliku");copyResuming(task,response,output);}}
             }
             if(task.cancelled)throw new InterruptedIOException("Anulowano");ContentValues done=new ContentValues();done.put(MediaStore.Downloads.IS_PENDING,0);getContentResolver().update(destination,done,null,null);remember(this,task.name,destination,mime);
             Notification.Builder completed=notification(task,"Zapisano w Pobrane / Myhrome",false).setSmallIcon(android.R.drawable.stat_sys_download_done);notifications.notify(task.id,completed.build());

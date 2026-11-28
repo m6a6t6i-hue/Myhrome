@@ -16,12 +16,15 @@ public class SwipeGeckoView extends GeckoView {
         boolean rotateStart();
         void rotateMove(float degrees);
         void rotateEnd(float degrees);
+        boolean pullStart();
+        void pullMove(float dy);
+        void pullEnd(float dy);
     }
 
     Listener listener;
     final int slop;
     float downX, downY;
-    boolean swiping, locked, twisting, swallow;
+    boolean swiping, locked, twisting, swallow, pulling;
     float twistStart, twistDistance;
     PanZoomController.InputResultDetail detail, twistDetail;
     VelocityTracker velocity;
@@ -61,6 +64,7 @@ public class SwipeGeckoView extends GeckoView {
             downY = e.getY();
             swiping = false;
             locked = false;
+            pulling = false;
             twisting = false;
             swallow = false;
             twistDistance = 0;
@@ -104,6 +108,15 @@ public class SwipeGeckoView extends GeckoView {
                 return true;
             }
         }
+        // pull down at the top of the page: refresh
+        if (pulling) {
+            if (action == MotionEvent.ACTION_MOVE) listener.pullMove(e.getY() - downY);
+            else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                pulling = false;
+                listener.pullEnd(action == MotionEvent.ACTION_UP ? e.getY() - downY : 0);
+            }
+            return true;
+        }
         if (swiping) {
             if (action == MotionEvent.ACTION_MOVE) listener.swipeMove(e.getX() - downX);
             else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -120,7 +133,16 @@ public class SwipeGeckoView extends GeckoView {
         if (e.getPointerCount() > 1) locked = true;
         if (action == MotionEvent.ACTION_MOVE && !locked && listener != null) {
             float dx = e.getX() - downX, dy = e.getY() - downY;
-            if (Math.abs(dy) > slop && Math.abs(dy) >= Math.abs(dx)) locked = true;
+            if (Math.abs(dy) > slop && Math.abs(dy) >= Math.abs(dx)) {
+                locked = true;
+                boolean atTop = detail != null && detail.handledResult() != PanZoomController.INPUT_RESULT_HANDLED_CONTENT && (detail.scrollableDirections() & PanZoomController.SCROLLABLE_FLAG_TOP) == 0;
+                if (dy > 0 && atTop && e.getPointerCount() == 1 && listener.pullStart()) {
+                    pulling = true;
+                    cancelToPage(e);
+                    listener.pullMove(dy);
+                    return true;
+                }
+            }
             else if (Math.abs(dx) > slop && Math.abs(dx) > 2.2f * Math.abs(dy)) {
                 locked = true;
                 int sideways = dx < 0 ? PanZoomController.SCROLLABLE_FLAG_RIGHT : PanZoomController.SCROLLABLE_FLAG_LEFT;
