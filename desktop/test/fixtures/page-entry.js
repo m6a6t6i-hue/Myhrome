@@ -2,6 +2,8 @@
 import AutoConsent from '@duckduckgo/autoconsent';
 import { startContent } from '../../../shared/content-core.cjs';
 import { installPlayer } from '../../../shared/player.js';
+import { startReader } from '../../../shared/reader.cjs';
+import { startLogins } from '../../../shared/logins.cjs';
 const blocked = [];
 window.__myhromeBlocked = (urls) => blocked.forEach((fn) => fn(urls));
 window.__saved = [];
@@ -27,4 +29,11 @@ window.__player = installPlayer({
   save: async (m) => (window.__saved.push(m), 'ok'),
   record: async (v, audio) => window.__recorded.push({ audio, time: v.currentTime }),
   manifests: async () => [],
+});
+
+window.__reader = startReader(document);
+window.__savedLogins = [];
+startLogins(document, {
+  fetch: async () => (location.pathname === '/login' ? [{ username: 'jan@example.pl', password: 'tajne123' }] : []),
+  save: (m) => window.__savedLogins.push(m),
 });

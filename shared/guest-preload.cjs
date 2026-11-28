@@ -5,6 +5,8 @@ const { default: AutoConsent, evalSnippets } = require('@duckduckgo/autoconsent'
 const { startContent } = require('./content-core.cjs');
 const { recordElement } = require('./record.cjs');
 const { installPlayer } = require('./player.js');
+const { startLogins } = require('./logins.cjs');
+const { startReader } = require('./reader.cjs');
 
 const web = /^https?:$/.test(location.protocol);
 
@@ -36,7 +38,14 @@ if (web)
     armTap: (on) => ipcRenderer.send('myhrome:tap-guard', !!on),
   });
 
-// 3. Video / audio context menu.
+// 3. Saved logins: fill and offer to save (the main process answers only for this frame's own origin).
+if (web)
+  startLogins(document, {
+    fetch: () => ipcRenderer.invoke('myhrome:logins-for'),
+    save: (m) => ipcRenderer.send('myhrome:login-submit', m),
+  });
+
+// 4. Video / audio context menu.
 if (web) {
   let player;
   const bridge = {
@@ -64,4 +73,13 @@ if (web) {
     manifests: () => ipcRenderer.invoke('myhrome:manifests'),
   });
   ipcRenderer.on('myhrome:toast', (_e, text) => player.toast(String(text)));
+  // reader view, top document only
+  if (window.top === window) {
+    let reader = null;
+    ipcRenderer.on('myhrome:reader', () => {
+      reader ||= startReader(document);
+      const message = reader.toggle();
+      if (message) player.toast(message);
+    });
+  }
 }

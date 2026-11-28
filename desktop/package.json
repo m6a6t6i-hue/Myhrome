@@ -16,6 +16,7 @@
     "@duckduckgo/autoconsent": "18.14.0",
     "@ghostery/adblocker": "2.20.3",
     "@ghostery/adblocker-extended-selectors": "2.20.3",
+    "@mozilla/readability": "^0.6.0",
     "tldts-experimental": "7.6.2"
   },
   "devDependencies": {

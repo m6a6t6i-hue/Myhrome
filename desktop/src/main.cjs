@@ -1,5 +1,5 @@
 "use strict";
-const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, nativeTheme } = require("electron");
+const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, nativeTheme, safeStorage, clipboard } = require("electron");
 // day / night follows the system; pages see the same through prefers-color-scheme
 nativeTheme.themeSource = "system";
 function titleBar() {
@@ -33,6 +33,7 @@ app.setName("Myhrome");
 let recorder,
   win,
   webSession,
+  privateSession,
   active = null,
   seq = 0,
   panel = "",
@@ -64,9 +65,11 @@ function load() {
       manual: Array.isArray(s.manual) ? s.manual : [],
       lowMotion: !!s.lowMotion,
       consentMode: s.consentMode === "reject" ? "reject" : "accept",
+      logins: Array.isArray(s.logins) ? s.logins.filter((l) => l && typeof l.origin === "string" && typeof l.secret === "string").slice(0, 2000) : [],
+      neverSave: Array.isArray(s.neverSave) ? s.neverSave.filter((x) => typeof x === "string") : [],
     };
   } catch {
-    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept" };
+    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [] };
   }
 }
 function syncFilters() {
@@ -80,6 +83,7 @@ function saveNow() {
   if (!store) return;
   clearTimeout(saveTimer);
   store.session = [...tabs.values()]
+    .filter((t) => !t.priv)
     .map((t) => t.url)
     .filter(httpURL)
     .slice(0, 20);
@@ -119,9 +123,10 @@ function emit() {
     consentMode: store.consentMode,
     lowMotion: store.lowMotion,
     ffmpeg: !!ffmpegPath(),
-    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error }) => ({
+    passwords: store.logins.map((l) => ({ id: l.id, origin: l.origin, username: l.username })),
+    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv }) => ({
       id,
-      title,
+      title: (priv ? "◐ " : "") + title,
       url,
       loading,
       media: media.size,
@@ -172,7 +177,7 @@ function allowed(t) {
   }
 }
 function remember(t) {
-  if (!httpURL(t.url)) return;
+  if (!httpURL(t.url) || t.priv) return;
   store.history = [
     { url: t.url, title: t.title || new URL(t.url).hostname, time: Date.now() },
     ...store.history.filter((x) => x && x.url !== t.url),
@@ -198,6 +203,12 @@ function shortcut(wc, event, input) {
       const u = closedTabs.pop();
       if (u) newTab(u);
     } else newTab();
+  } else if (ctrl && key === "p") {
+    event.preventDefault();
+    tab()?.wc.print({});
+  } else if (ctrl && input.shift && key === "n") {
+    event.preventDefault();
+    newTab(undefined, { priv: true });
   } else if (ctrl && key === "w") {
     event.preventDefault();
     closeTab(active);
@@ -231,19 +242,20 @@ function shortcut(wc, event, input) {
     if (key === "arrowright" && history?.canGoForward()) history.goForward();
   }
 }
-function newTab(url) {
+function newTab(url, opts = {}) {
   if (tabs.size >= 32) throw Error("Możesz otworzyć do 32 kart.");
   const id = ++seq;
   const view = new WebContentsView({
       webPreferences: {
         ...prefs,
-        session: webSession,
+        session: opts.priv ? privateSession : webSession,
+        spellcheck: true,
         nodeIntegrationInSubFrames: true,
         preload: path.join(__dirname, "guest-preload.cjs"),
       },
     }),
     wc = view.webContents;
-  const t = { id, view, wc, url: "", title: "Nowa karta", loading: false, media: new Map(), allowed: false, count: 0, error: "" };
+  const t = { id, view, wc, url: "", title: opts.priv ? "Karta prywatna" : "Nowa karta", loading: false, media: new Map(), allowed: false, count: 0, error: "", priv: !!opts.priv };
   tabs.set(id, t);
   win.contentView.addChildView(view);
   view.setVisible(false);
@@ -328,6 +340,11 @@ function newTab(url) {
   });
   wc.on("context-menu", (_e, p) => {
     const items = [];
+    if (p.misspelledWord) {
+      for (const word of (p.dictionarySuggestions || []).slice(0, 5)) items.push({ label: word, click: () => wc.replaceMisspelling(word) });
+      if (!p.dictionarySuggestions?.length) items.push({ label: "Brak podpowiedzi", enabled: false });
+      items.push({ label: "Dodaj „" + p.misspelledWord + "” do słownika", click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: "separator" });
+    }
     if (httpURL(p.linkURL))
       items.push({
         label: "Otwórz w nowej karcie",
@@ -413,8 +430,8 @@ function noteBlocked(t, url) {
     } catch {}
   }, 120);
 }
-function installRequestFilters() {
-  webSession.webRequest.onBeforeRequest((d, callback) => {
+function installRequestFilters(s = webSession) {
+  s.webRequest.onBeforeRequest((d, callback) => {
     const t = wcTab(d.webContentsId);
     if (!t || d.resourceType === "mainFrame" || t.allowed) return callback({});
     let verdict;
@@ -428,7 +445,7 @@ function installRequestFilters() {
     if (verdict.redirect) callback({ redirectURL: verdict.redirect });
     else callback({ cancel: !!verdict.cancel });
   });
-  webSession.webRequest.onHeadersReceived((d, callback) => {
+  s.webRequest.onHeadersReceived((d, callback) => {
     const t = wcTab(d.webContentsId);
     if (!filtersReady || !t || t.allowed || (d.resourceType !== "mainFrame" && d.resourceType !== "subFrame")) return callback({});
     const directives = filters.csp({ url: d.url, type: d.resourceType === "mainFrame" ? "main_frame" : "sub_frame", sourceUrl: d.url }, d.resourceType === "mainFrame" ? d.url : t.url);
@@ -595,14 +612,27 @@ async function command(event, cmd, arg) {
           ["Zakładki", "bookmarks"],
           ["Historia", "history"],
           ["Znajdź na stronie", "find"],
-        ].map(([label, key]) => ({
-          label,
-          click: () => {
-            panel = key;
-            layout();
-            push();
-          },
-        })),
+          ["Hasła", "passwords"],
+        ]
+          .map(([label, key]) => ({
+            label,
+            click: () => {
+              panel = key;
+              layout();
+              push();
+            },
+          }))
+          .concat([
+            { type: "separator" },
+            { label: "Nowa karta prywatna", accelerator: "CmdOrCtrl+Shift+N", click: () => newTab(undefined, { priv: true }) },
+            { label: "Tryb czytania", click: () => tab()?.wc.send("myhrome:reader") },
+            { label: "Przetłumacz na polski", click: () => translate(tab()) },
+            { type: "separator" },
+            { label: "Drukuj…", accelerator: "CmdOrCtrl+P", click: () => tab()?.wc.print({}) },
+            { label: "Zapisz jako PDF…", click: () => savePdf(tab()) },
+            { type: "separator" },
+            { label: "Ustaw jako domyślną przeglądarkę", click: () => makeDefault() },
+          ]),
       ).popup({ window: win });
       break;
     case "new":
@@ -715,6 +745,26 @@ async function command(event, cmd, arg) {
       else if (!grabber.cancel(arg)) converter.cancel(arg);
       break;
     }
+    case "forget-history":
+      store.history = store.history.filter((x) => x.url !== arg);
+      save();
+      push();
+      break;
+    case "forget-bookmark":
+      store.bookmarks = store.bookmarks.filter((x) => x.url !== arg);
+      save();
+      push();
+      break;
+    case "copy-password": {
+      const l = store.logins.find((x) => x.id === arg);
+      if (l && safeStorage.isEncryptionAvailable()) clipboard.writeText(safeStorage.decryptString(Buffer.from(l.secret, "base64")));
+      break;
+    }
+    case "delete-password":
+      store.logins = store.logins.filter((x) => x.id !== arg);
+      save();
+      push();
+      break;
     case "forget": {
       const d = downloads.get(arg);
       if (d && !d.item?.getState?.().includes?.("progress")) downloads.delete(arg);
@@ -757,6 +807,105 @@ async function command(event, cmd, arg) {
   }
   return null;
 }
+// --- translate, PDF, default browser, saved logins -----------------------------------------
+function translate(t) {
+  if (!t || !httpURL(t.url)) return;
+  navigate(t, "https://translate.google.com/translate?sl=auto&tl=pl&u=" + encodeURIComponent(t.url));
+}
+async function savePdf(t) {
+  if (!t || !httpURL(t.url)) return;
+  const r = await dialog.showSaveDialog(win, { title: "Zapisz jako PDF", defaultPath: path.join(app.getPath("downloads"), (t.title || "strona").replace(/[\\/:*?"<>|]+/g, " ").slice(0, 80) + ".pdf"), filters: [{ name: "PDF", extensions: ["pdf"] }] });
+  if (r.canceled || !r.filePath) return;
+  try {
+    fs.writeFileSync(r.filePath, await t.wc.printToPDF({ printBackground: true, preferCSSPageSize: true }));
+    shell.showItemInFolder(r.filePath);
+  } catch (e) {
+    dialog.showErrorBox("Zapis PDF", String(e?.message || e));
+  }
+}
+// Registers Myhrome as a browser for the current user (Windows shows it in Default apps), then opens that page.
+function makeDefault() {
+  if (process.platform !== "win32") return;
+  const exe = process.execPath,
+    open = '"' + exe + '" "%1"',
+    base = "HKCU\\Software\\Clients\\StartMenuInternet\\Myhrome";
+  const keys = [
+    ["HKCU\\Software\\Classes\\MyhromeHTML", "", "Dokument Myhrome"],
+    ["HKCU\\Software\\Classes\\MyhromeHTML\\DefaultIcon", "", exe + ",0"],
+    ["HKCU\\Software\\Classes\\MyhromeHTML\\shell\\open\\command", "", open],
+    [base, "", "Myhrome"],
+    [base + "\\DefaultIcon", "", exe + ",0"],
+    [base + "\\shell\\open\\command", "", '"' + exe + '"'],
+    [base + "\\Capabilities", "ApplicationName", "Myhrome"],
+    [base + "\\Capabilities", "ApplicationDescription", "Przeglądarka bez reklam i wyskakujących okien"],
+    [base + "\\Capabilities", "ApplicationIcon", exe + ",0"],
+    [base + "\\Capabilities\\URLAssociations", "http", "MyhromeHTML"],
+    [base + "\\Capabilities\\URLAssociations", "https", "MyhromeHTML"],
+    [base + "\\Capabilities\\FileAssociations", ".htm", "MyhromeHTML"],
+    [base + "\\Capabilities\\FileAssociations", ".html", "MyhromeHTML"],
+    ["HKCU\\Software\\RegisteredApplications", "Myhrome", "Software\\Clients\\StartMenuInternet\\Myhrome\\Capabilities"],
+  ];
+  const { execFileSync } = require("node:child_process");
+  try {
+    for (const [key, name, value] of keys) execFileSync("reg", ["add", key, ...(name ? ["/v", name] : ["/ve"]), "/t", "REG_SZ", "/d", value, "/f"], { windowsHide: true });
+    shell.openExternal("ms-settings:defaultapps?registeredAppUser=Myhrome");
+  } catch (e) {
+    dialog.showErrorBox("Domyślna przeglądarka", String(e?.message || e));
+  }
+}
+function siteKey(origin) {
+  try {
+    return new URL(origin).hostname;
+  } catch {
+    return "";
+  }
+}
+function loginsFor(origin) {
+  const host = siteKey(origin);
+  if (!host || !safeStorage.isEncryptionAvailable()) return [];
+  return store.logins
+    .filter((l) => siteKey(l.origin) === host)
+    .sort((a, b) => (b.used || 0) - (a.used || 0))
+    .map((l) => {
+      try {
+        return { username: l.username, password: safeStorage.decryptString(Buffer.from(l.secret, "base64")) };
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+}
+async function offerSave(t, origin, m) {
+  const host = siteKey(origin);
+  if (!host || t.priv || store.neverSave.includes(host) || !m.password || !safeStorage.isEncryptionAvailable()) return;
+  const same = store.logins.find((l) => siteKey(l.origin) === host && l.username === m.username);
+  if (same) {
+    try {
+      if (safeStorage.decryptString(Buffer.from(same.secret, "base64")) === m.password) return;
+    } catch {}
+  }
+  const r = await dialog.showMessageBox(win, { type: "question", title: "Hasło", message: (same ? "Zaktualizować hasło dla " : "Zapisać hasło dla ") + host + "?", detail: m.username || "", buttons: [same ? "Zaktualizuj" : "Zapisz", "Nie teraz", "Nigdy dla tej strony"], defaultId: 0, cancelId: 1 });
+  if (r.response === 2) store.neverSave.push(host);
+  if (r.response === 0) {
+    const secret = safeStorage.encryptString(m.password).toString("base64");
+    if (same) Object.assign(same, { secret, used: Date.now() });
+    else store.logins.unshift({ id: require("node:crypto").randomUUID(), origin, username: String(m.username || "").slice(0, 300), secret, used: Date.now() });
+  }
+  save();
+  push();
+}
+// links opened from other programs (Myhrome as the default browser) and a second launch
+function urlFromArgs(argv) {
+  return argv.slice(1).map((a) => httpURL(a)).find(Boolean) || null;
+}
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on("second-instance", (_e, argv) => {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  const u = urlFromArgs(argv);
+  if (u) newTab(u);
+});
 app.whenReady().then(() => {
   mark("appReady");
   store = load();
@@ -764,10 +913,13 @@ app.whenReady().then(() => {
   syncFilters();
   installRequestFilters();
   const permissions = new Set();
-  webSession.setPermissionCheckHandler((wc, permission, origin) =>
+  // permissions, media discovery and downloads, the same for the normal and the private session
+  const setupSession = (s) => {
+  s.setSpellCheckerLanguages(["pl", "en-US"]);
+  s.setPermissionCheckHandler((wc, permission, origin) =>
     permission === "fullscreen" ? !!wc && wcTab(wc.id) === tab() : permissions.has(permission + "|" + origin),
   );
-  webSession.setPermissionRequestHandler(async (wc, permission, callback, details) => {
+  s.setPermissionRequestHandler(async (wc, permission, callback, details) => {
     const t = wcTab(wc?.id);
     if (permission === "fullscreen") {
       callback(!!t && t === tab());
@@ -800,7 +952,7 @@ app.whenReady().then(() => {
       callback(false);
     }
   });
-  webSession.webRequest.onCompleted((d) => {
+  s.webRequest.onCompleted((d) => {
     const t = wcTab(d.webContentsId);
     if (!t || d.statusCode >= 400) return;
     const header = (name) => Object.entries(d.responseHeaders || {}).find(([k]) => k.toLowerCase() === name)?.[1]?.[0] || "";
@@ -811,7 +963,7 @@ app.whenReady().then(() => {
     });
     if (t.media.size !== before) push();
   });
-  webSession.on("will-download", (_e, item) => {
+  s.on("will-download", (_e, item) => {
     const id = require("node:crypto").randomUUID(),
       d = { id, item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), status: "progress", file: "", pausable: true };
     downloads.set(id, d);
@@ -835,6 +987,11 @@ app.whenReady().then(() => {
     layout();
     push();
   });
+  };
+  setupSession(webSession);
+  privateSession = session.fromPartition("myhrome-private");
+  installRequestFilters(privateSession);
+  setupSession(privateSession);
   win = new BrowserWindow({
     title: "Myhrome",
     width: 1340,
@@ -923,6 +1080,15 @@ app.whenReady().then(() => {
     return { t, url, page: httpURL(t.url) || url, top: e.senderFrame === e.sender.mainFrame };
   }
   // Synchronous: the preload runs this before the page's own scripts.
+  // saved logins: answers only for the asking frame's own origin, never for private tabs
+  ipcMain.handle("myhrome:logins-for", (e) => {
+    const t = wcTab(e.sender.id);
+    return !t || t.priv ? [] : loginsFor(e.senderFrame?.origin || "");
+  });
+  ipcMain.on("myhrome:login-submit", (e, m) => {
+    const t = wcTab(e.sender.id);
+    if (t && m && typeof m.password === "string") offerSave(t, e.senderFrame?.origin || "", { username: String(m.username || ""), password: m.password.slice(0, 1000) });
+  });
   ipcMain.on("myhrome:tap-guard", (e, on) => {
     const t = wcTab(e.sender.id);
     if (t) t.tapUntil = on ? Date.now() + 1600 : 0;
@@ -988,6 +1154,8 @@ app.whenReady().then(() => {
     const selected = store.active;
     void initShield().finally(() => {
       if (!win || win.isDestroyed()) return;
+      const launch = urlFromArgs(process.argv);
+      if (launch) urls.push(launch);
       if (urls.length) {
         navigate(tab(), urls[0]);
         for (const url of urls.slice(1)) newTab(url);

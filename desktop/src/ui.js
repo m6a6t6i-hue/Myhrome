@@ -65,6 +65,7 @@ function error(message) {
     $("status").textContent = "";
   }, 7000);
 }
+const libraryQuery = {};
 async function cmd(c, a) {
   try {
     return await api.command(c, a);
@@ -148,6 +149,8 @@ function renderPanel() {
     p = state.panel,
     t = active();
   if (p === "find" && body.querySelector(".find-input")) return;
+  // keep typing in the library search while state updates arrive
+  if ((p === "bookmarks" || p === "history") && document.activeElement?.classList?.contains("find-input") && body.contains(document.activeElement)) return;
   body.replaceChildren();
   $("sideTitle").textContent = {
     media: "Zapisz na później.",
@@ -156,7 +159,21 @@ function renderPanel() {
     history: "Historia",
     shield: "Ochrona witryny",
     find: "Znajdź na stronie",
+    passwords: "Hasła",
   }[p];
+  if (p === "passwords") {
+    if (!state.passwords?.length) body.append(node("p", "Nie masz zapisanych haseł. Myhrome zapyta o zapis po zalogowaniu na stronie. Hasła są szyfrowane kontem Windows.", "muted"));
+    for (const l of state.passwords || []) {
+      const e = entry(new URL(l.origin).hostname, l.username || "(bez nazwy użytkownika)");
+      const actions = node("div", null, "actions");
+      actions.append(
+        button("Kopiuj hasło", () => cmd("copy-password", l.id)),
+        button("Usuń", () => confirm("Usunąć zapisane hasło dla " + new URL(l.origin).hostname + "?") && cmd("delete-password", l.id)),
+      );
+      e.append(actions);
+      body.append(e);
+    }
+  }
   if (p === "media") {
     const grab = node("div", null, "actions");
     grab.append(
@@ -271,12 +288,31 @@ function renderPanel() {
   }
   if (p === "bookmarks" || p === "history") {
     if (p === "history") body.append(button("Wyczyść historię", () => cmd("clear-history")));
-    for (const r of state[p]) {
-      const e = entry(r.title, r.url);
-      e.append(button("Otwórz", () => cmd("open", r.url)));
-      body.append(e);
-    }
-    if (!state[p].length) body.append(node("p", "Brak zapisanych pozycji.", "muted"));
+    const search = node("input");
+    search.className = "find-input";
+    search.placeholder = p === "history" ? "Szukaj w historii" : "Szukaj w zakładkach";
+    search.value = libraryQuery[p] || "";
+    const list = node("div");
+    list.style.cssText = "display:grid;gap:13px";
+    const fill = () => {
+      libraryQuery[p] = search.value;
+      const q = search.value.trim().toLowerCase();
+      list.replaceChildren();
+      let n = 0;
+      for (const r of state[p]) {
+        if (q && !(r.title || "").toLowerCase().includes(q) && !r.url.toLowerCase().includes(q)) continue;
+        if (++n > 300) break;
+        const e = entry(r.title, r.url);
+        const actions = node("div", null, "actions");
+        actions.append(button("Otwórz", () => cmd("open", r.url)), button("Usuń", () => cmd(p === "history" ? "forget-history" : "forget-bookmark", r.url)));
+        e.append(actions);
+        list.append(e);
+      }
+      if (!n) list.append(node("p", q ? "Nic nie pasuje." : "Brak zapisanych pozycji.", "muted"));
+    };
+    search.oninput = fill;
+    body.append(search, list);
+    fill();
   }
   if (p === "shield") {
     const badge = node("div", null, "media-label");

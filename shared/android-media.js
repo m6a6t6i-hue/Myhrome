@@ -1,6 +1,7 @@
 // Android media add-on, page part. Bundled to android/app/src/main/assets/media-bridge/media.js.
 // Native messages to MainActivity stay as before: save-player, capture, media.
 import { installPlayer } from './player.js';
+import { startReader } from './reader.cjs';
 
 (() => {
   'use strict';
@@ -35,6 +36,7 @@ import { installPlayer } from './player.js';
     manifests: streams,
   });
 
+  let reader = null;
   let timer,
     closed = false;
   function scan() {
@@ -68,6 +70,11 @@ import { installPlayer } from './player.js';
   }
   port.onMessage.addListener((message) => {
     if (message?.type === 'scan') scan();
+    if (message?.type === 'reader' && window.top === window) {
+      reader ||= startReader(document);
+      const text = reader.toggle();
+      if (text) port.postMessage({ type: 'toast', text });
+    }
   });
   const observer = new MutationObserver(schedule);
   port.onDisconnect.addListener(() => {

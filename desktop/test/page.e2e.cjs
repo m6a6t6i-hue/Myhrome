@@ -117,6 +117,11 @@ pages['/plansza'] = `<!doctype html><html><body style="margin:0;background:#111;
 <script>var n=12;setInterval(function(){document.getElementById('n').textContent=--n},1000);</script></body></html>`;
 pages['/artykul'] = '<!doctype html><html><body><h1 id="ok">Artykuł</h1><p>Treść.</p></body></html>';
 
+pages['/czytaj'] = `<!doctype html><html><head><title>Długi artykuł</title></head><body><nav><a href="/">Start</a> <a href="/a">Sport</a></nav><div class="ad">REKLAMA</div>
+<article><h1>Jak działa przeglądarka bez reklam</h1><p class="by">Jan Kowalski</p>${'<p>Przeglądarka pobiera stronę, a filtry wycinają z niej elementy reklamowe zanim pojawią się na ekranie. Dzięki temu tekst czyta się spokojnie, bez skaczących bloków i wyskakujących okien, a strona ładuje się szybciej i zużywa mniej danych.</p>'.repeat(8)}</article><footer>Stopka</footer></body></html>`;
+pages['/login'] = `<!doctype html><html><body><form id="f" action="/login" onsubmit="event.preventDefault()"><input id="u" type="email" name="email"><input id="p" type="password" name="pass"><button id="go">Zaloguj</button></form>
+<form id="f2" onsubmit="event.preventDefault()"><input id="u2" type="text"><input id="p2" type="password"><button id="go2">Zaloguj</button></form></body></html>`;
+
 let clip;
 function makeClip() {
   if (clip || !ffmpegPath()) return clip;
@@ -256,6 +261,27 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       const { page, context } = await open(browser, SITE + 'plansza');
       await page.waitForURL(SITE + 'artykul', { timeout: 4000 });
       assert.ok(await page.$('#ok'));
+      await context.close();
+    });
+
+    await t.test('reader view shows the article alone and closes again', async () => {
+      const { page, context } = await open(browser, SITE + 'czytaj');
+      assert.equal(await page.evaluate(() => window.__reader.toggle()), '');
+      assert.ok(await page.$('myhrome-reader'));
+      assert.equal(await page.evaluate(() => window.__reader.toggle()), '');
+      assert.equal(await page.$('myhrome-reader'), null);
+      await context.close();
+    });
+
+    await t.test('saved login fills the form; a typed login is offered for saving', async () => {
+      const { page, context } = await open(browser, SITE + 'login');
+      await page.waitForFunction(() => document.getElementById('p').value === 'tajne123', null, { timeout: 4000 });
+      assert.equal(await page.$eval('#u', (e) => e.value), 'jan@example.pl');
+      await page.fill('#u2', 'ola');
+      await page.fill('#p2', 'nowe-haslo');
+      await page.click('#go2');
+      const saved = await page.evaluate(() => window.__savedLogins);
+      assert.deepEqual(saved.at(-1), { username: 'ola', password: 'nowe-haslo' });
       await context.close();
     });
 
