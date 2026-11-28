@@ -194,6 +194,7 @@ public class MainActivity extends Activity {
         settingRow(list,"Listy filtrów reklam",state,()->{if(shieldPort==null){toast("Ochrona jeszcze się uruchamia");return;}try{shieldPort.postMessage(new JSONObject().put("type","update-lists"));}catch(Exception ignored){}listsState="updating";toast("Pobieram listy filtrów. Potrwa to chwilę.");again.run();});
         settingRow(list,"Hasła",Passwords.load(this).length()+" zapisanych",()->{dialog.dismiss();showPasswords();});
         settingRow(list,"Animacje",lowMotion?"Ograniczone":"Pełne",()->{toggleEffects();again.run();});
+        settingRow(list,"O Myhrome","Wersja, silnik i ochrona",()->{dialog.dismiss();showAbout();});
         settingRow(list,"Wyczyść historię",history.length()+" pozycji",()->{history=new JSONArray();prefs.edit().putString("history","[]").apply();toast("Wyczyszczono historię");again.run();});
         settingRow(list,"Wyczyść uprawnienia stron","Kamera, mikrofon i lokalizacja zapytają ponownie",()->{SharedPreferences.Editor ed=prefs.edit();for(String k:prefs.getAll().keySet())if(k.startsWith("perm:"))ed.remove(k);ed.apply();toast("Wyczyszczono uprawnienia stron");});
         settingRow(list,"Wyczyść dane przeglądania","Cookies, pamięć stron, pamięć podręczna. Wylogujesz się ze stron.",()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Wyczyścić dane przeglądania?").setMessage("Zostaniesz wylogowany ze wszystkich stron.").setPositiveButton("Wyczyść",(d,w)->{runtime.getStorageController().clearData(StorageController.ClearFlags.ALL);toast("Wyczyszczono dane przeglądania");}).setNegativeButton("Anuluj",null).show());}
@@ -287,33 +288,48 @@ public class MainActivity extends Activity {
     void remember(Tab t,String key){if(!MediaRules.http(t.url)||(t.priv&&key.equals("history")))return;try{JSONArray old=key.equals("history")?history:bookmarks,next=new JSONArray();JSONObject item=new JSONObject();item.put("url",t.url);item.put("title",t.title);next.put(item);for(int i=0;i<old.length()&&next.length()<200;i++){JSONObject value=old.optJSONObject(i);if(value!=null&&!t.url.equals(value.optString("url")))next.put(value);}if(key.equals("history"))history=next;else bookmarks=next;prefs.edit().putString(key,next.toString()).apply();}catch(Exception ignored){}}
     void showList(JSONArray list,String title){String[] names=new String[list.length()];for(int i=0;i<names.length;i++)names[i]=list.optJSONObject(i).optString("title");new AlertDialog.Builder(this,dialogTheme()).setTitle(title).setItems(names,(d,i)->go(list.optJSONObject(i).optString("url"))).setNegativeButton("Zamknij",null).show();}
     // Menu like Chrome's: page navigation as an icon row on top, then the rest.
+    // The menu: navigation icons on top, then what you do with tabs, with this page, with your own things, settings.
     void showMenu(){if(CaptureService.active){new AlertDialog.Builder(this,dialogTheme()).setItems(new String[]{"Zakończ nagrywanie"},(d,i)->stopCapture()).show();return;}
-        LinearLayout box=vertical();box.setBackground(background(PANEL,16));box.setPadding(0,dp(4),0,dp(6));
-        PopupWindow pop=new PopupWindow(box,dp(272),-2,true);pop.setElevation(dp(14));pop.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));pop.setAnimationStyle(android.R.style.Animation_Dialog);
+        LinearLayout box=vertical();box.setPadding(0,dp(6),0,dp(8));ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);scroll.setBackground(background(PANEL,20));scroll.setClipToOutline(true);scroll.addView(box);
+        PopupWindow pop=new PopupWindow(scroll,dp(284),-2,true);pop.setElevation(dp(16));pop.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));pop.setAnimationStyle(android.R.style.Animation_Dialog);
         Tab t=current;boolean page=t!=null&&MediaRules.http(t.url);
-        LinearLayout icons=horizontal();icons.setPadding(dp(4),0,dp(4),0);
-        icons.addView(menuIcon(pop,"‹","Wstecz",t!=null&&t.canBack,()->current.session.goBack()),new LinearLayout.LayoutParams(0,dp(50),1));
-        icons.addView(menuIcon(pop,"›","Dalej",t!=null&&t.canForward,()->current.session.goForward()),new LinearLayout.LayoutParams(0,dp(50),1));
-        boolean marked=page&&bookmarked(t.url);icons.addView(menuIcon(pop,marked?"★":"☆",marked?"Usuń zakładkę":"Dodaj zakładkę",page,()->{if(bookmarked(current.url)){removeEntry("bookmarks",current.url);toast("Usunięto zakładkę");}else{remember(current,"bookmarks");toast("Zapisano zakładkę");}}),new LinearLayout.LayoutParams(0,dp(50),1));
-        icons.addView(menuIcon(pop,"↻","Odśwież",page,()->current.session.reload()),new LinearLayout.LayoutParams(0,dp(50),1));
-        box.addView(icons);View line=new View(this);line.setBackgroundColor(RAISED);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.setMargins(0,dp(2),0,dp(4));box.addView(line,lp);
-        menuRow(box,pop,blockerReady?"⬡   Ochrona witryny":"!   Ochrona witryny (nieaktywna)",this::showShield);
-        menuRow(box,pop,"◐   Nowa karta prywatna",()->{Tab p=createTab(true,true);select(p);toast("Karta prywatna: bez historii i bez zapisanych danych po zamknięciu");});
-        if(page)menuRow(box,pop,"⇪   Udostępnij",()->share(current.title,current.url));
-        if(page)menuRow(box,pop,"▭   Wersja na komputer"+(t.desktop?"  ✓":""),()->desktopMode(current,!current.desktop));
-        if(page)menuRow(box,pop,"☰   Tryb czytania",()->{for(WebExtension.Port p:new ArrayList<>(current.ports))try{p.postMessage(new JSONObject().put("type","reader"));}catch(Exception ignored){}});
-        if(page)menuRow(box,pop,"文   Przetłumacz na polski",()->{try{current.session.loadUri("https://translate.google.com/translate?sl=auto&tl=pl&u="+java.net.URLEncoder.encode(current.url,"UTF-8"));}catch(Exception ignored){}});
-        if(page)menuRow(box,pop,"⎙   Drukuj…",()->printPage(current));
-        menuRow(box,pop,"↓   Media na stronie",this::showMedia);
-        menuRow(box,pop,"▤   Pobrane",this::showDownloads);
-        menuRow(box,pop,"★   Zakładki",()->showLibrary("bookmarks"));
-        menuRow(box,pop,"◷   Historia",()->showLibrary("history"));
-        menuRow(box,pop,"⌕   Znajdź na stronie",this::find);
-        menuRow(box,pop,"⚙   Ustawienia",this::showSettings);
-        menuRow(box,pop,"ⓘ   Myhrome: informacje",()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Myhrome 0.3").setMessage("Wersja testowa · Android arm64\nSilnik GeckoView 161\nOchrona: Myhrome Shield 0.3 (listy uBlock, EasyList, Fanboy i polskie)\n\nPrzesuń palcem w lewo lub w prawo, żeby przejść do sąsiedniej karty.\n\nPrzeglądanie i zapis mediów odbywają się na urządzeniu. Wybrane witryny oraz aktualizacje filtrów korzystają z sieci.\n\nHLS VOD: proste strumienie TS. Audio: wyodrębnianie AAC do M4A. DRM i transmisje na żywo nie są obsługiwane.").setPositiveButton("OK",null).show());
+        LinearLayout icons=horizontal();icons.setPadding(dp(6),0,dp(6),dp(2));
+        icons.addView(menuIcon(pop,"back","Wstecz",t!=null&&t.canBack,()->current.session.goBack()),new LinearLayout.LayoutParams(0,dp(52),1));
+        icons.addView(menuIcon(pop,"forward","Dalej",t!=null&&t.canForward,()->current.session.goForward()),new LinearLayout.LayoutParams(0,dp(52),1));
+        icons.addView(menuIcon(pop,"find","Znajdź na stronie",page,this::find),new LinearLayout.LayoutParams(0,dp(52),1));
+        icons.addView(menuIcon(pop,"share","Udostępnij",page,()->share(current.title,current.url)),new LinearLayout.LayoutParams(0,dp(52),1));
+        icons.addView(menuIcon(pop,"reload","Odśwież",page,()->current.session.reload()),new LinearLayout.LayoutParams(0,dp(52),1));
+        box.addView(icons);
+        menuDivider(box);
+        menuRow(box,pop,"tab","Nowa karta",null,false,()->newTab(null));
+        menuRow(box,pop,"private","Nowa karta prywatna",null,false,()->{Tab p=createTab(true,true);select(p);toast("Karta prywatna: bez historii i bez zapisanych danych po zamknięciu");});
+        if(page){menuDivider(box);
+            menuRow(box,pop,"reader","Tryb czytania",null,false,()->{for(WebExtension.Port p:new ArrayList<>(current.ports))try{p.postMessage(new JSONObject().put("type","reader"));}catch(Exception ignored){}});
+            menuRow(box,pop,"translate","Przetłumacz na polski",null,false,()->{try{current.session.loadUri("https://translate.google.com/translate?sl=auto&tl=pl&u="+java.net.URLEncoder.encode(current.url,"UTF-8"));}catch(Exception ignored){}});
+            menuRow(box,pop,"media","Pobierz wideo i audio",null,false,this::showMedia);
+            menuRow(box,pop,"print","Drukuj lub zapisz PDF",null,false,()->printPage(current));
+            menuRow(box,pop,"desktop","Wersja na komputer",null,t.desktop,()->desktopMode(current,!current.desktop));
+            String host=Uri.parse(t.url).getHost();menuRow(box,pop,"shield","Ochrona witryny",!blockerReady?"startuje":host!=null&&allowedHosts.contains(host)?"wyłączona":"włączona",false,this::showShield);}
+        menuDivider(box);
+        menuRow(box,pop,"star","Zakładki",null,false,()->showLibrary("bookmarks"));
+        menuRow(box,pop,"history","Historia",null,false,()->showLibrary("history"));
+        menuRow(box,pop,"download","Pobrane",null,false,this::showDownloads);
+        menuRow(box,pop,"key","Hasła",null,false,this::showPasswords);
+        menuDivider(box);
+        menuRow(box,pop,"settings","Ustawienia",null,false,this::showSettings);
+        // never taller than the screen: the list scrolls instead
+        box.measure(View.MeasureSpec.makeMeasureSpec(dp(284),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));int room=root.getHeight()-dp(16);if(room>0&&box.getMeasuredHeight()>room)pop.setHeight(room);
         pop.showAsDropDown(menuButton,0,-menuButton.getHeight(),Gravity.END);}
-    TextView menuIcon(PopupWindow pop,String text,String description,boolean enabled,Runnable run){TextView v=label(text,24,TEXT);v.setGravity(Gravity.CENTER);v.setContentDescription(description);v.setAlpha(enabled?1:.3f);v.setEnabled(enabled);ripple(v);v.setOnClickListener(x->{pop.dismiss();if(current!=null)run.run();});return v;}
-    void menuRow(LinearLayout box,PopupWindow pop,String text,Runnable run){TextView v=label(text,15,TEXT);v.setPadding(dp(18),dp(12),dp(18),dp(12));ripple(v);v.setOnClickListener(x->{pop.dismiss();run.run();});box.addView(v,new LinearLayout.LayoutParams(-1,-2));}
+    void showAbout(){new AlertDialog.Builder(this,dialogTheme()).setTitle("Myhrome 0.3").setMessage("Wersja testowa · Android arm64\nSilnik GeckoView 161\nOchrona: Myhrome Shield 0.3 (listy uBlock, EasyList, Fanboy i polskie)\n\nPrzesuń palcem w lewo lub w prawo, żeby przejść do sąsiedniej karty.\n\nPrzeglądanie i zapis mediów odbywają się na urządzeniu. Wybrane witryny oraz aktualizacje filtrów korzystają z sieci.\n\nHLS VOD: proste strumienie TS. Audio: wyodrębnianie AAC do M4A. DRM i transmisje na żywo nie są obsługiwane.").setPositiveButton("OK",null).show();}
+    View menuIcon(PopupWindow pop,String glyph,String description,boolean enabled,Runnable run){ImageView v=new ImageView(this);v.setImageDrawable(new Glyph(glyph,TEXT,dp(22)));v.setScaleType(ImageView.ScaleType.CENTER);v.setContentDescription(description);v.setAlpha(enabled?1:.28f);v.setEnabled(enabled);
+        android.graphics.drawable.RippleDrawable r=new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RAISED),null,background(0xff000000,24));v.setBackground(r);v.setOnClickListener(x->{pop.dismiss();if(current!=null)run.run();});return v;}
+    void menuDivider(LinearLayout box){View line=new View(this);line.setBackgroundColor(RAISED);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.setMargins(0,dp(5),0,dp(5));box.addView(line,lp);}
+    void menuRow(LinearLayout box,PopupWindow pop,String glyph,String text,String detail,boolean checked,Runnable run){LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(18),0,dp(16),0);ripple(row);
+        ImageView icon=new ImageView(this);icon.setImageDrawable(new Glyph(glyph,MUTED,dp(20)));row.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(20)));
+        TextView v=label(text,15,TEXT);v.setSingleLine(true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMarginStart(dp(18));row.addView(v,lp);
+        if(detail!=null){TextView d=label(detail,13,MUTED);row.addView(d);}
+        if(checked){ImageView c=new ImageView(this);c.setImageDrawable(new Glyph("check",ACCENT,dp(20)));row.addView(c,new LinearLayout.LayoutParams(dp(20),dp(20)));}
+        row.setOnClickListener(x->{pop.dismiss();run.run();});box.addView(row,new LinearLayout.LayoutParams(-1,dp(46)));}
     void ripple(View v){android.util.TypedValue tv=new android.util.TypedValue();if(getTheme().resolveAttribute(android.R.attr.selectableItemBackground,tv,true))v.setBackgroundResource(tv.resourceId);}
 
     // --- day / night, following the system -------------------------------------------------
@@ -322,13 +338,13 @@ public class MainActivity extends Activity {
     static final String[] THEMES={"Jak w systemie","Jasny","Ciemny"};
     boolean wantsDark(android.content.res.Configuration c){int t=prefs==null?0:prefs.getInt("theme",0);return t==2||(t==0&&night(c));}
     void applyTheme(){try{int t=prefs.getInt("theme",0);runtime.getSettings().setPreferredColorScheme(t==1?GeckoRuntimeSettings.COLOR_SCHEME_LIGHT:t==2?GeckoRuntimeSettings.COLOR_SCHEME_DARK:GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM);}catch(Exception ignored){}
-        boolean d=wantsDark(getResources().getConfiguration());if(d==dark||root==null)return;dark=d;palette();bars();Tab cur=current;puller=null;fade=null;fading=false;stage=null;stageShot=null;turning=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(cur!=null&&cur.session.isOpen())web.setSession(cur.session);update();}
+        boolean d=wantsDark(getResources().getConfiguration());if(d==dark||root==null)return;dark=d;palette();bars();Tab cur=current;puller=null;fade=null;fading=false;stage=null;stageShot=null;stageBlur=null;turning=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(cur!=null&&cur.session.isOpen())web.setSession(cur.session);update();}
     int dialogTheme(){return dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert;}
     void palette(){BG=dark?0xff191a1b:0xffffffff;PANEL=dark?0xff303133:0xffffffff;RAISED=dark?0xff252627:0xffedf0f2;TEXT=dark?0xffeeeeee:0xff343940;MUTED=dark?0xffa9aaae:0xff68717a;ACCENT=dark?0xff9dc1d4:0xff426d81;}
     void bars(){getWindow().setStatusBarColor(PANEL);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);}
     @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);if(pendingTurn)settleTurn();boolean d=wantsDark(c);if(d==dark||root==null)return;dark=d;palette();bars();
         // rebuild the chrome in the new colours; the tabs (and their pages) stay as they are
-        Tab t=current;puller=null;fade=null;fading=false;stage=null;stageShot=null;turning=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(t!=null&&t.session.isOpen())web.setSession(t.session);update();}
+        Tab t=current;puller=null;fade=null;fading=false;stage=null;stageShot=null;stageBlur=null;turning=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(t!=null&&t.session.isOpen())web.setSession(t.session);update();}
     // --- swiping between tabs ---------------------------------------------------------------
     // The current page slides away with the finger and uncovers the neighbouring tab (its last snapshot) that grows
     // from behind. Only where the page does not scroll sideways itself (SwipeGeckoView asks Gecko per touch).
@@ -358,25 +374,32 @@ public class MainActivity extends Activity {
     // nearest quarter turn and the screen switches orientation (0 = portrait as set by the system)
     // The page stays a SurfaceView (smooth scrolling); while turning, a full screen stage with the page snapshot
     // covers it and turns with the fingers. The snapshot is taken as soon as the second finger lands.
-    int turned=0;boolean turning,pendingTurn;FrameLayout stage;ImageView stageShot;android.graphics.Bitmap turnShot;Tab turnTab;
+    int turned=0;boolean turning,pendingTurn;FrameLayout stage;ImageView stageShot,stageBlur;android.graphics.Bitmap turnShot;Tab turnTab;
     void prepareTurn(){if(turning||current==null||web.getVisibility()!=View.VISIBLE)return;final Tab t=current;turnTab=t;turnShot=null;
-        try{web.capturePixels().accept(b->{if(b==null||turnTab!=t)return;turnShot=b;if(turning&&stageShot!=null)stageShot.setImageBitmap(b);},e->{});}catch(Exception ignored){}}
+        try{web.capturePixels().accept(b->{if(b==null||turnTab!=t)return;turnShot=b;if(turning)showShot(b);},e->{});}catch(Exception ignored){}}
     boolean startTurn(){if(turning||swipeAnimating||current==null||web.getVisibility()!=View.VISIBLE)return false;turning=true;
-        if(stage==null){stage=new FrameLayout(this);stage.setClickable(true);stageShot=new ImageView(this);stageShot.setScaleType(ImageView.ScaleType.FIT_XY);stage.addView(stageShot,new FrameLayout.LayoutParams(-1,-1));content.addView(stage,new FrameLayout.LayoutParams(-1,-1));}
+        if(stage==null){stage=new FrameLayout(this);stage.setClickable(true);
+            // behind the page: the same snapshot, blurred, darkened and large enough to cover the screen at any angle,
+            // so the corners show the page running on instead of black (a phone page has nothing beside it to render)
+            stageBlur=new ImageView(this);stageBlur.setScaleType(ImageView.ScaleType.FIT_XY);stageBlur.setColorFilter(0x55000000);if(Build.VERSION.SDK_INT>=31)stageBlur.setRenderEffect(RenderEffect.createBlurEffect(dp(28),dp(28),Shader.TileMode.CLAMP));stage.addView(stageBlur,new FrameLayout.LayoutParams(-1,-1));
+            stageShot=new ImageView(this);stageShot.setScaleType(ImageView.ScaleType.FIT_XY);stageShot.setElevation(dp(10));stageShot.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);stage.addView(stageShot,new FrameLayout.LayoutParams(-1,-1));content.addView(stage,new FrameLayout.LayoutParams(-1,-1));}
         stage.animate().cancel();stage.setBackgroundColor(dark?0xff0b0c0e:0xff2a2d31);stage.setAlpha(1);stageShot.animate().cancel();stageShot.setRotation(0);stageShot.setScaleX(1);stageShot.setScaleY(1);stageShot.setTranslationX(0);stageShot.setTranslationY(0);
-        stageShot.setImageBitmap(turnTab==current?turnShot:null);stage.bringToFront();stage.setVisibility(View.VISIBLE);return true;}
+        stageShot.setImageDrawable(null);stageBlur.setImageDrawable(null);stageBlur.setRotation(0);stageBlur.setScaleX(1);stageBlur.setScaleY(1);stageBlur.setScaleType(ImageView.ScaleType.FIT_XY);if(turnTab==current&&turnShot!=null)showShot(turnShot);stage.bringToFront();stage.setVisibility(View.VISIBLE);return true;}
+    void showShot(Bitmap b){if(stageShot==null)return;stageShot.setImageBitmap(b);int w=Math.max(8,b.getWidth()/14),h=Math.max(8,b.getHeight()/14);try{stageBlur.setImageBitmap(Bitmap.createScaledBitmap(b,w,h,true));}catch(Exception ignored){}}
+    // scale at which the page turned by deg covers the whole screen
+    float cover(float deg){double r=Math.toRadians(deg);double c=Math.abs(Math.cos(r)),s=Math.abs(Math.sin(r));float w=content.getWidth(),h=content.getHeight();if(w<=0||h<=0)return 1;return (float)Math.max((w*c+h*s)/w,(w*s+h*c)/h);}
     float fit(float deg){float w=content.getWidth(),h=content.getHeight();if(w<=0||h<=0)return 1;double r=Math.toRadians(deg);double c=Math.abs(Math.cos(r)),s=Math.abs(Math.sin(r));return (float)Math.min(w/(w*c+h*s),h/(w*s+h*c));}
-    void turnTo(float deg,float scale,float dx,float dy){if(stageShot==null)return;stageShot.setRotation(deg);float f=fit(deg)*Math.max(.4f,Math.min(3f,scale));stageShot.setScaleX(f);stageShot.setScaleY(f);stageShot.setTranslationX(dx);stageShot.setTranslationY(dy);}
+    void turnTo(float deg,float scale,float dx,float dy){if(stageShot==null)return;float k=cover(deg)*Math.max(1f,Math.min(3f,scale))*1.12f;stageBlur.setRotation(deg);stageBlur.setScaleX(k);stageBlur.setScaleY(k);stageBlur.setTranslationX(dx*.5f);stageBlur.setTranslationY(dy*.5f);stageShot.setRotation(deg);float f=fit(deg)*Math.max(.4f,Math.min(3f,scale));stageShot.setScaleX(f);stageShot.setScaleY(f);stageShot.setTranslationX(dx);stageShot.setTranslationY(dy);}
     void endTurn(float deg){if(stageShot==null){turning=false;return;}int steps=Math.round(deg/90f);float target=steps*90f;int next=((turned+steps*90)%360+360)%360;float f=fit(target);
-        stageShot.animate().rotation(target).scaleX(f).scaleY(f).translationX(0).translationY(0).setDuration(lowMotion?90:260).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).withEndAction(()->{
+        float k=cover(target)*1.12f;stageBlur.animate().rotation(target).scaleX(k).scaleY(k).translationX(0).translationY(0).setDuration(lowMotion?90:260).start();stageShot.animate().rotation(target).scaleX(f).scaleY(f).translationX(0).translationY(0).setDuration(lowMotion?90:260).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).withEndAction(()->{
             if(next==turned){hideStage(0);return;}
             turned=next;WindowManager.LayoutParams lp=getWindow().getAttributes();lp.rotationAnimation=WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT;getWindow().setAttributes(lp);
             pendingTurn=true;setRequestedOrientation(turned==0?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED:turned==90?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:turned==270?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT);
             main.postDelayed(this::settleTurn,900);}).start();}
     // the window has turned: the snapshot stands straight in the new shape, then fades onto the live page once Gecko
     // has laid it out again
-    void settleTurn(){if(!turning)return;if(pendingTurn){pendingTurn=false;if(stageShot!=null){stageShot.animate().cancel();stageShot.setRotation(0);stageShot.setScaleX(1);stageShot.setScaleY(1);stageShot.setTranslationX(0);stageShot.setTranslationY(0);stageShot.setScaleType(ImageView.ScaleType.FIT_CENTER);}}hideStage(lowMotion?60:280);}
-    void hideStage(long wait){turning=false;turnShot=null;turnTab=null;if(stage==null)return;final FrameLayout st=stage;st.animate().cancel();st.animate().alpha(0).setStartDelay(wait).setDuration(lowMotion?80:200).withEndAction(()->{st.setVisibility(View.GONE);st.setAlpha(1);if(stageShot!=null){stageShot.setImageDrawable(null);stageShot.setScaleType(ImageView.ScaleType.FIT_XY);}}).start();}
+    void settleTurn(){if(!turning)return;if(pendingTurn){pendingTurn=false;if(stageShot!=null){stageShot.animate().cancel();stageShot.setRotation(0);stageShot.setScaleX(1);stageShot.setScaleY(1);stageShot.setTranslationX(0);stageShot.setTranslationY(0);stageShot.setScaleType(ImageView.ScaleType.FIT_CENTER);}if(stageBlur!=null){stageBlur.animate().cancel();stageBlur.setRotation(0);stageBlur.setScaleX(1.12f);stageBlur.setScaleY(1.12f);stageBlur.setTranslationX(0);stageBlur.setTranslationY(0);stageBlur.setScaleType(ImageView.ScaleType.CENTER_CROP);}}hideStage(lowMotion?60:280);}
+    void hideStage(long wait){turning=false;turnShot=null;turnTab=null;if(stage==null)return;final FrameLayout st=stage;st.animate().cancel();st.animate().alpha(0).setStartDelay(wait).setDuration(lowMotion?80:200).withEndAction(()->{st.setVisibility(View.GONE);st.setAlpha(1);if(stageShot!=null){stageShot.setImageDrawable(null);stageShot.setScaleType(ImageView.ScaleType.FIT_XY);}if(stageBlur!=null)stageBlur.setImageDrawable(null);}).start();}
     void dragTo(float dx){float w=content.getWidth();if(w<=0)return;float d=swipeDir>0?Math.min(0,dx):Math.max(0,dx);if(swipeTarget==null)d=d*.22f;View f=front();f.setTranslationX(d);float p=Math.min(1,Math.abs(d)/w);float s=.9f+.1f*p;under.setScaleX(s);under.setScaleY(s);under.setAlpha(.35f+.65f*p);}
     void finishSwipe(float vx){float w=content.getWidth();View f=front();float d=f.getTranslationX();boolean fling=Math.abs(vx)>dp(700)&&Math.signum(vx)==-swipeDir&&Math.abs(d)>dp(24);boolean go=swipeTarget!=null&&(Math.abs(d)>w*.32f||fling);swipeAnimating=true;long ms=lowMotion?110:(fling?180:260);
         if(go){Tab t=swipeTarget;f.animate().translationX(-swipeDir*w).setDuration(ms).setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).withEndAction(()->{select(t);main.postDelayed(()->{web.setTranslationX(0);home.setTranslationX(0);under.animate().alpha(0).setDuration(lowMotion?60:160).withEndAction(()->{under.setVisibility(View.GONE);swipeAnimating=false;}).start();},140);}).start();under.animate().scaleX(1).scaleY(1).alpha(1).setDuration(ms).start();}
