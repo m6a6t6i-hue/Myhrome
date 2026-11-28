@@ -321,6 +321,8 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await page.mouse.click(x, y);
       await page.waitForFunction(() => document.fullscreenElement?.id === 'v', null, { timeout: 3000 });
       await page.evaluate(() => document.exitFullscreen());
+      await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 3000 });
+      await page.waitForTimeout(400);
       // streaming player without a file: hand the page to the extractor (yt-dlp on Windows)
       const b = await page.$eval('#blob', (e) => {
         const r = e.getBoundingClientRect();
