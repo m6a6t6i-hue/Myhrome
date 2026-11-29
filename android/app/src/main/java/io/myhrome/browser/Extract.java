@@ -45,13 +45,32 @@ final class Extract {
 
     private static synchronized void init() {
         if (ready) return;
-        NewPipe.init(new Net(), new Localization("pl", "PL"));
+        NewPipe.init(new Net(), L.english() ? new Localization("en", "US") : new Localization("pl", "PL"));
         ready = true;
+    }
+
+    // YouTube addresses come in many shapes (m., music., shorts, live, embed, playlist and mix parameters);
+    // the extractor gets the plain watch address of the one video.
+    private static final java.util.regex.Pattern YT_ID = java.util.regex.Pattern.compile("^[A-Za-z0-9_-]{11}$");
+    static String canonical(String page) {
+        try {
+            android.net.Uri u = android.net.Uri.parse(page);
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase(java.util.Locale.ROOT);
+            String id = null;
+            if (host.equals("youtu.be")) id = u.getLastPathSegment();
+            else if (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
+                id = u.getQueryParameter("v");
+                java.util.List<String> p = u.getPathSegments();
+                if (id == null && p.size() >= 2 && (p.get(0).equals("shorts") || p.get(0).equals("live") || p.get(0).equals("embed") || p.get(0).equals("v"))) id = p.get(1);
+            }
+            if (id != null && YT_ID.matcher(id).matches()) return "https://www.youtube.com/watch?v=" + id;
+        } catch (Exception ignored) {}
+        return page;
     }
 
     static Choice resolve(String page, boolean audioOnly) throws Exception {
         init();
-        StreamInfo info = StreamInfo.getInfo(page);
+        StreamInfo info = StreamInfo.getInfo(canonical(page));
         Choice c = new Choice();
         c.title = info.getName();
         AudioStream bestAudio = null;
