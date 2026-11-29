@@ -3,6 +3,7 @@
 import { installPlayer } from './player.js';
 import { startReader } from './reader.cjs';
 import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
+import { tr } from './i18n.cjs';
 
 (() => {
   'use strict';
@@ -41,22 +42,22 @@ import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
     save: async (m) => {
       if (m.resolve) {
         port.postMessage({ type: 'save-player', resolve: true, page: window.top === window ? location.href : m.page, audio: !!(m.audio || m.only) });
-        return 'Szukam pliku wideo. Postęp w powiadomieniach.';
+        return tr('Szukam pliku wideo. Postęp w powiadomieniach.');
       }
       port.postMessage({ type: 'save-player', url: m.url, audio: !!m.audio, only: !!m.only, stream: !!m.stream });
-      return 'Dodano do pobierania. Postęp w powiadomieniach.';
+      return tr('Dodano do pobierania. Postęp w powiadomieniach.');
     },
     record: async (v, audio) => {
-      if (v.mediaKeys) throw Error('Ten materiał jest chroniony DRM. Nagrywanie nie jest możliwe.');
+      if (v.mediaKeys) throw Error(tr('Ten materiał jest chroniony DRM. Nagrywanie nie jest możliwe.'));
       if (v.paused) await v.play().catch(() => {});
       if (!audio && !document.fullscreenElement) enterFullscreen(v).catch(() => {});
       port.postMessage({ type: 'capture', audio });
     },
     manifests: streams,
     saveImage: async (m) => {
-      if (!/^https?:/i.test(m.url)) throw Error('Tego obrazu nie da się zapisać jako pliku.');
+      if (!/^https?:/i.test(m.url)) throw Error(tr('Tego obrazu nie da się zapisać jako pliku.'));
       port.postMessage({ type: 'save-player', url: m.url, image: true });
-      return 'Zapisuję obraz w Pobrane / Myhrome.';
+      return tr('Zapisuję obraz w Pobrane / Myhrome.');
     },
     copyImage: async (url) => {
       // the add-on may fetch across sites; the bytes become a PNG on a canvas that is never tainted
@@ -69,10 +70,10 @@ import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
         c.getContext('2d').drawImage(bmp, 0, 0);
         const png = await new Promise((r) => c.toBlob(r, 'image/png'));
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-        return 'Skopiowano obraz.';
+        return tr('Skopiowano obraz.');
       } catch {
         await navigator.clipboard.writeText(url).catch(() => {});
-        return 'Ten telefon nie przyjmuje obrazów w schowku z przeglądarki. Skopiowałem adres obrazu.';
+        return tr('Ten telefon nie przyjmuje obrazów w schowku z przeglądarki. Skopiowałem adres obrazu.');
       }
     },
     openTab: (url) => port.postMessage({ type: 'open-tab', url }),

@@ -32,7 +32,7 @@ public class MediaService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Odtwarzanie w Myhrome", NotificationManager.IMPORTANCE_LOW));
+        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, L.t("Odtwarzanie w Myhrome"), NotificationManager.IMPORTANCE_LOW));
         session = new MediaSession(this, "Myhrome");
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { if (controls != null) controls.play(); }
@@ -56,7 +56,7 @@ public class MediaService extends Service {
         }
         String title = intent.getStringExtra("title"), site = intent.getStringExtra("site");
         boolean playing = intent.getBooleanExtra("playing", false);
-        session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title == null || title.isEmpty() ? "Odtwarzanie" : title).putString(MediaMetadata.METADATA_KEY_ARTIST, site == null ? "" : site).build());
+        session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title == null || title.isEmpty() ? L.t("Odtwarzanie") : title).putString(MediaMetadata.METADATA_KEY_ARTIST, site == null ? "" : site).build());
         session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP)
                 .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1).build());
         Notification n = notification(title, site, playing);
@@ -82,14 +82,14 @@ public class MediaService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 3, new Intent(this, MediaService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle(title == null || title.isEmpty() ? "Odtwarzanie" : title)
+                .setContentTitle(title == null || title.isEmpty() ? L.t("Odtwarzanie") : title)
                 .setContentText(site == null ? "" : site)
                 .setContentIntent(open)
                 .setDeleteIntent(stop)
                 .setOngoing(playing)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play), playing ? "Pauza" : "Odtwórz", toggle).build())
-                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "Zatrzymaj", stop).build())
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play), playing ? L.t("Pauza") : L.t("Odtwórz"), toggle).build())
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), L.t("Zatrzymaj"), stop).build())
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1))
                 .build();
     }

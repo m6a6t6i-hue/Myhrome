@@ -3,6 +3,7 @@
 import { Request } from '@ghostery/adblocker';
 import { FiltersEngine } from '@ghostery/adblocker';
 import { parse } from 'tldts-experimental';
+import { tr } from './i18n.cjs';
 import { filterCompactRules } from '@duckduckgo/autoconsent';
 import { createShield, scriptletBundle, hostOf } from './shield-core.cjs';
 import { initResponse } from './consent.cjs';
@@ -35,16 +36,16 @@ let updating = false;
 function compileInWorker(texts, resources) {
   return new Promise((resolve, reject) => {
     const w = new Worker(browser.runtime.getURL('lists-worker.js'));
-    const stop = setTimeout(() => (w.terminate(), reject(Error('Kompilacja list trwała zbyt długo'))), 180000);
+    const stop = setTimeout(() => (w.terminate(), reject(Error(tr('Kompilacja list trwała zbyt długo')))), 180000);
     w.onmessage = (e) => {
       clearTimeout(stop);
       w.terminate();
-      e.data && e.data.ok ? resolve(e.data.bins) : reject(Error((e.data && e.data.error) || 'Kompilacja list nie powiodła się'));
+      e.data && e.data.ok ? resolve(e.data.bins) : reject(Error((e.data && e.data.error) || tr('Kompilacja list nie powiodła się')));
     };
     w.onerror = (e) => {
       clearTimeout(stop);
       w.terminate();
-      reject(Error(e.message || 'Kompilacja list nie powiodła się'));
+      reject(Error(e.message || tr('Kompilacja list nie powiodła się')));
     };
     w.postMessage({ texts, resources });
   });

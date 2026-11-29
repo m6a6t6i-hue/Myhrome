@@ -68,7 +68,7 @@ public final class BrowserRuntime {
     static void call(Object target,String method,Object arg,Class<?> type){try{target.getClass().getMethod(method,type).invoke(target,arg);}catch(Throwable ignored){}}
     public static synchronized GeckoRuntime get(Context context){
         if(instance==null){Context app=context.getApplicationContext();GeckoRuntimeSettings.Builder b=new GeckoRuntimeSettings.Builder().remoteDebuggingEnabled(false).forceUserScalableEnabled(true).loginAutofillEnabled(true).consoleOutput((app.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0);
-            String cfg=config(app);if(cfg!=null)b.configFilePath(cfg);
+            String cfg=config(app);if(cfg!=null)b.configFilePath(cfg);b.locales(L.locales());
             b.contentBlocking(privacy());call(b,"globalPrivacyControlEnabled",true,boolean.class);
             instance=GeckoRuntime.create(app,b.build());}
         return instance;

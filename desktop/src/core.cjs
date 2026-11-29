@@ -1,4 +1,5 @@
 'use strict';
+const { tr } = require('./i18n.cjs');
 const hosts = ['doubleclick.net','googlesyndication.com','googleadservices.com','adnxs.com','taboola.com','outbrain.com','criteo.com','adsrvr.org','scorecardresearch.com','adform.net','smartadserver.com','rubiconproject.com','pubmatic.com','openx.net','casalemedia.com','gemius.pl','adservice.google.com'];
 function httpURL(value) {
   if (typeof value !== 'string' || value.length > 32768 || /[\r\n\x00]/.test(value)) return null;
@@ -31,16 +32,16 @@ function nameFor(url) {
   } catch { return 'media'; }
 }
 function hlsManifest(text, base) {
-  if (!String(text).trimStart().startsWith('#EXTM3U')) throw Error('Nieprawidłowy manifest HLS.');
-  for(const line of text.split(/\r?\n/))if(/^#EXT-X-(?:SESSION-)?KEY\s*:/i.test(line)&&!/METHOD\s*=\s*NONE(?:,|\s|$)/i.test(line))throw Error('Ten strumień jest szyfrowany. Zapis jest niedostępny.');
+  if (!String(text).trimStart().startsWith('#EXTM3U')) throw Error(tr('Nieprawidłowy manifest HLS.'));
+  for(const line of text.split(/\r?\n/))if(/^#EXT-X-(?:SESSION-)?KEY\s*:/i.test(line)&&!/METHOD\s*=\s*NONE(?:,|\s|$)/i.test(line))throw Error(tr('Ten strumień jest szyfrowany. Zapis jest niedostępny.'));
   const lines = text.split(/\r?\n/).map(x => x.trim()); const variants = []; const nested = []; let duration = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]; if (line.startsWith('#EXTINF:')) duration += Number.parseFloat(line.slice(8)) || 0;
     if (line.startsWith('#EXT-X-STREAM-INF:')) {
       const target = lines.slice(i+1).find(x => x && !x.startsWith('#')); if (!target) continue;
-      const url = httpURL(new URL(target, base).href); if (!url) throw Error('Nieobsługiwany adres wariantu.');
+      const url = httpURL(new URL(target, base).href); if (!url) throw Error(tr('Nieobsługiwany adres wariantu.'));
       const resolution = /RESOLUTION=(\d+)x(\d+)/i.exec(line);
-      variants.push({url, label: resolution ? resolution[2]+'p' : 'Wariant '+(variants.length+1), bandwidth:Number(/BANDWIDTH=(\d+)/i.exec(line)?.[1]||0)}); nested.push(url);
+      variants.push({url, label: resolution ? resolution[2]+'p' : tr('Wariant ')+(variants.length+1), bandwidth:Number(/BANDWIDTH=(\d+)/i.exec(line)?.[1]||0)}); nested.push(url);
     }
     if (/^#EXT-X-MEDIA:/i.test(line)) { const u = /URI="([^"]+)"/.exec(line); if (u) { const url = httpURL(new URL(u[1], base).href); if (url) nested.push(url); } }
   }

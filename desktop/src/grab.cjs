@@ -1,4 +1,5 @@
 'use strict';
+const { tr } = require('./i18n.cjs');
 // "Pobierz wideo" for players without a plain file (YouTube, Vimeo, Facebook, CDA, TikTok, X, news players...).
 // Uses yt-dlp (public domain, https://github.com/yt-dlp/yt-dlp) with the browser's own cookies, so whatever the
 // user can watch while signed in can be saved. FFmpeg from the package merges video and audio.
@@ -14,7 +15,7 @@ const RELEASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/';
 const DENO_ZIP = 'https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip';
 const DAY = 24 * 3600 * 1000;
 
-function safeName(s, fallback = 'wideo') {
+function safeName(s, fallback = tr('wideo')) {
   s = String(s || '')
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -64,16 +65,16 @@ function parseProgress(line) {
 }
 
 function explain(log) {
-  if (/DRM/i.test(log)) return 'Materiał jest chroniony DRM. Pobranie nie jest możliwe, nagrywanie też zostanie zablokowane.';
+  if (/DRM/i.test(log)) return tr('Materiał jest chroniony DRM. Pobranie nie jest możliwe, nagrywanie też zostanie zablokowane.');
   if (/Sign in to confirm|confirm you.?re not a bot|login required|requires? (?:login|authentication)|Private video|members[- ]only/i.test(log))
-    return 'Serwis wymaga zalogowania. Zaloguj się na tej stronie w Myhrome i spróbuj ponownie.';
-  if (/Unsupported URL|No video formats found|Unable to extract|no suitable/i.test(log)) return 'Nie znaleziono wideo na tej stronie. Użyj opcji „Nagraj”.';
-  if (/HTTP Error 403|Forbidden/i.test(log)) return 'Serwer odmówił pobrania (403). Odśwież stronę i spróbuj ponownie lub użyj „Nagraj”.';
-  if (/HTTP Error 429|Too Many Requests/i.test(log)) return 'Serwis chwilowo ogranicza pobieranie. Spróbuj za kilka minut.';
-  if (/is not a valid URL|getaddrinfo|Unable to download webpage|timed out/i.test(log)) return 'Brak połączenia z serwisem. Sprawdź internet i spróbuj ponownie.';
-  if (/live event|is live|premieres in/i.test(log)) return 'To transmisja na żywo lub premiera. Użyj „Nagraj”, aby zapisać ją podczas oglądania.';
+    return tr('Serwis wymaga zalogowania. Zaloguj się na tej stronie w Myhrome i spróbuj ponownie.');
+  if (/Unsupported URL|No video formats found|Unable to extract|no suitable/i.test(log)) return tr('Nie znaleziono wideo na tej stronie. Użyj opcji „Nagraj”.');
+  if (/HTTP Error 403|Forbidden/i.test(log)) return tr('Serwer odmówił pobrania (403). Odśwież stronę i spróbuj ponownie lub użyj „Nagraj”.');
+  if (/HTTP Error 429|Too Many Requests/i.test(log)) return tr('Serwis chwilowo ogranicza pobieranie. Spróbuj za kilka minut.');
+  if (/is not a valid URL|getaddrinfo|Unable to download webpage|timed out/i.test(log)) return tr('Brak połączenia z serwisem. Sprawdź internet i spróbuj ponownie.');
+  if (/live event|is live|premieres in/i.test(log)) return tr('To transmisja na żywo lub premiera. Użyj „Nagraj”, aby zapisać ją podczas oglądania.');
   const last = log.split(/\r?\n/).filter((l) => /^ERROR:/.test(l)).pop();
-  return last ? 'Nie udało się pobrać: ' + last.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?/, '').slice(0, 220) : 'Nie udało się pobrać materiału.';
+  return last ? tr('Nie udało się pobrać: ') + last.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?/, '').slice(0, 220) : tr('Nie udało się pobrać materiału.');
 }
 
 function needsJsRuntime(log) {
@@ -124,7 +125,7 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
 
   async function fetchFile(url, file, job, label) {
     const r = await session.fetch(url, { signal: AbortSignal.timeout(10 * 60 * 1000) });
-    if (!r.ok) throw Error('Nie udało się pobrać modułu (' + r.status + ').');
+    if (!r.ok) throw Error(tr('Nie udało się pobrać modułu (') + r.status + ').');
     const total = Number(r.headers.get('content-length')) || 0;
     const tmp = file + '.part';
     const out = fs.createWriteStream(tmp);
@@ -160,12 +161,12 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
         .split(/\r?\n/)
         .map((l) => l.trim().split(/\s+/))
         .find((p) => p[1] === name)?.[0];
-      if (!expected) throw Error('Brak sumy kontrolnej modułu pobierania.');
+      if (!expected) throw Error(tr('Brak sumy kontrolnej modułu pobierania.'));
       const target = path.join(binDir, EXE);
-      const { tmp, sha } = await fetchFile(RELEASE + name, target, job, 'Instaluję moduł pobierania (jednorazowo)');
+      const { tmp, sha } = await fetchFile(RELEASE + name, target, job, tr('Instaluję moduł pobierania (jednorazowo)'));
       if (sha !== expected.toLowerCase()) {
         fs.rmSync(tmp, { force: true });
-        throw Error('Moduł pobierania ma nieprawidłową sumę kontrolną.');
+        throw Error(tr('Moduł pobierania ma nieprawidłową sumę kontrolną.'));
       }
       fs.renameSync(tmp, target);
       if (!WIN) fs.chmodSync(target, 0o755);
@@ -178,18 +179,18 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
   // YouTube needs a JavaScript runtime. Myhrome.exe itself acts as Node (ELECTRON_RUN_AS_NODE); Deno is fetched
   // once only if that does not work on this machine.
   async function installDeno(job) {
-    if (!WIN) throw Error('Zainstaluj Deno (https://deno.com), aby pobierać z YouTube.');
+    if (!WIN) throw Error(tr('Zainstaluj Deno (https://deno.com), aby pobierać z YouTube.'));
     fs.mkdirSync(binDir, { recursive: true });
     const zip = path.join(binDir, 'deno.zip');
-    const { tmp } = await fetchFile(DENO_ZIP, zip, job, 'Instaluję silnik JavaScript dla YouTube (jednorazowo)');
+    const { tmp } = await fetchFile(DENO_ZIP, zip, job, tr('Instaluję silnik JavaScript dla YouTube (jednorazowo)'));
     fs.renameSync(tmp, zip);
     await new Promise((res, rej) => {
       const c = spawn('tar', ['-xf', zip, '-C', binDir], { windowsHide: true });
       c.on('error', rej);
-      c.on('close', (code) => (code === 0 ? res() : rej(Error('Nie udało się rozpakować Deno.'))));
+      c.on('close', (code) => (code === 0 ? res() : rej(Error(tr('Nie udało się rozpakować Deno.')))));
     });
     fs.rmSync(zip, { force: true });
-    if (!deno()) throw Error('Nie udało się zainstalować Deno.');
+    if (!deno()) throw Error(tr('Nie udało się zainstalować Deno.'));
   }
 
   // yt-dlp runs the YouTube challenge solver as `node --permission -` (Node 22+). Check Myhrome.exe can do that.
@@ -301,15 +302,15 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
         if (p) {
           job.received = p.received;
           job.total = p.total;
-          job.detail = (job.audio ? 'Pobieranie dźwięku' : job.part > 1 ? 'Pobieranie ścieżki dźwięku' : 'Pobieranie wideo') + (p.total ? ' ' + Math.min(100, Math.round((p.received / p.total) * 100)) + '%' : '');
+          job.detail = (job.audio ? tr('Pobieranie dźwięku') : job.part > 1 ? tr('Pobieranie ścieżki dźwięku') : tr('Pobieranie wideo')) + (p.total ? ' ' + Math.min(100, Math.round((p.received / p.total) * 100)) + '%' : '');
           changed();
           return;
         }
         if (/^MYHFILE /.test(l)) job.result = l.slice(8).trim();
         else if (/^\[download\] Destination:/.test(l)) job.part = (job.part || 0) + 1;
-        else if (/^\[Merger\]/.test(l)) (job.detail = 'Łączenie obrazu i dźwięku'), changed();
-        else if (/^\[ExtractAudio\]/.test(l)) (job.detail = 'Konwersja do MP3'), changed();
-        else if (/^\[youtube\]|^\[info\]|^\[generic\]/.test(l) && !job.received) (job.detail = 'Analiza strony'), changed();
+        else if (/^\[Merger\]/.test(l)) (job.detail = tr('Łączenie obrazu i dźwięku')), changed();
+        else if (/^\[ExtractAudio\]/.test(l)) (job.detail = tr('Konwersja do MP3')), changed();
+        else if (/^\[youtube\]|^\[info\]|^\[generic\]/.test(l) && !job.received) (job.detail = tr('Analiza strony')), changed();
         log = (log + l + '\n').slice(-8000);
       };
       const feed = (d) => {
@@ -344,18 +345,18 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
   async function run(job) {
     let cookies = null;
     job.status = 'progress';
-    job.detail = 'Przygotowanie';
+    job.detail = tr('Przygotowanie');
     changed();
     try {
       let tool = located();
       if (!tool) tool = await install(job);
       if (job.status === 'cancelled') return;
-      job.detail = 'Sprawdzam aktualizację modułu';
+      job.detail = tr('Sprawdzam aktualizację modułu');
       changed();
       await update(tool);
       if (job.status === 'cancelled') return;
       cookies = await prepareCookies(job);
-      job.detail = 'Analiza strony';
+      job.detail = tr('Analiza strony');
       changed();
       if (/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(hostOf(job.page)) && !deno() && !(await nodeRuntimeOk())) await installDeno(job);
       if (job.status === 'cancelled') return;
@@ -372,7 +373,7 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
         const message = explain(r.log);
         if (/Nie znaleziono wideo/.test(message) && job.manifests?.length && fallback) {
           job.status = 'interrupted';
-          job.error = 'Strona nieobsługiwana przez moduł. Zapisuję wykryty strumień.';
+          job.error = tr('Strona nieobsługiwana przez moduł. Zapisuję wykryty strumień.');
           changed();
           await fallback(job);
           return;
@@ -410,13 +411,13 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
   }
 
   async function add({ page, referer, audio, title, manifests }) {
-    if (!/^https?:\/\//i.test(page || '')) throw Error('Nieobsługiwany adres strony.');
-    if (queue.length >= 12) throw Error('Kolejka jest pełna. Poczekaj na zakończenie bieżących pobrań.');
+    if (!/^https?:\/\//i.test(page || '')) throw Error(tr('Nieobsługiwany adres strony.'));
+    if (queue.length >= 12) throw Error(tr('Kolejka jest pełna. Poczekaj na zakończenie bieżących pobrań.'));
     const ext = audio ? 'mp3' : 'mp4';
     const choice = await dialog.showSaveDialog(window(), {
-      title: audio ? 'Zapisz dźwięk' : 'Zapisz wideo',
+      title: audio ? tr('Zapisz dźwięk') : tr('Zapisz wideo'),
       defaultPath: path.join(app.getPath('downloads'), safeName(title) + '.' + ext),
-      filters: [{ name: audio ? 'Dźwięk MP3' : 'Wideo MP4', extensions: [ext] }],
+      filters: [{ name: audio ? tr('Dźwięk MP3') : tr('Wideo MP4'), extensions: [ext] }],
     });
     if (choice.canceled || !choice.filePath) return null;
     const file = choice.filePath.replace(/\.(mp4|mp3|mkv|webm|m4a)$/i, '');
@@ -434,7 +435,7 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
       received: 0,
       total: 0,
       status: 'queued',
-      detail: 'W kolejce',
+      detail: tr('W kolejce'),
       pausable: false,
       file: '',
     };

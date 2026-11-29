@@ -31,19 +31,19 @@ public final class MediaRules {
     }
     public static final class Playlist { public final List<String> segments=new ArrayList<>();public String variant;public long bandwidth; }
     public static Playlist playlist(String text,String source) throws Exception {
-        if(!text.trim().startsWith("#EXTM3U"))throw new Exception("To nie jest obsługiwany strumień HLS.");
-        if(text.length()>2*1024*1024)throw new Exception("Manifest jest zbyt duży.");
+        if(!text.trim().startsWith("#EXTM3U"))throw new Exception(L.t("To nie jest obsługiwany strumień HLS."));
+        if(text.length()>2*1024*1024)throw new Exception(L.t("Manifest jest zbyt duży."));
         String[] lines=text.split("\\r?\\n");Playlist result=new Playlist();
         boolean end=false,master=false;
         for(int i=0;i<lines.length;i++){String line=lines[i].trim();
-            if(line.matches("(?i)^#EXT-X-(SESSION-)?KEY:.*")&&!line.matches("(?i).*METHOD\\s*=\\s*NONE(?:,.*)?$"))throw new Exception("Ten strumień jest szyfrowany. Zapis niedostępny.");
-            if(line.startsWith("#EXT-X-MAP:")||line.startsWith("#EXT-X-BYTERANGE:")||line.startsWith("#EXT-X-MEDIA:"))throw new Exception("Ten typ strumienia wymaga klienta Windows.");
+            if(line.matches("(?i)^#EXT-X-(SESSION-)?KEY:.*")&&!line.matches("(?i).*METHOD\\s*=\\s*NONE(?:,.*)?$"))throw new Exception(L.t("Ten strumień jest szyfrowany. Zapis niedostępny."));
+            if(line.startsWith("#EXT-X-MAP:")||line.startsWith("#EXT-X-BYTERANGE:")||line.startsWith("#EXT-X-MEDIA:"))throw new Exception(L.t("Ten typ strumienia wymaga klienta Windows."));
             if(line.equals("#EXT-X-ENDLIST"))end=true;
-            if(line.startsWith("#EXT-X-STREAM-INF:")){master=true;Matcher m=Pattern.compile("BANDWIDTH=([0-9]+)").matcher(line);long bandwidth=m.find()?Long.parseLong(m.group(1)):0;for(int j=i+1;j<lines.length;j++){String next=lines[j].trim();if(next.isEmpty()||next.startsWith("#"))continue;String url=new URI(source).resolve(next).toString();if(!http(url))throw new Exception("Nieprawidłowy adres segmentu.");if(result.variant==null||bandwidth>result.bandwidth){result.variant=url;result.bandwidth=bandwidth;}break;}}
-            else if(!line.isEmpty()&&!line.startsWith("#")&&!master){String url=new URI(source).resolve(line).toString();if(!http(url))throw new Exception("Nieprawidłowy adres segmentu.");result.segments.add(url);if(result.segments.size()>5000)throw new Exception("Ten materiał ma zbyt wiele segmentów.");}
+            if(line.startsWith("#EXT-X-STREAM-INF:")){master=true;Matcher m=Pattern.compile("BANDWIDTH=([0-9]+)").matcher(line);long bandwidth=m.find()?Long.parseLong(m.group(1)):0;for(int j=i+1;j<lines.length;j++){String next=lines[j].trim();if(next.isEmpty()||next.startsWith("#"))continue;String url=new URI(source).resolve(next).toString();if(!http(url))throw new Exception(L.t("Nieprawidłowy adres segmentu."));if(result.variant==null||bandwidth>result.bandwidth){result.variant=url;result.bandwidth=bandwidth;}break;}}
+            else if(!line.isEmpty()&&!line.startsWith("#")&&!master){String url=new URI(source).resolve(line).toString();if(!http(url))throw new Exception(L.t("Nieprawidłowy adres segmentu."));result.segments.add(url);if(result.segments.size()>5000)throw new Exception(L.t("Ten materiał ma zbyt wiele segmentów."));}
         }
-        if(!master&&!end)throw new Exception("Zapis transmisji na żywo jest niedostępny w tej wersji.");
-        if(!master&&result.segments.isEmpty())throw new Exception("Brak segmentów materiału.");return result;
+        if(!master&&!end)throw new Exception(L.t("Zapis transmisji na żywo jest niedostępny w tej wersji."));
+        if(!master&&result.segments.isEmpty())throw new Exception(L.t("Brak segmentów materiału."));return result;
     }
 
     // tracking parameters removed from page addresses before they load (the same list as on Windows)

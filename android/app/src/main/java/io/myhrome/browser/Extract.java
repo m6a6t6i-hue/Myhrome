@@ -65,7 +65,7 @@ final class Extract {
             c.audioHeaders = headers(c.audio);
         }
         if (audioOnly) {
-            if (c.audio == null) throw new IOException("Nie znaleziono dźwięku w formacie AAC.");
+            if (c.audio == null) throw new IOException(L.t("Nie znaleziono dźwięku w formacie AAC."));
             return c;
         }
         VideoStream bestVideo = null;
@@ -97,7 +97,7 @@ final class Extract {
                 muxedHeight = h;
             }
         }
-        if (muxed == null) throw new IOException("Ten materiał nie ma pliku do pobrania. Możesz go nagrać podczas odtwarzania.");
+        if (muxed == null) throw new IOException(L.t("Ten materiał nie ma pliku do pobrania. Możesz go nagrać podczas odtwarzania."));
         c.single = muxed.getContent();
         c.videoHeaders = headers(c.single);
         return c;
@@ -148,7 +148,7 @@ final class Extract {
                 c.getOutputStream().write(body);
             }
             int code = c.getResponseCode();
-            if (code == 429) throw new ReCaptchaException("YouTube poprosił o potwierdzenie, że nie jesteś robotem. Spróbuj później.", request.url());
+            if (code == 429) throw new ReCaptchaException(L.t("YouTube poprosił o potwierdzenie, że nie jesteś robotem. Spróbuj później."), request.url());
             InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
             String text = "";
             if (in != null) {

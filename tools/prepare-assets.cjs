@@ -63,5 +63,18 @@ esbuild.buildSync({
   target: 'node22',
   nodePaths,
 });
+// interface language: English dictionary for Android (Java) and the Windows main process and window
+const i18n = path.join(base, 'android/app/src/main/assets/i18n');
+fs.mkdirSync(i18n, { recursive: true });
+fs.copyFileSync(path.join(base, 'shared/i18n-en.json'), path.join(i18n, 'en.json'));
+esbuild.buildSync({ entryPoints: [path.join(base, 'shared/i18n.cjs')], outfile: path.join(desktop, 'src/i18n.cjs'), bundle: true, platform: 'node', target: 'node22', minify: true });
+esbuild.buildSync({
+  stdin: { contents: "const m = require('./i18n.cjs'); window.tr = m.tr; window.translateDom = m.translateDom;", resolveDir: path.join(base, 'shared') },
+  outfile: path.join(desktop, 'src/i18n.js'),
+  bundle: true,
+  platform: 'browser',
+  target: 'chrome120',
+  minify: true,
+});
 esbuild.buildSync({ entryPoints: [path.join(base, 'shared/tab-record.cjs')], outfile: path.join(desktop, 'src/tab-record.js'), bundle: true, platform: 'browser', target: 'chrome120', minify: true });
 console.log(JSON.stringify(report, null, 1));

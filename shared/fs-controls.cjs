@@ -1,4 +1,5 @@
 'use strict';
+const { tr } = require('./i18n.cjs');
 // Our own controls over any fullscreen video: seek bar, play and pause, 10 s back and forward, speed, exit.
 // They sit inside the fullscreen element: everything outside it is inert while it is fullscreen. A bare <video>
 // cannot hold anything, so a video never goes fullscreen alone: it moves into our black frame <myhrome-fs> and the
@@ -251,13 +252,13 @@ function startFullscreenControls(opts = {}) {
       track = el('div', 'track', buf, fill, knob),
       tip = el('div', 'tip'),
       seek = el('div', 'seek', track, tip);
-    const playBtn = btn('pause', 'Odtwórz lub wstrzymaj', toggle),
-      bigPlay = btn('pause', 'Odtwórz lub wstrzymaj', toggle, 'big'),
+    const playBtn = btn('pause', tr('Odtwórz lub wstrzymaj'), toggle),
+      bigPlay = btn('pause', tr('Odtwórz lub wstrzymaj'), toggle, 'big'),
       time = el('span', 'time'),
-      speedBtn = btn('1×', 'Szybkość odtwarzania', () => speeds.classList.toggle('closed'), 'speed'),
+      speedBtn = btn('1×', tr('Szybkość odtwarzania'), () => speeds.classList.toggle('closed'), 'speed'),
       speeds = el('div', 'speeds closed');
     for (const r of SPEEDS) {
-      const b = btn(r + '×', 'Szybkość ' + r + '×', () => {
+      const b = btn(r + '×', tr('Szybkość ') + r + '×', () => {
         setRate(r);
         speeds.classList.add('closed');
       });
@@ -269,15 +270,15 @@ function startFullscreenControls(opts = {}) {
       'row',
       playBtn,
       btn('back', 'Cofnij 10 sekund', () => jump(-10)),
-      btn('fwd', 'Do przodu 10 sekund', () => jump(10)),
+      btn('fwd', tr('Do przodu 10 sekund'), () => jump(10)),
       time,
       el('span', 'grow'),
       speedBtn,
-      btn('exit', 'Zamknij pełny ekran', () => document.exitFullscreen().catch(() => {})),
+      btn('exit', tr('Zamknij pełny ekran'), () => document.exitFullscreen().catch(() => {})),
     );
     const flashL = el('div', 'flash l', '−10 s'),
       flashR = el('div', 'flash r', '+10 s');
-    const mid = el('div', 'mid', btn('back', 'Cofnij 10 sekund', () => jump(-10), 'side'), bigPlay, btn('fwd', 'Do przodu 10 sekund', () => jump(10), 'side'));
+    const mid = el('div', 'mid', btn('back', 'Cofnij 10 sekund', () => jump(-10), 'side'), bigPlay, btn('fwd', tr('Do przodu 10 sekund'), () => jump(10), 'side'));
     const hud = el('div', 'hud');
     const levelBox = (side) => {
       const fillLevel = el('i');
@@ -347,9 +348,9 @@ function startFullscreenControls(opts = {}) {
       for (let i = 0; br && i < br.length; i++) if (br.start(i) <= video.currentTime + 0.5) bufEnd = Math.max(bufEnd, br.end(i));
       buf.style.width = span > 0 ? Math.max(0, Math.min(1, (bufEnd - a) / span)) * 100 + '%' : '0';
       if (live && span <= 0) {
-        time.replaceChildren(el('span', 'live', 'NA ŻYWO'));
+        time.replaceChildren(el('span', 'live', tr('NA ŻYWO')));
       } else if (live) {
-        time.replaceChildren(el('span', 'live', 'NA ŻYWO'), ' −' + clock(b - t));
+        time.replaceChildren(el('span', 'live', tr('NA ŻYWO')), ' −' + clock(b - t));
       } else time.textContent = clock(t - a) + ' / ' + clock(span);
       const playing = !video.paused && !video.ended;
       for (const b2 of [playBtn, bigPlay]) b2.replaceChildren(svg(playing ? 'pause' : 'play'));

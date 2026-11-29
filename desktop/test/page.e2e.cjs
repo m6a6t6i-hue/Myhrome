@@ -136,7 +136,7 @@ function makeClip() {
 }
 
 async function open(browser, url, extra = '', shield = defaultShield) {
-  const context = await browser.newContext();
+  const context = await browser.newContext({ locale: process.env.E2E_LOCALE || 'pl-PL' });
   const scripts = scriptletBundle(shield.scripts(url, url));
   await context.addInitScript({ content: pageGuardSource + '\n' + scripts + '\n' + extra + '\n' + bundle });
   await context.exposeFunction('__myh_status', (u) => shield.status(u));

@@ -7,6 +7,8 @@ let state,
   toastTimer,
   scanTimer;
 const selections = new Map();
+translateDom(document.body);
+if (navigator.language && !/^pl/i.test(navigator.language)) document.documentElement.lang = "en";
 const paths = {
   plus: "M12 5v14M5 12h14",
   back: "m15 18-6-6 6-6",
@@ -155,14 +157,14 @@ function renderTabs(s) {
     el.classList.toggle("priv", !!a.priv);
     const main = el.firstChild,
       key = [a.loading, a.favicon, a.priv, !!a.url].join("|");
-    const title = a.title || (a.url ? a.url : "Nowa karta");
+    const title = a.title || (a.url ? a.url : tr("Nowa karta"));
     if (main.dataset.key !== key) {
       main.dataset.key = key;
       main.replaceChildren(faviconOf(a), node("span", title, "ttl"));
     } else if (main.lastChild.textContent !== title) main.lastChild.textContent = title;
     main.title = title;
     main.setAttribute("aria-selected", String(a.id === s.active));
-    el.lastChild.setAttribute("aria-label", "Zamknij kartę " + title);
+    el.lastChild.setAttribute("aria-label", tr("Zamknij kartę ") + title);
     const live = [...strip.children].filter((c) => !c.classList.contains("leave"));
     if (live[i] !== el) strip.insertBefore(el, live[i] || null);
   });
@@ -205,7 +207,7 @@ function render(s) {
   dl.classList.toggle("busy", running.length > 0);
   dl.classList.toggle("unknown", running.length > 0 && !known.length);
   dl.querySelector(".ring-arc").style.strokeDashoffset = String(100 - Math.round(Math.min(1, share) * 100));
-  dl.title = running.length ? "Pobieranie: " + (known.length ? Math.round(share * 100) + "%" : running.length + " w toku") : "Pobrane";
+  dl.title = running.length ? tr("Pobieranie: ") + (known.length ? Math.round(share * 100) + "%" : running.length + tr(" w toku")) : tr("Pobrane");
   if (wasBusy && !running.length) {
     dl.classList.remove("done");
     void dl.offsetWidth;
@@ -222,10 +224,10 @@ function render(s) {
   $("insecure").hidden = !s.insecure;
   $("protection").textContent =
     s.shield === "lists"
-      ? "Bez reklam, wyskakujących okien i pytań o cookies"
+      ? tr("Bez reklam, wyskakujących okien i pytań o cookies")
       : s.shield === "starter"
-        ? "Podstawowe blokowanie aktywne"
-        : "Przygotowuję filtry…";
+        ? tr("Podstawowe blokowanie aktywne")
+        : tr("Przygotowuję filtry…");
   if (s.panel === "media" && (previous?.active !== s.active || previous?.panel !== "media")) {
     rows = [];
     clearTimeout(scanTimer);
@@ -254,26 +256,26 @@ function renderPanel() {
   if ((p === "bookmarks" || p === "history") && document.activeElement?.classList?.contains("find-input") && body.contains(document.activeElement)) return;
   body.replaceChildren();
   $("sideTitle").textContent = {
-    media: "Zapisz na później.",
-    downloads: "Pobieranie",
-    bookmarks: "Zakładki",
-    history: "Historia",
-    shield: "Ochrona witryny",
-    find: "Znajdź na stronie",
-    passwords: "Hasła",
-    settings: "Ustawienia",
+    media: tr("Zapisz na później."),
+    downloads: tr("Pobieranie"),
+    bookmarks: tr("Zakładki"),
+    history: tr("Historia"),
+    shield: tr("Ochrona witryny"),
+    find: tr("Znajdź na stronie"),
+    passwords: tr("Hasła"),
+    settings: tr("Ustawienia"),
     about: "O Myhrome",
   }[p];
   if (p === "settings") renderSettings(body);
   if (p === "about") renderAbout(body);
   if (p === "passwords") {
-    if (!state.passwords?.length) body.append(node("p", "Nie masz zapisanych haseł. Myhrome zapyta o zapis po zalogowaniu na stronie. Hasła są szyfrowane kontem Windows.", "muted"));
+    if (!state.passwords?.length) body.append(node("p", tr("Nie masz zapisanych haseł. Myhrome zapyta o zapis po zalogowaniu na stronie. Hasła są szyfrowane kontem Windows."), "muted"));
     for (const l of state.passwords || []) {
-      const e = entry(new URL(l.origin).hostname, l.username || "(bez nazwy użytkownika)");
+      const e = entry(new URL(l.origin).hostname, l.username || tr("(bez nazwy użytkownika)"));
       const actions = node("div", null, "actions");
       actions.append(
-        button("Kopiuj hasło", () => cmd("copy-password", l.id)),
-        button("Usuń", () => confirm("Usunąć zapisane hasło dla " + new URL(l.origin).hostname + "?") && cmd("delete-password", l.id)),
+        button(tr("Kopiuj hasło"), () => cmd("copy-password", l.id)),
+        button(tr("Usuń"), () => confirm(tr("Usunąć zapisane hasło dla ") + new URL(l.origin).hostname + "?") && cmd("delete-password", l.id)),
       );
       e.append(actions);
       body.append(e);
@@ -282,30 +284,30 @@ function renderPanel() {
   if (p === "media") {
     const grab = node("div", null, "actions");
     grab.append(
-      button("Pobierz wideo z tej strony", () => cmd("grab-page", "video"), "primary small"),
-      button("Pobierz dźwięk (MP3)", () => cmd("grab-page", "audio")),
+      button(tr("Pobierz wideo z tej strony"), () => cmd("grab-page", "video"), "primary small"),
+      button(tr("Pobierz dźwięk (MP3)"), () => cmd("grab-page", "audio")),
     );
     body.append(grab);
-    body.append(node("p", "Najprościej: kliknij film prawym przyciskiem i wybierz Pobierz, Pełny ekran lub Nagraj.", "muted"));
-    body.append(button("Wyszukaj pliki i strumienie na stronie", refreshMedia));
+    body.append(node("p", tr("Najprościej: kliknij film prawym przyciskiem i wybierz Pobierz, Pełny ekran lub Nagraj."), "muted"));
+    body.append(button(tr("Wyszukaj pliki i strumienie na stronie"), refreshMedia));
     if (!rows.length)
-      body.append(node("p", "Uruchom odtwarzanie i ponów wyszukiwanie. Strona może udostępniać materiał jako plik lub strumień.", "muted"));
+      body.append(node("p", tr("Uruchom odtwarzanie i ponów wyszukiwanie. Strona może udostępniać materiał jako plik lub strumień."), "muted"));
     for (const r of rows) {
       const e = entry(
         r.label ? `${r.name} · ${r.label}` : r.name,
-        r.kind === "stream" ? "Strumień HLS / DASH" : r.kind === "audio" ? "Plik audio" : "Plik wideo",
+        r.kind === "stream" ? tr("Strumień HLS / DASH") : r.kind === "audio" ? tr("Plik audio") : tr("Plik wideo"),
       );
       if (r.bytes > 0) e.append(node("small", formatBytes(r.bytes)));
       const field = node("label", null, "field");
-      field.append(node("span", "Zapisz jako"));
+      field.append(node("span", tr("Zapisz jako")));
       const select = node("select");
-      select.setAttribute("aria-label", "Format dla " + r.name);
+      select.setAttribute("aria-label", tr("Format dla ") + r.name);
       const options = [
-        ["original", r.kind === "stream" ? "Wideo MP4 · bez kompresji" : "Plik oryginalny"],
+        ["original", r.kind === "stream" ? tr("Wideo MP4 · bez kompresji") : tr("Plik oryginalny")],
         ...(state.ffmpeg
           ? [
-              ["audio", "Tylko audio · AAC 192 kb/s"],
-              ["mp3", "Tylko audio · MP3 320 kb/s"],
+              ["audio", tr("Tylko audio · AAC 192 kb/s")],
+              ["mp3", tr("Tylko audio · MP3 320 kb/s")],
             ]
           : []),
       ];
@@ -321,7 +323,7 @@ function renderPanel() {
       const actions = node("div", null, "actions");
       actions.append(
         button(
-          "Zapisz",
+          tr("Zapisz"),
           () => {
             const mode = select.value;
             if (mode === "original" && r.kind !== "stream") cmd("download", r.url);
@@ -332,7 +334,7 @@ function renderPanel() {
       );
       if (r.kind === "stream")
         actions.append(
-          button("Warianty jakości", async () => {
+          button(tr("Warianty jakości"), async () => {
             const result = await cmd("variants", r.url);
             if (Array.isArray(result)) {
               rows = result;
@@ -346,28 +348,28 @@ function renderPanel() {
     body.append(
       node(
         "small",
-        "Konwersja bitrate nie poprawia jakości źródła. Materiały DRM i transmisje na żywo są poza zakresem tej wersji.",
+        tr("Konwersja bitrate nie poprawia jakości źródła. Materiały DRM i transmisje na żywo są poza zakresem tej wersji."),
         "muted",
       ),
     );
   }
   if (p === "downloads") {
-    if (!state.downloads.length) body.append(node("p", "Zapisane materiały pojawią się tutaj.", "muted"));
-    else if (state.downloads.some((d) => ["completed", "cancelled", "interrupted"].includes(d.status))) body.append(button("Wyczyść listę zakończonych", () => cmd("forget-finished")));
+    if (!state.downloads.length) body.append(node("p", tr("Zapisane materiały pojawią się tutaj."), "muted"));
+    else if (state.downloads.some((d) => ["completed", "cancelled", "interrupted"].includes(d.status))) body.append(button(tr("Wyczyść listę zakończonych"), () => cmd("forget-finished")));
     const labels = {
-      progress: "Zapisywanie",
-      progressing: "Pobieranie",
-      paused: "Wstrzymano",
-      queued: "W kolejce",
-      completed: "Gotowe",
-      cancelled: "Anulowano",
-      interrupted: "Przerwano",
+      progress: tr("Zapisywanie"),
+      progressing: tr("Pobieranie"),
+      paused: tr("Wstrzymano"),
+      queued: tr("W kolejce"),
+      completed: tr("Gotowe"),
+      cancelled: tr("Anulowano"),
+      interrupted: tr("Przerwano"),
     };
     for (const d of [...state.downloads].reverse()) {
       const status = labels[d.status] || d.status;
       const e = entry(d.name, d.detail && !["completed", "cancelled", "interrupted"].includes(d.status) ? d.detail : status + " · " + formatBytes(d.received));
       const bar = node("progress");
-      bar.setAttribute("aria-label", "Postęp pobierania");
+      bar.setAttribute("aria-label", tr("Postęp pobierania"));
       if (d.total > 0) {
         bar.max = d.total;
         bar.value = d.received;
@@ -379,23 +381,23 @@ function renderPanel() {
       if (d.error) e.append(node("p", d.error, "error"));
       const actions = node("div", null, "actions");
       if (d.status === "completed") {
-        actions.append(button("Pokaż w folderze", () => cmd("reveal", d.id)));
-        actions.append(button("Usuń plik", () => confirm("Przenieść „" + d.name + "” do kosza?") && cmd("delete-file", d.id)));
-        actions.append(button("Usuń z listy", () => cmd("forget", d.id)));
-      } else if (["cancelled", "interrupted"].includes(d.status)) actions.append(button("Usuń z listy", () => cmd("forget", d.id)));
+        actions.append(button(tr("Pokaż w folderze"), () => cmd("reveal", d.id)));
+        actions.append(button(tr("Usuń plik"), () => confirm(tr("Przenieść „") + d.name + tr("” do kosza?")) && cmd("delete-file", d.id)));
+        actions.append(button(tr("Usuń z listy"), () => cmd("forget", d.id)));
+      } else if (["cancelled", "interrupted"].includes(d.status)) actions.append(button(tr("Usuń z listy"), () => cmd("forget", d.id)));
       else {
-        if (d.pausable) actions.append(button(d.status === "paused" ? "Wznów" : "Wstrzymaj", () => cmd("pause", d.id)));
-        actions.append(button("Anuluj", () => cmd("cancel", d.id)));
+        if (d.pausable) actions.append(button(d.status === "paused" ? tr("Wznów") : tr("Wstrzymaj"), () => cmd("pause", d.id)));
+        actions.append(button(tr("Anuluj"), () => cmd("cancel", d.id)));
       }
       e.append(actions);
       body.append(e);
     }
   }
   if (p === "bookmarks" || p === "history") {
-    if (p === "history") body.append(button("Wyczyść historię", () => cmd("clear-history")));
+    if (p === "history") body.append(button(tr("Wyczyść historię"), () => cmd("clear-history")));
     const search = node("input");
     search.className = "find-input";
-    search.placeholder = p === "history" ? "Szukaj w historii" : "Szukaj w zakładkach";
+    search.placeholder = p === "history" ? tr("Szukaj w historii") : tr("Szukaj w zakładkach");
     search.value = libraryQuery[p] || "";
     const list = node("div");
     list.style.cssText = "display:grid;gap:13px";
@@ -409,11 +411,11 @@ function renderPanel() {
         if (++n > 300) break;
         const e = entry(r.title, r.url);
         const actions = node("div", null, "actions");
-        actions.append(button("Otwórz", () => cmd("open", r.url)), button("Usuń", () => cmd(p === "history" ? "forget-history" : "forget-bookmark", r.url)));
+        actions.append(button(tr("Otwórz"), () => cmd("open", r.url)), button(tr("Usuń"), () => cmd(p === "history" ? "forget-history" : "forget-bookmark", r.url)));
         e.append(actions);
         list.append(e);
       }
-      if (!n) list.append(node("p", q ? "Nic nie pasuje." : "Brak zapisanych pozycji.", "muted"));
+      if (!n) list.append(node("p", q ? tr("Nic nie pasuje.") : tr("Brak zapisanych pozycji."), "muted"));
     };
     search.oninput = fill;
     body.append(search, list);
@@ -423,24 +425,24 @@ function renderPanel() {
     const badge = node("div", null, "media-label");
     badge.append(
       icon("shield"),
-      node("span", state.shield === "lists" ? "Reklamy, trackery, cookies, powiadomienia i nakładki" : "Filtry podstawowe"),
+      node("span", state.shield === "lists" ? tr("Reklamy, trackery, cookies, powiadomienia i nakładki") : tr("Filtry podstawowe")),
     );
     body.append(badge);
-    const card = entry(t?.url ? new URL(t.url).hostname : "Nowa karta", "Zablokowane żądania na bieżącej stronie");
+    const card = entry(t?.url ? new URL(t.url).hostname : tr("Nowa karta"), tr("Zablokowane żądania na bieżącej stronie"));
     card.prepend(node("span", String(t?.count || 0), "stat"));
     body.append(card);
     if (t?.url)
-      body.append(button(t.allowed ? "Włącz ochronę tej strony" : "Wyłącz ochronę tej strony", () => cmd("toggle-site"), "primary"));
+      body.append(button(t.allowed ? tr("Włącz ochronę tej strony") : tr("Wyłącz ochronę tej strony"), () => cmd("toggle-site"), "primary"));
     body.append(
       button(
-        state.consentMode === "reject" ? "Zgody cookies: odrzucaj (tylko niezbędne)" : "Zgody cookies: akceptuj w tle",
+        state.consentMode === "reject" ? tr("Zgody cookies: odrzucaj (tylko niezbędne)") : tr("Zgody cookies: akceptuj w tle"),
         () => cmd("consent-mode"),
       ),
     );
     if (t?.url)
-      body.append(button(state.manual ? "Na tej stronie: obsługuj cookies automatycznie" : "Na tej stronie: pokaż okno cookies", () => cmd("cookies")));
+      body.append(button(state.manual ? tr("Na tej stronie: obsługuj cookies automatycznie") : tr("Na tej stronie: pokaż okno cookies"), () => cmd("cookies")));
     body.append(
-      button("Aktualizuj listy filtrów", async () => {
+      button(tr("Aktualizuj listy filtrów"), async () => {
         const b = body.lastElementChild;
         b.disabled = true;
         await cmd("refresh-lists");
@@ -450,15 +452,15 @@ function renderPanel() {
     body.append(
       node(
         "p",
-        "Blokowanie sieciowe, filtry wyglądu, reguły skryptów, automatyczne zgody cookies i zwijanie pustych miejsc po reklamach. Gdy strona działa źle, wyłącz ochronę tylko dla niej.",
+        tr("Blokowanie sieciowe, filtry wyglądu, reguły skryptów, automatyczne zgody cookies i zwijanie pustych miejsc po reklamach. Gdy strona działa źle, wyłącz ochronę tylko dla niej."),
         "muted",
       ),
     );
   }
   if (p === "find") {
     const input = node("input", null, "find-input");
-    input.placeholder = "Wpisz szukany tekst";
-    input.setAttribute("aria-label", "Znajdź na stronie");
+    input.placeholder = tr("Wpisz szukany tekst");
+    input.setAttribute("aria-label", tr("Znajdź na stronie"));
     input.oninput = () => cmd("find", input.value);
     body.append(input);
     setTimeout(() => input.focus(), 50);
@@ -511,7 +513,7 @@ function toggle(card, title, hint, on, set) {
 }
 function when(iso) {
   const d = iso ? new Date(iso) : null;
-  return d && !isNaN(d) ? d.toLocaleDateString("pl-PL", { day: "numeric", month: "short", year: "numeric" }) : "wbudowane";
+  return d && !isNaN(d) ? d.toLocaleDateString(navigator.language || "pl-PL", { day: "numeric", month: "short", year: "numeric" }) : "wbudowane";
 }
 function renderSettings(body) {
   const t = active();
@@ -520,52 +522,53 @@ function renderSettings(body) {
     try {
       host = new URL(t.url).hostname;
     } catch {}
-    const site = group(body, "Ta strona");
+    const site = group(body, tr("Ta strona"));
     const head = node("div", null, "site");
     const label = node("span", null, "t");
-    label.append(node("b", host), node("small", state.shield === "lists" ? "zablokowane: reklamy, trackery, nakładki" : "zablokowane (filtry podstawowe)"));
+    label.append(node("b", host), node("small", state.shield === "lists" ? tr("zablokowane: reklamy, trackery, nakładki") : tr("zablokowane (filtry podstawowe)")));
     head.append(node("span", String(t.count || 0), "stat"), label);
     site.append(head);
-    toggle(site, "Ochrona", "Blokowanie reklam i trackerów na tej stronie", !t.allowed, () => cmd("toggle-site"));
-    toggle(site, "Okno cookies", "Pokazuj okno zgód zamiast obsługi w tle", !!state.manual, () => cmd("cookies"));
+    toggle(site, tr("Ochrona"), tr("Blokowanie reklam i trackerów na tej stronie"), !t.allowed, () => cmd("toggle-site"));
+    toggle(site, tr("Okno cookies"), tr("Pokazuj okno zgód zamiast obsługi w tle"), !!state.manual, () => cmd("cookies"));
   }
-  const look = group(body, "Wygląd");
-  choice(look, "Motyw", [["system", "Jak w systemie"], ["light", "Jasny"], ["dark", "Ciemny"]], state.theme, (v) => cmd("set", { key: "theme", value: v }));
-  toggle(look, "Animacje", "Przejścia między kartami i panelami", !state.lowMotion, (on) => cmd("set", { key: "lowMotion", value: !on }));
-  const search = group(body, "Wyszukiwanie");
-  choice(search, "Wyszukiwarka", state.engines.map((n, i) => [i, n]), state.engine, (v) => cmd("set", { key: "engine", value: Number(v) }));
-  const safe = group(body, "Prywatność i ochrona");
-  toggle(safe, "Tylko HTTPS", "Strony bez szyfrowania otwierają się dopiero po ostrzeżeniu", state.httpsOnly, (on) => cmd("set", { key: "httpsOnly", value: on }));
+  const look = group(body, tr("Wygląd"));
+  choice(look, tr("Motyw"), [["system", tr("Jak w systemie")], ["light", tr("Jasny")], ["dark", tr("Ciemny")]], state.theme, (v) => cmd("set", { key: "theme", value: v }));
+  choice(look, tr("Język"), [["system", tr("Jak w systemie")], ["pl", "Polski"], ["en", "English"]], state.lang || "system", (v) => cmd("set", { key: "lang", value: v }));
+  toggle(look, tr("Animacje"), tr("Przejścia między kartami i panelami"), !state.lowMotion, (on) => cmd("set", { key: "lowMotion", value: !on }));
+  const search = group(body, tr("Wyszukiwanie"));
+  choice(search, tr("Wyszukiwarka"), state.engines.map((n, i) => [i, n]), state.engine, (v) => cmd("set", { key: "engine", value: Number(v) }));
+  const safe = group(body, tr("Prywatność i ochrona"));
+  toggle(safe, tr("Tylko HTTPS"), tr("Strony bez szyfrowania otwierają się dopiero po ostrzeżeniu"), state.httpsOnly, (on) => cmd("set", { key: "httpsOnly", value: on }));
   choice(
     safe,
     "Windows Hello",
-    [["off", "Wyłączone"], ["passwords", "Hasła"], ["start", "Hasła i start"]],
+    [["off", tr("Wyłączone")], ["passwords", tr("Hasła")], ["start", tr("Hasła i start")]],
     state.lock,
     async (v) => {
       await cmd("set", { key: "lock", value: v });
       renderPanel();
     },
   );
-  if (state.helloMissing) safe.append(node("div", "Windows Hello nie jest skonfigurowane (PIN, odcisk palca lub twarz), więc blokada nie działa. Ustaw je w ustawieniach Windows: Konta, Opcje logowania.", "row muted"));
-  choice(safe, "Banery cookies", [["reject", "Odrzucaj"], ["accept", "Akceptuj"]], state.consentMode, (v) => cmd("set", { key: "consentMode", value: v }));
-  const lists = row(safe, "Filtry reklam", "Aktualizują się same co tydzień. Kliknij, żeby teraz.", when(state.listsDate), async () => {
+  if (state.helloMissing) safe.append(node("div", tr("Windows Hello nie jest skonfigurowane (PIN, odcisk palca lub twarz), więc blokada nie działa. Ustaw je w ustawieniach Windows: Konta, Opcje logowania."), "row muted"));
+  choice(safe, tr("Banery cookies"), [["reject", tr("Odrzucaj")], ["accept", tr("Akceptuj")]], state.consentMode, (v) => cmd("set", { key: "consentMode", value: v }));
+  const lists = row(safe, tr("Filtry reklam"), tr("Aktualizują się same co tydzień. Kliknij, żeby teraz."), when(state.listsDate), async () => {
     lists.disabled = true;
-    lists.querySelector(".v").textContent = "pobieram…";
+    lists.querySelector(".v").textContent = tr("pobieram…");
     await cmd("refresh-lists");
     lists.disabled = false;
     lists.querySelector(".v").textContent = when(state.listsDate);
   });
-  row(safe, "Hasła", null, String(state.passwords.length) + "  ›", () => cmd("panel", "passwords"));
-  const wipe = group(body, "Czyszczenie");
-  row(wipe, "Historia", null, String(state.history.length) + "  ›", () => confirm("Wyczyścić historię?") && cmd("clear-history"));
-  row(wipe, "Uprawnienia stron", "Kamera, mikrofon i lokalizacja zapytają ponownie", "›", () => confirm("Wyczyścić uprawnienia stron?") && cmd("clear-permissions"));
-  row(wipe, "Cookies i dane stron", "Wylogujesz się ze wszystkich stron", "›", async () => {
-    if (!confirm("Wyczyścić cookies i dane stron? Zostaniesz wylogowany ze wszystkich stron.")) return;
+  row(safe, tr("Hasła"), null, String(state.passwords.length) + "  ›", () => cmd("panel", "passwords"));
+  const wipe = group(body, tr("Czyszczenie"));
+  row(wipe, tr("Historia"), null, String(state.history.length) + "  ›", () => confirm(tr("Wyczyścić historię?")) && cmd("clear-history"));
+  row(wipe, tr("Uprawnienia stron"), tr("Kamera, mikrofon i lokalizacja zapytają ponownie"), "›", () => confirm(tr("Wyczyścić uprawnienia stron?")) && cmd("clear-permissions"));
+  row(wipe, tr("Cookies i dane stron"), tr("Wylogujesz się ze wszystkich stron"), "›", async () => {
+    if (!confirm(tr("Wyczyścić cookies i dane stron? Zostaniesz wylogowany ze wszystkich stron."))) return;
     await cmd("clear-data");
-    error("Dane stron wyczyszczone.");
+    error(tr("Dane stron wyczyszczone."));
   });
   const app = group(body, "Myhrome");
-  row(app, "Domyślna przeglądarka", "Otwiera ustawienia aplikacji domyślnych Windows", "›", () => cmd("make-default"));
+  row(app, tr("Domyślna przeglądarka"), tr("Otwiera ustawienia aplikacji domyślnych Windows"), "›", () => cmd("make-default"));
   row(app, "O aplikacji", null, "›", () => cmd("panel", "about"));
 }
 function mb(bytes) {
@@ -583,12 +586,12 @@ async function renderAbout(body) {
   logo.src = "icon.png";
   logo.alt = "";
   const name = node("div");
-  name.append(node("b", "Myhrome"), node("small", "Przeglądarka bez reklam"));
+  name.append(node("b", "Myhrome"), node("small", tr("Przeglądarka bez reklam")));
   head.append(logo, name);
   body.append(head);
-  const prog = group(body, "Program"),
-    live = group(body, "Teraz"),
-    mine = group(body, "Twoje dane");
+  const prog = group(body, tr("Program")),
+    live = group(body, tr("Teraz")),
+    mine = group(body, tr("Twoje dane"));
   const foot = node("div", "© " + new Date().getFullYear() + " Mateusz Kanik · kanik.dev", "foot");
   body.append(foot);
   const cells = {};
@@ -597,24 +600,24 @@ async function renderAbout(body) {
     const a = await cmd("about");
     if (!a || state?.panel !== "about") return;
     if (!prog.childElementCount) {
-      row(prog, "Wersja", null, a.version);
-      row(prog, "Autor", null, "Mateusz Kanik");
-      row(prog, "Strona", null, "kanik.dev  ›", () => cmd("open-new", "https://kanik.dev"));
-      row(prog, "Silnik", null, "Chromium " + a.chrome.split(".")[0] + " · Electron " + a.electron.split(".")[0]);
-      row(prog, "Ochrona", null, "filtry z " + when(a.filters));
+      row(prog, tr("Wersja"), null, a.version);
+      row(prog, tr("Autor"), null, "Mateusz Kanik");
+      row(prog, tr("Strona"), null, "kanik.dev  ›", () => cmd("open-new", "https://kanik.dev"));
+      row(prog, tr("Silnik"), null, "Chromium " + a.chrome.split(".")[0] + " · Electron " + a.electron.split(".")[0]);
+      row(prog, tr("Ochrona"), null, tr("filtry z ") + when(a.filters));
       row(prog, "System", null, a.os);
-      for (const k of ["Otwarte karty", "Pamięć przeglądarki", "Pamięć komputera", "Dane na dysku", "Działa od"]) cells[k] = row(live, k, null, "").querySelector(".v");
-      for (const k of ["Zakładki", "Historia", "Pobrane", "Hasła"]) cells[k] = row(mine, k, null, "").querySelector(".v");
+      for (const k of [tr("Otwarte karty"), tr("Pamięć przeglądarki"), tr("Pamięć komputera"), tr("Dane na dysku"), tr("Działa od")]) cells[k] = row(live, k, null, "").querySelector(".v");
+      for (const k of [tr("Zakładki"), tr("Historia"), tr("Pobrane"), tr("Hasła")]) cells[k] = row(mine, k, null, "").querySelector(".v");
     }
-    cells["Otwarte karty"].textContent = a.tabs + (a.privateTabs ? " (prywatne: " + a.privateTabs + ")" : "");
-    cells["Pamięć przeglądarki"].textContent = mb(a.memory) + " · procesy: " + a.processes;
-    cells["Pamięć komputera"].textContent = "wolne " + mb(a.freeMem) + " z " + mb(a.totalMem);
-    cells["Dane na dysku"].textContent = mb(a.disk);
-    cells["Działa od"].textContent = duration(a.uptime);
-    cells["Zakładki"].textContent = a.bookmarks;
-    cells["Historia"].textContent = a.history;
-    cells["Pobrane"].textContent = a.downloads;
-    cells["Hasła"].textContent = a.passwords;
+    cells[tr("Otwarte karty")].textContent = a.tabs + (a.privateTabs ? tr(" (prywatne: ") + a.privateTabs + ")" : "");
+    cells[tr("Pamięć przeglądarki")].textContent = mb(a.memory) + tr(" · procesy: ") + a.processes;
+    cells[tr("Pamięć komputera")].textContent = tr("wolne ") + mb(a.freeMem) + tr(" z ") + mb(a.totalMem);
+    cells[tr("Dane na dysku")].textContent = mb(a.disk);
+    cells[tr("Działa od")].textContent = duration(a.uptime);
+    cells[tr("Zakładki")].textContent = a.bookmarks;
+    cells[tr("Historia")].textContent = a.history;
+    cells[tr("Pobrane")].textContent = a.downloads;
+    cells[tr("Hasła")].textContent = a.passwords;
     aboutTimer = setTimeout(tick, 2000);
   };
   tick();

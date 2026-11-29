@@ -1,4 +1,5 @@
 'use strict';
+const { tr } = require('./i18n.cjs');
 // Reader view: the article alone (Mozilla Readability, as in Firefox), in a calm layout with adjustable text size
 // and three themes. Shown over the page in a closed shadow root; the page itself is left untouched.
 const { Readability, isProbablyReaderable } = require('@mozilla/readability');
@@ -41,7 +42,7 @@ function startReader(doc = document) {
     } catch {
       article = null;
     }
-    if (!article || !article.content || (article.textContent || '').trim().length < 200) return 'Na tej stronie nie znalazłem artykułu do czytania.';
+    if (!article || !article.content || (article.textContent || '').trim().length < 200) return tr('Na tej stronie nie znalazłem artykułu do czytania.');
     host = doc.createElement('myhrome-reader');
     host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483646;display:block';
     const root = host.attachShadow({ mode: 'closed' });
@@ -64,11 +65,11 @@ function startReader(doc = document) {
     pre,code{font-family:ui-monospace,monospace;font-size:.85em;white-space:pre-wrap}
     table{border-collapse:collapse;max-width:100%;display:block;overflow-x:auto}td,th{border:1px solid var(--line);padding:4px 8px}
     @media (prefers-color-scheme:dark){.page:not(.light):not(.sepia){--bg:#17181a;--fg:#e4e3df;--muted:#9a9a96;--line:#2c2d30;--link:#9dc1d4}}
-    </style><div class="page"><div class="bar"><span></span><button data-a="smaller" aria-label="Mniejszy tekst">A−</button><button data-a="bigger" aria-label="Większy tekst">A+</button><button data-a="theme" aria-label="Motyw">◐</button><button data-a="close" aria-label="Zamknij tryb czytania">✕</button></div><article><h1></h1><div class="meta"></div><div class="body"></div></article></div>`;
+    </style><div class="page"><div class="bar"><span></span><button data-a="smaller" aria-label="${tr('Mniejszy tekst')}">A−</button><button data-a="bigger" aria-label="${tr('Większy tekst')}">A+</button><button data-a="theme" aria-label="${tr('Motyw')}">◐</button><button data-a="close" aria-label="${tr('Zamknij tryb czytania')}">✕</button></div><article><h1></h1><div class="meta"></div><div class="body"></div></article></div>`;
     const page = root.querySelector('.page');
     root.querySelector('.bar span').textContent = article.siteName || w.location.hostname;
     root.querySelector('h1').textContent = article.title || doc.title;
-    root.querySelector('.meta').textContent = [article.byline, minutes + ' min czytania'].filter(Boolean).join(' · ');
+    root.querySelector('.meta').textContent = [article.byline, minutes + tr(' min czytania')].filter(Boolean).join(' · ');
     root.querySelector('.body').append(clean(article.content, doc));
     const apply = () => {
       page.style.setProperty('--size', size + 'px');

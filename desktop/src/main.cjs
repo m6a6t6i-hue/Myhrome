@@ -22,6 +22,19 @@ function mark(name) {
     fs.writeFileSync(path.join(app.getPath("userData"), "startup.json"), JSON.stringify(startup));
   } catch {}
 }
+// interface language, read before anything builds a label; pages see the same language
+const LANG_PICK = (() => {
+  for (const dir of [app.getPath("userData"), path.join(app.getPath("appData"), "Myhrome")])
+    try {
+      const v = JSON.parse(fs.readFileSync(path.join(dir, "myhrome.json"), "utf8")).lang;
+      if (v === "pl" || v === "en") return v;
+    } catch {}
+  return "system";
+})();
+const LANG = LANG_PICK !== "system" ? LANG_PICK : /^pl/i.test((app.getPreferredSystemLanguages?.() || [])[0] || Intl.DateTimeFormat().resolvedOptions().locale || "") ? "pl" : "en";
+globalThis.__myhromeLang = LANG;
+app.commandLine.appendSwitch("lang", LANG === "en" ? "en-US" : "pl");
+const { tr } = require("./i18n.cjs");
 const { httpURL, address, mediaKind, blocked, nameFor, stripTracking } = require("./core.cjs");
 const { createConverter, ffmpegPath } = require("./media.cjs");
 const { createGrabber } = require("./grab.cjs");
@@ -110,9 +123,10 @@ function load() {
       theme: ["light", "dark"].includes(s.theme) ? s.theme : "system",
       engine: Number.isInteger(s.engine) && s.engine >= 0 && s.engine < ENGINES.length ? s.engine : 0,
       httpsOnly: s.httpsOnly !== false,
+      lang: ["pl", "en"].includes(s.lang) ? s.lang : "system",
     };
   } catch {
-    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system", engine: 0, httpsOnly: true, lock: "passwords" };
+    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system", engine: 0, httpsOnly: true, lock: "passwords", lang: "system" };
   }
 }
 function syncFilters() {
@@ -219,6 +233,7 @@ function emit() {
     listsDate: filtersBuilt,
     httpsOnly: store.httpsOnly,
     lock: store.lock,
+    lang: store.lang,
     helloMissing: helloState === "unavailable",
     insecure: !!t?.insecure,
     tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv, favicon }) => ({
@@ -394,7 +409,7 @@ function shortcut(wc, event, input) {
   }
 }
 function newTab(url, opts = {}) {
-  if (tabs.size >= 32) throw Error("Możesz otworzyć do 32 kart.");
+  if (tabs.size >= 32) throw Error(tr("Możesz otworzyć do 32 kart."));
   const id = ++seq;
   const view = new WebContentsView({
       webPreferences: {
@@ -406,7 +421,7 @@ function newTab(url, opts = {}) {
       },
     }),
     wc = view.webContents;
-  const t = { id, view, wc, url: "", title: opts.priv ? "Karta prywatna" : "Nowa karta", loading: false, media: new Map(), allowed: false, count: 0, error: "", priv: !!opts.priv };
+  const t = { id, view, wc, url: "", title: opts.priv ? tr("Karta prywatna") : tr("Nowa karta"), loading: false, media: new Map(), allowed: false, count: 0, error: "", priv: !!opts.priv };
   tabs.set(id, t);
   // WebRTC only uses the default route: no local addresses, no address behind a VPN
   try {
@@ -505,7 +520,7 @@ function newTab(url, opts = {}) {
         host = new URL(url).hostname;
       } catch {}
       if (host === t.upgraded.host) {
-        t.error = "Ta strona nie ma bezpiecznego połączenia (HTTPS). Dane, które tu wpiszesz lub zobaczysz, mogą zostać podejrzane.";
+        t.error = tr("Ta strona nie ma bezpiecznego połączenia (HTTPS). Dane, które tu wpiszesz lub zobaczysz, mogą zostać podejrzane.");
         t.insecure = t.upgraded.http;
         t.upgraded = null;
         layout();
@@ -516,16 +531,16 @@ function newTab(url, opts = {}) {
     if (main && code !== -3) {
       t.error =
         code === -202
-          ? "Nie można potwierdzić certyfikatu tej strony."
+          ? tr("Nie można potwierdzić certyfikatu tej strony.")
           : code === -105
-            ? "Nie znaleziono tej strony. Sprawdź adres i połączenie."
-            : "Nie udało się otworzyć strony (" + code + ").";
+            ? tr("Nie znaleziono tej strony. Sprawdź adres i połączenie.")
+            : tr("Nie udało się otworzyć strony (") + code + ").";
       layout();
       push();
     }
   });
   wc.on("render-process-gone", () => {
-    t.error = "Strona została zamknięta. Odśwież kartę, aby ją przywrócić.";
+    t.error = tr("Strona została zamknięta. Odśwież kartę, aby ją przywrócić.");
     layout();
     push();
   });
@@ -533,20 +548,20 @@ function newTab(url, opts = {}) {
     const items = [];
     if (p.misspelledWord) {
       for (const word of (p.dictionarySuggestions || []).slice(0, 5)) items.push({ label: word, click: () => wc.replaceMisspelling(word) });
-      if (!p.dictionarySuggestions?.length) items.push({ label: "Brak podpowiedzi", enabled: false });
-      items.push({ label: "Dodaj „" + p.misspelledWord + "” do słownika", click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: "separator" });
+      if (!p.dictionarySuggestions?.length) items.push({ label: tr("Brak podpowiedzi"), enabled: false });
+      items.push({ label: "Dodaj „" + p.misspelledWord + tr("” do słownika"), click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: "separator" });
     }
     if (httpURL(p.linkURL))
       items.push({
-        label: "Otwórz w nowej karcie",
+        label: tr("Otwórz w nowej karcie"),
         click: () => {
           if (tabs.size < 32) newTab(p.linkURL, { background: true, priv: t.priv });
         },
       });
-    if (httpURL(p.srcURL) && p.mediaType === "image") items.push({ label: "Zapisz obraz…", click: () => wc.downloadURL(p.srcURL) });
-    else if (httpURL(p.srcURL)) items.push({ label: "Zapisz plik…", click: () => wc.downloadURL(p.srcURL) });
-    if (httpURL(p.linkURL)) items.push({ label: "Zapisz link jako…", click: () => wc.downloadURL(p.linkURL) });
-    items.push({ label: "Kopiuj", role: "copy" }, { label: "Wklej", role: "paste" }, { label: "Odśwież", click: () => wc.reload() });
+    if (httpURL(p.srcURL) && p.mediaType === "image") items.push({ label: tr("Zapisz obraz…"), click: () => wc.downloadURL(p.srcURL) });
+    else if (httpURL(p.srcURL)) items.push({ label: tr("Zapisz plik…"), click: () => wc.downloadURL(p.srcURL) });
+    if (httpURL(p.linkURL)) items.push({ label: tr("Zapisz link jako…"), click: () => wc.downloadURL(p.linkURL) });
+    items.push({ label: tr("Kopiuj"), role: "copy" }, { label: tr("Wklej"), role: "paste" }, { label: tr("Odśwież"), click: () => wc.reload() });
     Menu.buildFromTemplate(items).popup({ window: win });
   });
   wc.on("before-input-event", (e, i) => shortcut(wc, e, i));
@@ -638,7 +653,7 @@ function installRequestFilters(s = webSession) {
           const n = t.upgraded?.host === host && Date.now() - t.upgraded.at < 8000 ? t.upgraded.n + 1 : 1;
           // the https address sends us back to http: the site has no working https
           if (n > 2) {
-            t.error = "Ta strona nie ma bezpiecznego połączenia (HTTPS). Dane, które tu wpiszesz lub zobaczysz, mogą zostać podejrzane.";
+            t.error = tr("Ta strona nie ma bezpiecznego połączenia (HTTPS). Dane, które tu wpiszesz lub zobaczysz, mogą zostać podejrzane.");
             t.insecure = d.url;
             t.upgraded = null;
             layout();
@@ -717,7 +732,7 @@ function compileFilters(texts, resources) {
     worker.once("message", resolve);
     worker.once("error", reject);
     worker.once("exit", (code) => {
-      if (code) reject(Error("Kompilacja filtrów nie powiodła się"));
+      if (code) reject(Error(tr("Kompilacja filtrów nie powiodła się")));
     });
   });
 }
@@ -860,23 +875,23 @@ async function command(event, cmd, arg) {
       };
       const page = !!httpURL(t?.url);
       Menu.buildFromTemplate([
-        { label: "Nowa karta", accelerator: "CmdOrCtrl+T", click: () => (newTab(), focusAddress()) },
-        { label: "Nowa karta prywatna", accelerator: "CmdOrCtrl+Shift+N", click: () => (newTab(undefined, { priv: true }), focusAddress()) },
+        { label: tr("Nowa karta"), accelerator: "CmdOrCtrl+T", click: () => (newTab(), focusAddress()) },
+        { label: tr("Nowa karta prywatna"), accelerator: "CmdOrCtrl+Shift+N", click: () => (newTab(undefined, { priv: true }), focusAddress()) },
         { type: "separator" },
-        { label: "Zakładki", click: open("bookmarks") },
-        { label: "Historia", click: open("history") },
-        { label: "Pobrane", click: open("downloads") },
-        { label: "Hasła", click: open("passwords") },
+        { label: tr("Zakładki"), click: open("bookmarks") },
+        { label: tr("Historia"), click: open("history") },
+        { label: tr("Pobrane"), click: open("downloads") },
+        { label: tr("Hasła"), click: open("passwords") },
         { type: "separator" },
-        { label: "Tryb czytania", enabled: page, click: () => tab()?.wc.send("myhrome:reader") },
-        { label: "Przetłumacz na polski", enabled: page, click: () => translate(tab()) },
-        { label: "Pobierz wideo i audio", enabled: page, click: open("media") },
-        { label: "Znajdź na stronie", accelerator: "CmdOrCtrl+F", enabled: page, click: open("find") },
-        { label: "Drukuj…", accelerator: "CmdOrCtrl+P", enabled: page, click: () => tab()?.wc.print({}) },
-        { label: "Zapisz jako PDF…", enabled: page, click: () => savePdf(tab()) },
+        { label: tr("Tryb czytania"), enabled: page, click: () => tab()?.wc.send("myhrome:reader") },
+        { label: tr("Przetłumacz na polski"), enabled: page, click: () => translate(tab()) },
+        { label: tr("Pobierz wideo i audio"), enabled: page, click: open("media") },
+        { label: tr("Znajdź na stronie"), accelerator: "CmdOrCtrl+F", enabled: page, click: open("find") },
+        { label: tr("Drukuj…"), accelerator: "CmdOrCtrl+P", enabled: page, click: () => tab()?.wc.print({}) },
+        { label: tr("Zapisz jako PDF…"), enabled: page, click: () => savePdf(tab()) },
         { type: "separator" },
-        { label: "Ochrona witryny", enabled: page, click: open("settings") },
-        { label: "Ustawienia", accelerator: "CmdOrCtrl+,", click: open("settings") },
+        { label: tr("Ochrona witryny"), enabled: page, click: open("settings") },
+        { label: tr("Ustawienia"), accelerator: "CmdOrCtrl+,", click: open("settings") },
         { label: "O Myhrome", click: open("about") },
       ]).popup({ window: win });
       break;
@@ -900,15 +915,22 @@ async function command(event, cmd, arg) {
       } else if (key === "engine" && Number.isInteger(value) && value >= 0 && value < ENGINES.length) store.engine = value;
       else if (key === "lowMotion") store.lowMotion = !!value;
       else if (key === "httpsOnly") store.httpsOnly = !!value;
+      else if (key === "lang" && ["system", "pl", "en"].includes(value)) {
+        store.lang = value;
+        saveNow();
+        app.relaunch();
+        app.quit();
+        break;
+      }
       else if (key === "lock" && ["off", "passwords", "start"].includes(value)) {
         // changing or removing the lock needs the lock itself
-        if (store.lock !== "off" && !(await unlock("Zmień blokadę Myhrome"))) throw Error("Nie potwierdzono tożsamości.");
+        if (store.lock !== "off" && !(await unlock(tr("Zmień blokadę Myhrome")))) throw Error(tr("Nie potwierdzono tożsamości."));
         store.lock = value;
       }
       else if (key === "consentMode" && ["accept", "reject"].includes(value)) {
         store.consentMode = value;
         syncFilters();
-      } else throw Error("Nieznane ustawienie");
+      } else throw Error(tr("Nieznane ustawienie"));
       save();
       push();
       break;
@@ -944,7 +966,7 @@ async function command(event, cmd, arg) {
       break;
     case "go": {
       const url = address(arg, ENGINES[store.engine]?.[1]);
-      if (!url) throw Error("Nieprawidłowy lub nieobsługiwany adres.");
+      if (!url) throw Error(tr("Nieprawidłowy lub nieobsługiwany adres."));
       navigate(t, url);
       t?.wc.focus();
       break;
@@ -970,7 +992,7 @@ async function command(event, cmd, arg) {
       focusAddress();
       break;
     case "panel":
-      if (arg === "passwords" && panel !== "passwords" && !(await unlock("Pokaż zapisane hasła"))) throw Error("Nie potwierdzono tożsamości.");
+      if (arg === "passwords" && panel !== "passwords" && !(await unlock(tr("Pokaż zapisane hasła")))) throw Error(tr("Nie potwierdzono tożsamości."));
       panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about"].includes(arg) ? arg : "";
       layout();
       push();
@@ -989,7 +1011,7 @@ async function command(event, cmd, arg) {
       if (t?.media.has(arg) && t.media.get(arg).kind !== "stream") t.wc.downloadURL(arg);
       break;
     case "convert": {
-      if (!arg || typeof arg !== "object" || !t?.media.has(arg.url)) throw Error("Nie odnaleziono źródła w bieżącej karcie.");
+      if (!arg || typeof arg !== "object" || !t?.media.has(arg.url)) throw Error(tr("Nie odnaleziono źródła w bieżącej karcie."));
       await converter.add(t.media.get(arg.url), arg.mode, t.url);
       panel = "downloads";
       layout();
@@ -1022,7 +1044,7 @@ async function command(event, cmd, arg) {
       push();
       break;
     case "grab-page":
-      if (!httpURL(t?.url)) throw Error("Najpierw otwórz stronę z wideo.");
+      if (!httpURL(t?.url)) throw Error(tr("Najpierw otwórz stronę z wideo."));
       await grabber.add({ page: t.url, referer: t.url, audio: arg === "audio", title: t.title, manifests: streamsOf(t) });
       panel = "downloads";
       layout();
@@ -1057,7 +1079,7 @@ async function command(event, cmd, arg) {
       push();
       break;
     case "copy-password": {
-      if (!(await unlock("Skopiuj zapisane hasło"))) throw Error("Nie potwierdzono tożsamości.");
+      if (!(await unlock(tr("Skopiuj zapisane hasło")))) throw Error(tr("Nie potwierdzono tożsamości."));
       const l = store.logins.find((x) => x.id === arg);
       if (l && safeStorage.isEncryptionAvailable()) clipboard.writeText(safeStorage.decryptString(Buffer.from(l.secret, "base64")));
       break;
@@ -1084,7 +1106,7 @@ async function command(event, cmd, arg) {
           await shell.trashItem(d.file);
           downloads.delete(arg);
         } catch (e) {
-          d.error = "Nie udało się usunąć pliku: " + String(e?.message || e);
+          d.error = tr("Nie udało się usunąć pliku: ") + String(e?.message || e);
         }
       }
       push();
@@ -1165,13 +1187,13 @@ function translate(t) {
 }
 async function savePdf(t) {
   if (!t || !httpURL(t.url)) return;
-  const r = await dialog.showSaveDialog(win, { title: "Zapisz jako PDF", defaultPath: path.join(app.getPath("downloads"), (t.title || "strona").replace(/[\\/:*?"<>|]+/g, " ").slice(0, 80) + ".pdf"), filters: [{ name: "PDF", extensions: ["pdf"] }] });
+  const r = await dialog.showSaveDialog(win, { title: tr("Zapisz jako PDF"), defaultPath: path.join(app.getPath("downloads"), (t.title || tr("strona")).replace(/[\\/:*?"<>|]+/g, " ").slice(0, 80) + ".pdf"), filters: [{ name: "PDF", extensions: ["pdf"] }] });
   if (r.canceled || !r.filePath) return;
   try {
     fs.writeFileSync(r.filePath, await t.wc.printToPDF({ printBackground: true, preferCSSPageSize: true }));
     shell.showItemInFolder(r.filePath);
   } catch (e) {
-    dialog.showErrorBox("Zapis PDF", String(e?.message || e));
+    dialog.showErrorBox(tr("Zapis PDF"), String(e?.message || e));
   }
 }
 // Registers Myhrome as a browser for the current user (Windows shows it in Default apps), then opens that page.
@@ -1181,14 +1203,14 @@ function makeDefault() {
     open = '"' + exe + '" "%1"',
     base = "HKCU\\Software\\Clients\\StartMenuInternet\\Myhrome";
   const keys = [
-    ["HKCU\\Software\\Classes\\MyhromeHTML", "", "Dokument Myhrome"],
+    ["HKCU\\Software\\Classes\\MyhromeHTML", "", tr("Dokument Myhrome")],
     ["HKCU\\Software\\Classes\\MyhromeHTML\\DefaultIcon", "", exe + ",0"],
     ["HKCU\\Software\\Classes\\MyhromeHTML\\shell\\open\\command", "", open],
     [base, "", "Myhrome"],
     [base + "\\DefaultIcon", "", exe + ",0"],
     [base + "\\shell\\open\\command", "", '"' + exe + '"'],
     [base + "\\Capabilities", "ApplicationName", "Myhrome"],
-    [base + "\\Capabilities", "ApplicationDescription", "Przeglądarka bez reklam i wyskakujących okien"],
+    [base + "\\Capabilities", "ApplicationDescription", tr("Przeglądarka bez reklam i wyskakujących okien")],
     [base + "\\Capabilities", "ApplicationIcon", exe + ",0"],
     [base + "\\Capabilities\\URLAssociations", "http", "MyhromeHTML"],
     [base + "\\Capabilities\\URLAssociations", "https", "MyhromeHTML"],
@@ -1201,7 +1223,7 @@ function makeDefault() {
     for (const [key, name, value] of keys) execFileSync("reg", ["add", key, ...(name ? ["/v", name] : ["/ve"]), "/t", "REG_SZ", "/d", value, "/f"], { windowsHide: true });
     shell.openExternal("ms-settings:defaultapps?registeredAppUser=Myhrome");
   } catch (e) {
-    dialog.showErrorBox("Domyślna przeglądarka", String(e?.message || e));
+    dialog.showErrorBox(tr("Domyślna przeglądarka"), String(e?.message || e));
   }
 }
 function siteKey(origin) {
@@ -1235,7 +1257,7 @@ async function offerSave(t, origin, m) {
       if (safeStorage.decryptString(Buffer.from(same.secret, "base64")) === m.password) return;
     } catch {}
   }
-  const r = await dialog.showMessageBox(win, { type: "question", title: "Hasło", message: (same ? "Zaktualizować hasło dla " : "Zapisać hasło dla ") + host + "?", detail: m.username || "", buttons: [same ? "Zaktualizuj" : "Zapisz", "Nie teraz", "Nigdy dla tej strony"], defaultId: 0, cancelId: 1 });
+  const r = await dialog.showMessageBox(win, { type: "question", title: tr("Hasło"), message: (same ? tr("Zaktualizować hasło dla ") : tr("Zapisać hasło dla ")) + host + "?", detail: m.username || "", buttons: [same ? tr("Zaktualizuj") : tr("Zapisz"), tr("Nie teraz"), tr("Nigdy dla tej strony")], defaultId: 0, cancelId: 1 });
   if (r.response === 2) store.neverSave.push(host);
   if (r.response === 0) {
     const secret = safeStorage.encryptString(m.password).toString("base64");
@@ -1260,7 +1282,7 @@ app.on("second-instance", (_e, argv) => {
 app.whenReady().then(async () => {
   mark("appReady");
   store = load();
-  if (store.lock === "start" && !(await unlock("Odblokuj Myhrome"))) {
+  if (store.lock === "start" && !(await unlock(tr("Odblokuj Myhrome")))) {
     app.quit();
     return;
   }
@@ -1291,17 +1313,17 @@ app.whenReady().then(async () => {
       callback(true);
       return;
     }
-    const labels = { media: "kamerę lub mikrofon", geolocation: "lokalizację" };
+    const labels = { media: tr("kamerę lub mikrofon"), geolocation: tr("lokalizację") };
     try {
       const origin = new URL(details.requestingUrl || t.url).origin;
       const result = await dialog.showMessageBox(win, {
         type: "question",
-        buttons: ["Odmów", "Zezwól teraz"],
+        buttons: [tr("Odmów"), tr("Zezwól teraz")],
         defaultId: 0,
         cancelId: 0,
-        title: "Uprawnienie witryny",
+        title: tr("Uprawnienie witryny"),
         message: origin,
-        detail: "Strona prosi o " + labels[permission] + ".",
+        detail: tr("Strona prosi o ") + labels[permission] + ".",
       });
       if (result.response === 1) permissions.add(permission + "|" + origin);
       callback(result.response === 1);
@@ -1325,7 +1347,7 @@ app.whenReady().then(async () => {
       d = { id, item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), status: "progress", file: "", pausable: true };
     downloads.set(id, d);
     item.setSaveDialogOptions({
-      title: "Zapisz plik",
+      title: tr("Zapisz plik"),
       defaultPath: path.join(app.getPath("downloads"), nameFor("https://download.invalid/" + encodeURIComponent(item.getFilename()))),
     });
     item.on("updated", (_ev, state) => {
@@ -1352,8 +1374,8 @@ app.whenReady().then(async () => {
   // an ordinary Chrome identity: no "Electron" or app name for sites to single the browser out by
   const agent = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split(".")[0]}.0.0.0 Safari/537.36`;
   app.userAgentFallback = agent;
-  webSession.setUserAgent(agent, "pl-PL,pl,en-US,en");
-  privateSession.setUserAgent(agent, "pl-PL,pl,en-US,en");
+  webSession.setUserAgent(agent, LANG === "en" ? "en-US,en" : "pl-PL,pl,en-US,en");
+  privateSession.setUserAgent(agent, LANG === "en" ? "en-US,en" : "pl-PL,pl,en-US,en");
   // the window opens where and how it was closed: same place and size, maximized if it was
   const saved = store.window;
   const onScreen = saved && screen.getAllDisplays().some((d) => {
@@ -1411,9 +1433,9 @@ app.whenReady().then(async () => {
     if (pending) {
       const choice = dialog.showMessageBoxSync(win, {
         type: "question",
-        title: "Trwa pobieranie",
-        message: "Zamknąć Myhrome i przerwać bieżące pobieranie?",
-        buttons: ["Zostań", "Zamknij"],
+        title: tr("Trwa pobieranie"),
+        message: tr("Zamknąć Myhrome i przerwać bieżące pobieranie?"),
+        buttons: [tr("Zostań"), tr("Zamknij")],
         defaultId: 0,
         cancelId: 0,
       });
@@ -1436,7 +1458,7 @@ app.whenReady().then(async () => {
   ipcMain.handle("browser:command", command);
   function guest(e) {
     const t = wcTab(e.sender.id);
-    if (!t || t !== tab() || !httpURL(e.senderFrame?.url)) throw Error("Nieaktywna karta.");
+    if (!t || t !== tab() || !httpURL(e.senderFrame?.url)) throw Error(tr("Nieaktywna karta."));
     return t;
   }
   ipcMain.handle("record-begin", (e, m) => recorder.begin(guest(e).wc, e.senderFrame, m));
@@ -1476,25 +1498,25 @@ app.whenReady().then(async () => {
   ipcMain.handle("myhrome:save-image", (e, m) => {
     const t = wcTab(e.sender.id);
     const url = String(m?.url || "");
-    if (!t || !(httpURL(url) || /^data:image\//i.test(url))) throw Error("Tego obrazu nie da się zapisać.");
+    if (!t || !(httpURL(url) || /^data:image\//i.test(url))) throw Error(tr("Tego obrazu nie da się zapisać."));
     t.wc.downloadURL(url);
   });
   ipcMain.handle("myhrome:fetch-image", async (e, url) => {
     const t = wcTab(e.sender.id);
-    if (!t) throw Error("Brak karty.");
+    if (!t) throw Error(tr("Brak karty."));
     if (/^data:image\//i.test(url)) return url;
-    if (!httpURL(url)) throw Error("Tego obrazu nie da się skopiować.");
+    if (!httpURL(url)) throw Error(tr("Tego obrazu nie da się skopiować."));
     const r = await t.wc.session.fetch(url, { headers: { Referer: e.senderFrame?.url || t.url } });
-    if (!r.ok) throw Error("Źródło odrzuciło pobranie obrazu (" + r.status + ").");
+    if (!r.ok) throw Error(tr("Źródło odrzuciło pobranie obrazu (") + r.status + ").");
     const type = (r.headers.get("content-type") || "image/png").split(";")[0];
     const bytes = Buffer.from(await r.arrayBuffer());
-    if (bytes.length > 40 * 1024 * 1024) throw Error("Obraz jest zbyt duży.");
+    if (bytes.length > 40 * 1024 * 1024) throw Error(tr("Obraz jest zbyt duży."));
     return "data:" + type + ";base64," + bytes.toString("base64");
   });
   ipcMain.handle("myhrome:clip-image", (_e, png) => {
     const { nativeImage } = require("electron");
     const img = nativeImage.createFromDataURL(String(png || ""));
-    if (img.isEmpty()) throw Error("Nie udało się skopiować obrazu.");
+    if (img.isEmpty()) throw Error(tr("Nie udało się skopiować obrazu."));
     clipboard.writeImage(img);
   });
   ipcMain.on("myhrome:open-tab", (e, url) => {
@@ -1549,14 +1571,14 @@ app.whenReady().then(async () => {
       panel = "downloads";
       layout();
       push();
-      return audio ? "Pobieram dźwięk. Postęp w panelu Pobieranie." : "Pobieram wideo. Postęp w panelu Pobieranie.";
+      return audio ? tr("Pobieram dźwięk. Postęp w panelu Pobieranie.") : tr("Pobieram wideo. Postęp w panelu Pobieranie.");
     }
     const url = httpURL(m.url);
-    if (!url) throw Error("Nieobsługiwany adres materiału.");
+    if (!url) throw Error(tr("Nieobsługiwany adres materiału."));
     const kind = m.stream ? "stream" : mediaKind(url) || (m.audio ? "audio" : "video");
     if (m.only || kind === "stream") {
       await converter.add({ url, kind }, m.only ? "mp3" : "original", frameUrl);
-      return "Zapisuję. Postęp w panelu Pobieranie.";
+      return tr("Zapisuję. Postęp w panelu Pobieranie.");
     }
     t.wc.downloadURL(url);
   });

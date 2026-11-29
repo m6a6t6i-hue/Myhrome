@@ -1,4 +1,5 @@
 'use strict';
+const { tr } = require('./i18n.cjs');
 // Filter list download and compilation shared by the build tool and the desktop "update lists" action.
 const spec = require('./lists.json');
 
@@ -7,15 +8,15 @@ const MAX_LIST = 16 * 1024 * 1024;
 function sameFolder(base, name) {
   const u = new URL(name, base);
   const b = new URL(base);
-  if (u.origin !== b.origin) throw Error('Odrzucono dołączenie spoza źródła listy: ' + name);
+  if (u.origin !== b.origin) throw Error(tr('Odrzucono dołączenie spoza źródła listy: ') + name);
   return u.href;
 }
 
 async function download(fetch, url, timeout = 30000) {
   const r = await fetch(url, { signal: AbortSignal.timeout(timeout) });
-  if (!r.ok) throw Error('Nie udało się pobrać ' + url + ' (' + r.status + ')');
+  if (!r.ok) throw Error(tr('Nie udało się pobrać ') + url + ' (' + r.status + ')');
   const text = await r.text();
-  if (text.length > MAX_LIST) throw Error('Lista jest zbyt duża: ' + url);
+  if (text.length > MAX_LIST) throw Error(tr('Lista jest zbyt duża: ') + url);
   return text;
 }
 
@@ -24,7 +25,7 @@ async function fetchList(fetch, url, depth = 0, seen = new Set()) {
   if (seen.has(url) || depth > 3) return '';
   seen.add(url);
   const text = await download(fetch, url);
-  if (depth === 0 && !/^\s*(\[Adblock|!)/.test(text)) throw Error('Odrzucono nieprawidłową listę filtrów: ' + url);
+  if (depth === 0 && !/^\s*(\[Adblock|!)/.test(text)) throw Error(tr('Odrzucono nieprawidłową listę filtrów: ') + url);
   const out = [];
   for (const line of text.split(/\r?\n/)) {
     const m = /^!#include\s+(\S+)/.exec(line);

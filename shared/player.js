@@ -12,6 +12,7 @@
 //   openTab?(url)
 // }
 const { enterFullscreen } = require('./fs-controls.cjs');
+const { tr } = require('./i18n.cjs');
 function installPlayer(host) {
   let menu = null,
     box = null,
@@ -105,20 +106,20 @@ function installPlayer(host) {
     const web = /^https?:/i.test(img.url),
       data = /^data:image\//i.test(img.url);
     open(x, y, () => {
-      if (host.saveImage) item('⇩', 'Zapisz obraz', () => host.saveImage({ url: img.url, page: location.href }), !web && !data);
-      if (host.copyImage) item('⧉', 'Kopiuj obraz', () => host.copyImage(img.url));
-      if (host.openTab && web) item('↗', 'Otwórz obraz w nowej karcie', () => host.openTab(img.url));
+      if (host.saveImage) item('⇩', tr('Zapisz obraz'), () => host.saveImage({ url: img.url, page: location.href }), !web && !data);
+      if (host.copyImage) item('⧉', tr('Kopiuj obraz'), () => host.copyImage(img.url));
+      if (host.openTab && web) item('↗', tr('Otwórz obraz w nowej karcie'), () => host.openTab(img.url));
       if (web)
-        item('🔗', 'Kopiuj adres obrazu', async () => {
+        item('🔗', tr('Kopiuj adres obrazu'), async () => {
           await navigator.clipboard.writeText(img.url);
-          return 'Skopiowano adres obrazu.';
+          return tr('Skopiowano adres obrazu.');
         });
       if (link) {
         line();
-        if (host.openTab) item('↗', 'Otwórz link w nowej karcie', () => host.openTab(link));
-        item('🔗', 'Kopiuj adres linku', async () => {
+        if (host.openTab) item('↗', tr('Otwórz link w nowej karcie'), () => host.openTab(link));
+        item('🔗', tr('Kopiuj adres linku'), async () => {
           await navigator.clipboard.writeText(link);
-          return 'Skopiowano adres linku.';
+          return tr('Skopiowano adres linku.');
         });
       }
     });
@@ -203,7 +204,7 @@ function installPlayer(host) {
   }
 
   async function download(v, only, x, y) {
-    if (v.mediaKeys) throw Error('Ten materiał jest chroniony DRM. Pobieranie ani nagrywanie nie są możliwe.');
+    if (v.mediaKeys) throw Error(tr('Ten materiał jest chroniony DRM. Pobieranie ani nagrywanie nie są możliwe.'));
     const audio = v.matches('audio');
     const url = source(v);
     if (url) return host.save({ url, audio, only, page: location.href });
@@ -212,19 +213,19 @@ function installPlayer(host) {
     if (list.length === 1) return host.save({ url: list[0], audio, only, stream: true, page: location.href });
     open(x, y, () => {
       if (list.length) {
-        note('Wybierz strumień:');
+        note(tr('Wybierz strumień:'));
         for (const u of list) {
           let label = u;
           try {
             const p = new URL(u);
-            label = (p.pathname.split('/').pop() || 'strumień') + ' · ' + p.hostname;
+            label = (p.pathname.split('/').pop() || tr('strumień')) + ' · ' + p.hostname;
           } catch {}
           item('⇩', label, () => host.save({ url: u, audio, only, stream: true, page: location.href }));
         }
       } else {
-        note('Ta strona nie udostępnia pliku z tym materiałem. Możesz go nagrać podczas odtwarzania.');
-        item('●', 'Nagraj od tego miejsca', () => host.record(v, only || audio));
-        item('⏮', 'Nagraj od początku', () => fromStart(v, only || audio));
+        note(tr('Ta strona nie udostępnia pliku z tym materiałem. Możesz go nagrać podczas odtwarzania.'));
+        item('●', tr('Nagraj od tego miejsca'), () => host.record(v, only || audio));
+        item('⏮', tr('Nagraj od początku'), () => fromStart(v, only || audio));
       }
     });
   }
@@ -240,25 +241,25 @@ function installPlayer(host) {
     const url = source(v);
     open(x, y, () => {
       if (!audio)
-        item('⛶', document.fullscreenElement === v ? 'Zamknij pełny ekran' : 'Odtwórz na pełnym ekranie', async () => {
+        item('⛶', document.fullscreenElement === v ? tr('Zamknij pełny ekran') : tr('Odtwórz na pełnym ekranie'), async () => {
           if (document.fullscreenElement === v) return document.exitFullscreen();
           if (v.paused) v.play().catch(() => {});
           await enterFullscreen(v).catch(() => {
-            throw Error('Odtwarzacz nie pozwala na pełny ekran.');
+            throw Error(tr('Odtwarzacz nie pozwala na pełny ekran.'));
           });
         });
-      item(v.paused ? '▶' : '❚❚', v.paused ? 'Odtwórz' : 'Wstrzymaj', () => (v.paused ? v.play() : v.pause()));
+      item(v.paused ? '▶' : '❚❚', v.paused ? tr('Odtwórz') : tr('Wstrzymaj'), () => (v.paused ? v.play() : v.pause()));
       line();
-      item('⇩', audio ? 'Pobierz dźwięk' : 'Pobierz wideo', () => download(v, false, x, y));
-      if (!audio) item('♪', 'Pobierz sam dźwięk' + (host.audioFormat ? ' (' + host.audioFormat + ')' : ''), () => download(v, true, x, y));
+      item('⇩', audio ? tr('Pobierz dźwięk') : tr('Pobierz wideo'), () => download(v, false, x, y));
+      if (!audio) item('♪', tr('Pobierz sam dźwięk') + (host.audioFormat ? ' (' + host.audioFormat + ')' : ''), () => download(v, true, x, y));
       line();
-      item('●', 'Nagraj od tego miejsca', () => host.record(v, audio));
-      item('⏮', 'Nagraj od początku', () => fromStart(v, audio));
+      item('●', tr('Nagraj od tego miejsca'), () => host.record(v, audio));
+      item('⏮', tr('Nagraj od początku'), () => fromStart(v, audio));
       if (url) {
         line();
-        item('⧉', 'Kopiuj adres ' + (audio ? 'dźwięku' : 'wideo'), async () => {
+        item('⧉', tr('Kopiuj adres ') + (audio ? tr('dźwięku') : tr('wideo')), async () => {
           await navigator.clipboard.writeText(url);
-          return 'Skopiowano adres.';
+          return tr('Skopiowano adres.');
         });
       }
     });
