@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
     void lockStart(){if(!"start".equals(lockMode())||!secureDevice()||authenticating)return;boolean due=coldStart||(backgroundAt>0&&SystemClock.elapsedRealtime()-backgroundAt>60_000);coldStart=false;backgroundAt=0;if(!due)return;
         if(lockCover==null){lockCover=new FrameLayout(this);lockCover.setBackgroundColor(BG);lockCover.setClickable(true);LinearLayout box=vertical();box.setGravity(Gravity.CENTER);ImageView logo=new ImageView(this);logo.setImageResource(getApplicationInfo().icon);box.addView(logo,new LinearLayout.LayoutParams(dp(72),dp(72)));TextView t=label(L.t("Myhrome jest zablokowany"),17,TEXT);t.setPadding(0,dp(18),0,dp(18));box.addView(t);TextView go=label(L.t("Odblokuj"),16,ACCENT);go.setPadding(dp(24),dp(12),dp(24),dp(12));go.setBackground(background(RAISED,22));go.setOnClickListener(v->promptCover());box.addView(go);lockCover.addView(box,new FrameLayout.LayoutParams(-1,-1));((ViewGroup)getWindow().getDecorView()).addView(lockCover,new ViewGroup.LayoutParams(-1,-1));}
         promptCover();}
-    void promptCover(){unlockedUntil=0;unlock(L.t("Odblokuj Myhrome"),()->{if(lockCover!=null){((ViewGroup)getWindow().getDecorView()).removeView(lockCover);lockCover=null;}},null);}
+    void promptCover(){unlockedUntil=0;unlock(L.t("Odblokuj Myhrome"),()->{if(lockCover!=null){((ViewGroup)getWindow().getDecorView()).removeView(lockCover);lockCover=null;showPendingUpdate();}},null);}
     @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("myhrome",MODE_PRIVATE);Vault.migrate(prefs,"history","bookmarks","tabs","downloads");if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(!"start".equals(lockMode()));lowMotion=prefs.getBoolean("lowMotion",false);try{history=new JSONArray(Vault.read(prefs,"history","[]"));bookmarks=new JSONArray(Vault.read(prefs,"bookmarks","[]"));}catch(Exception ignored){}
         dark=wantsDark(getResources().getConfiguration());
         fastest();catchCrashes();main.postDelayed(this::reportCrash,1500);
@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
         syncHub=new SyncHub(this,deviceId(),Build.MANUFACTURER.equalsIgnoreCase("samsung")?"Galaxy "+Build.MODEL:Build.MODEL,syncHost);main.postDelayed(()->{if(!isDestroyed())syncHub.start();},1500);
         String launch=getIntent().getDataString();if(MediaRules.http(launch))newTab(launch);else{try{JSONArray savedTabs=new JSONArray(Vault.read(prefs,"tabs","[]"));try{notes=new JSONObject(Vault.read(prefs,"notes","{}"));}catch(Exception e){notes=new JSONObject();}for(int i=0;i<savedTabs.length()&&tabs.size()<15;i++){String entry=savedTabs.optString(i);if(entry.startsWith("note:")&&notes.has(entry.substring(5)))openNote(entry.substring(5));else if(MediaRules.http(entry))newTab(entry);}}catch(Exception ignored){}if(tabs.isEmpty())newTab(null);}
         if(getIntent().getBooleanExtra("downloads",false))main.postDelayed(this::showDownloads,500);
+        main.postDelayed(()->checkUpdates(false,null),2500);
     }
     void buildUi(){root=vertical();root.setFocusableInTouchMode(true);root.setBackgroundColor(BG);setContentView(root);
         root.setOnApplyWindowInsetsListener((view,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());view.setPadding(bars.left,bars.top,bars.right,bars.bottom);}else view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;});
@@ -263,7 +264,7 @@ public class MainActivity extends Activity {
         valueRow(wipe,L.t("Cookies i dane stron"),L.t("Wylogujesz się ze wszystkich stron"),null,()->confirm(L.t("Wyczyścić cookies i dane stron?"),L.t("Zostaniesz wylogowany ze wszystkich stron."),L.t("Wyczyść"),()->{runtime.getStorageController().clearData(StorageController.ClearFlags.ALL);toast(L.t("Dane stron wyczyszczone"));}));
         LinearLayout app=section(list,"Myhrome");
         valueRow(app,L.t("Domyślna przeglądarka"),null,isDefaultBrowser()?L.t("tak"):L.t("nie"),()->{dialog.dismiss();makeDefault();});
-        valueRow(app,"O aplikacji",null,"0.3",()->{dialog.dismiss();showAbout();});}
+        valueRow(app,L.t("O aplikacji"),null,installedVersion(),()->{dialog.dismiss();showAbout();});}
     void settingRow(LinearLayout list,String title,String value,Runnable run){LinearLayout row=vertical();row.setPadding(dp(4),dp(12),dp(4),dp(12));ripple(row);TextView a=label(title,16,TEXT);TextView b=label(value,13,MUTED);row.addView(a);row.addView(b);row.setOnClickListener(v->run.run());list.addView(row,new LinearLayout.LayoutParams(-1,-2));}
     LinearLayout section(LinearLayout list,String title){TextView h=label(title,13,ACCENT);h.setTypeface(null,Typeface.BOLD);h.setPadding(dp(6),dp(list.getChildCount()==0?2:20),0,dp(8));list.addView(h);
         LinearLayout card=vertical();card.setBackground(background(dark?0xff252629:0xfff2f4f6,0));list.addView(card,new LinearLayout.LayoutParams(-1,-2));return card;}
@@ -463,6 +464,37 @@ public class MainActivity extends Activity {
         // never taller than the screen: the list scrolls instead
         box.measure(View.MeasureSpec.makeMeasureSpec(dp(284),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));int room=root.getHeight()-dp(16);if(room>0&&box.getMeasuredHeight()>room)pop.setHeight(room);
         pop.showAsDropDown(menuButton,0,-menuButton.getHeight(),Gravity.END);}
+    private static boolean startupUpdateChecked;
+    private boolean updateChecking,updateResumed;
+    private UpdateCheck.Result pendingUpdate;
+    private Dialog pendingUpdateParent;
+    private AlertDialog updateDialog;
+    String installedVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "";}}
+    void checkUpdates(boolean manual,Dialog parent){
+        if(isFinishing()||isDestroyed()||updateChecking||(updateDialog!=null&&updateDialog.isShowing()))return;
+        if(!manual){if(startupUpdateChecked)return;startupUpdateChecked=true;}
+        if(manual)toast(L.t("Sprawdzam aktualizacje…"));
+        updateChecking=true;String local=installedVersion();
+        new Thread(()->{
+            UpdateCheck.Result result;
+            try{result=UpdateCheck.check(local);}catch(Exception e){result=new UpdateCheck.Result("error",null);}
+            final UpdateCheck.Result r=result;
+            main.post(()->{updateChecking=false;if(isFinishing()||isDestroyed())return;
+                if("available".equals(r.status)){pendingUpdate=r;pendingUpdateParent=parent;showPendingUpdate();}
+                else if(manual&&updateResumed){String msg=L.t("current".equals(r.status)?"Masz aktualną wersję.":"building".equals(r.status)?"Nowe wydanie jest jeszcze przygotowywane. Spróbuj później.":"Nie udało się sprawdzić aktualizacji. Spróbuj ponownie.");new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Aktualizacja Myhrome")).setMessage(msg).setPositiveButton("OK",null).show();}
+            });
+        },"Myhrome update check").start();
+    }
+    void showPendingUpdate(){
+        if(pendingUpdate==null||!updateResumed||lockCover!=null||authenticating||isFinishing()||isDestroyed()||(updateDialog!=null&&updateDialog.isShowing()))return;
+        UpdateCheck.Result r=pendingUpdate;Dialog parent=pendingUpdateParent;
+        if(!hasWindowFocus()&&(parent==null||!parent.isShowing()))return;
+        pendingUpdate=null;pendingUpdateParent=null;
+        updateDialog=new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Dostępna jest nowa wersja")).setMessage(installedVersion()+" → "+r.version)
+            .setNegativeButton(L.t("Później"),null).setPositiveButton(L.t("Przejdź do pobrania"),(d,w)->{if(parent!=null&&parent.isShowing())parent.dismiss();newTab(UpdateCheck.PAGE);}).create();
+        updateDialog.setOnDismissListener(d->updateDialog=null);updateDialog.show();
+    }
+    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)showPendingUpdate();}
     // About: who made it and what it is, then a live look at what the browser is using right now
     void showAbout(){LinearLayout list=vertical();Dialog dialog=sheet("O aplikacji",list,0);
         LinearLayout top=horizontal();top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(dp(4),0,0,dp(14));ImageView logo=new ImageView(this);logo.setImageResource(getApplicationInfo().icon);top.addView(logo,new LinearLayout.LayoutParams(dp(56),dp(56)));
@@ -470,6 +502,7 @@ public class MainActivity extends Activity {
         String ver="0.3";long build=0;try{android.content.pm.PackageInfo pi=getPackageManager().getPackageInfo(getPackageName(),0);ver=pi.versionName;build=pi.getLongVersionCode();}catch(Exception ignored){}
         LinearLayout prog=section(list,L.t("Program"));
         infoRow(prog,L.t("Wersja"),ver+" (build "+build+")");
+        valueRow(prog,L.t("Sprawdź aktualizacje"),null,"›",()->checkUpdates(true,dialog));
         infoRow(prog,L.t("Autor"),L.t("Mateusz Kanik"));
         valueRow(prog,L.t("Strona"),null,"kanik.dev",()->{dialog.dismiss();newTab("https://kanik.dev");});valueRow(prog,L.t("Kod źródłowy"),L.t("Licencja GPLv3"),"GitHub",()->{dialog.dismiss();newTab("https://github.com/m6a6t6i-hue/Myhrome");});
         String gecko="?";try{gecko=org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION;}catch(Throwable ignored){}
@@ -744,7 +777,7 @@ public class MainActivity extends Activity {
     void toast(String text){if(!isDestroyed())Toast.makeText(this,text,Toast.LENGTH_SHORT).show();}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(MediaRules.http(intent.getDataString()))newTab(intent.getDataString());if(intent.getBooleanExtra("downloads",false))showDownloads();}
     @Override public void onBackPressed(){if(top.getVisibility()==View.GONE&&current!=null){current.session.exitFullScreen();return;}if(current!=null&&current.canBack)current.session.goBack();else if(tabs.size()>1)close(current);else super.onBackPressed();}
-    @Override protected void onPause(){super.onPause();if(!authenticating)backgroundAt=SystemClock.elapsedRealtime();saveTabs();if(current!=null)current.session.setActive(false);}
-    @Override protected void onResume(){super.onResume();lockStart();if(current!=null)current.session.setActive(true);}
-    @Override protected void onDestroy(){if(downloadsDialog!=null)downloadsDialog.dismiss();if(syncHub!=null)syncHub.stop();MediaService.controls=null;MediaService.end(this);unregisterReceiver(captureState);stopCapture();saveTabs();if(fileResult!=null&&filePrompt!=null)fileResult.complete(filePrompt.dismiss());if(web.getSession()!=null)web.releaseSession();for(Tab t:tabs)t.session.close();tabs.clear();if(ublock!=null)ublock.setMessageDelegate(null,"myhrome_shield");if(shieldPort!=null)shieldPort.disconnect();main.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override protected void onPause(){updateResumed=false;super.onPause();if(!authenticating)backgroundAt=SystemClock.elapsedRealtime();saveTabs();if(current!=null)current.session.setActive(false);}
+    @Override protected void onResume(){super.onResume();updateResumed=true;lockStart();if(current!=null)current.session.setActive(true);main.post(this::showPendingUpdate);}
+    @Override protected void onDestroy(){if(updateDialog!=null)updateDialog.dismiss();if(downloadsDialog!=null)downloadsDialog.dismiss();if(syncHub!=null)syncHub.stop();MediaService.controls=null;MediaService.end(this);unregisterReceiver(captureState);stopCapture();saveTabs();if(fileResult!=null&&filePrompt!=null)fileResult.complete(filePrompt.dismiss());if(web.getSession()!=null)web.releaseSession();for(Tab t:tabs)t.session.close();tabs.clear();if(ublock!=null)ublock.setMessageDelegate(null,"myhrome_shield");if(shieldPort!=null)shieldPort.disconnect();main.removeCallbacksAndMessages(null);super.onDestroy();}
 }

@@ -614,6 +614,7 @@ async function renderAbout(body) {
     if (!a || state?.panel !== "about") return;
     if (!prog.childElementCount) {
       row(prog, tr("Wersja"), null, a.version);
+      row(prog, tr("Sprawdź aktualizacje"), null, "›", () => cmd("check-update"));
       row(prog, tr("Autor"), null, "Mateusz Kanik");
       row(prog, tr("Strona"), null, "kanik.dev  ›", () => cmd("open-new", "https://kanik.dev"));
       row(prog, tr("Kod źródłowy"), tr("Licencja GPLv3"), "GitHub  ›", () => cmd("open-new", "https://github.com/m6a6t6i-hue/Myhrome"));

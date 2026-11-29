@@ -35,6 +35,7 @@ const LANG = LANG_PICK !== "system" ? LANG_PICK : /^pl/i.test((app.getPreferredS
 globalThis.__myhromeLang = LANG;
 app.commandLine.appendSwitch("lang", LANG === "en" ? "en-US" : "pl");
 const { tr } = require("./i18n.cjs");
+const updateCheck = require("./update-check.cjs");
 const { httpURL, address, mediaKind, blocked, nameFor, stripTracking } = require("./core.cjs");
 const { createConverter, ffmpegPath } = require("./media.cjs");
 const { createGrabber } = require("./grab.cjs");
@@ -988,6 +989,8 @@ async function command(event, cmd, arg) {
       break;
     case "about":
       return about();
+    case "check-update":
+      return checkForUpdate(true);
     case "insecure":
       if (t?.insecure) {
         const u = t.insecure;
@@ -1200,6 +1203,25 @@ async function command(event, cmd, arg) {
       throw Error("Unknown command");
   }
   return null;
+}
+// Version check is independent of page filters, cookies and downloads.
+let checkingUpdate=false;
+async function checkForUpdate(manual=false){
+  if(checkingUpdate||!win||win.isDestroyed())return;
+  checkingUpdate=true;
+  const current=require("../package.json").version;
+  try {
+    let result;
+    try{result=await updateCheck.check(current);}catch{result={status:"error"};}
+    if(!win||win.isDestroyed())return;
+    if(result.status==="available"){
+      const answer=await dialog.showMessageBox(win,{type:"info",title:tr("Aktualizacja Myhrome"),message:tr("Dostępna jest nowa wersja"),detail:current+" → "+result.version,buttons:[tr("Później"),tr("Przejdź do pobrania")],defaultId:1,cancelId:0});
+      if(answer.response===1&&win&&!win.isDestroyed())newTab(updateCheck.PAGE);
+    }else if(manual){
+      const message=tr(result.status==="current"?"Masz aktualną wersję.":result.status==="building"?"Nowe wydanie jest jeszcze przygotowywane. Spróbuj później.":"Nie udało się sprawdzić aktualizacji. Spróbuj ponownie.");
+      await dialog.showMessageBox(win,{type:"info",title:tr("Aktualizacja Myhrome"),message,buttons:[tr("OK")]});
+    }
+  }finally{checkingUpdate=false;}
 }
 // --- about: what the browser is and what it uses right now
 let diskCache = { at: 0, bytes: 0 };
@@ -1668,6 +1690,7 @@ app.whenReady().then(async () => {
   win.loadFile(path.join(__dirname, "index.html"));
   win.webContents.once("did-finish-load", () => {
     mark("uiReady");
+    setTimeout(()=>{if(win&&!win.isDestroyed())void checkForUpdate(false).catch(()=>{});},2500);
     newTab(undefined, { instant: true });
     focusAddress();
     const urls = [...store.session];

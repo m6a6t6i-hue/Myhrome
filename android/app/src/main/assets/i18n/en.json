@@ -578,5 +578,16 @@
  "Ukończone": "Completed",
  "Brak pobrań": "No downloads",
  "Anulowanie…": "Cancelling…",
- "Zapisywanie pliku…": "Saving file…"
+ "Zapisywanie pliku…": "Saving file…",
+ "O aplikacji": "About",
+ "Sprawdź aktualizacje": "Check for updates",
+ "Sprawdzam aktualizacje…": "Checking for updates…",
+ "Aktualizacja Myhrome": "Myhrome update",
+ "Dostępna jest nowa wersja": "A new version is available",
+ "Później": "Later",
+ "Przejdź do pobrania": "Go to download",
+ "Masz aktualną wersję.": "You are up to date.",
+ "Nowe wydanie jest jeszcze przygotowywane. Spróbuj później.": "A new release is still being prepared. Try again later.",
+ "Nie udało się sprawdzić aktualizacji. Spróbuj ponownie.": "Could not check for updates. Try again.",
+ "OK": "OK"
 }
