@@ -196,7 +196,21 @@ function render(s) {
   $("star").classList.toggle("on", s.bookmarks.some((x) => x.url === t?.url));
   $("star").hidden = !t?.url;
   document.body.classList.toggle("loading", !!t?.loading);
-  $("downloads").hidden = !s.downloads.length;
+  // always there; a ring shows the progress of everything being downloaded
+  const running = s.downloads.filter((d) => ["progress", "progressing", "queued", "paused"].includes(d.status));
+  const dl = $("downloads");
+  const known = running.filter((d) => d.total > 0);
+  const share = known.length ? known.reduce((a, d) => a + d.received, 0) / known.reduce((a, d) => a + d.total, 0) : 0;
+  const wasBusy = dl.classList.contains("busy");
+  dl.classList.toggle("busy", running.length > 0);
+  dl.classList.toggle("unknown", running.length > 0 && !known.length);
+  dl.querySelector(".ring-arc").style.strokeDashoffset = String(100 - Math.round(Math.min(1, share) * 100));
+  dl.title = running.length ? "Pobieranie: " + (known.length ? Math.round(share * 100) + "%" : running.length + " w toku") : "Pobrane";
+  if (wasBusy && !running.length) {
+    dl.classList.remove("done");
+    void dl.offsetWidth;
+    dl.classList.add("done");
+  }
   $("blend").style.right = s.panel ? "340px" : "0";
   $("dcount").textContent = s.downloads.filter((d) => ["progress", "progressing", "queued", "paused"].includes(d.status)).length || "";
   $("side").hidden = !s.panel;
@@ -500,6 +514,21 @@ function when(iso) {
   return d && !isNaN(d) ? d.toLocaleDateString("pl-PL", { day: "numeric", month: "short", year: "numeric" }) : "wbudowane";
 }
 function renderSettings(body) {
+  const t = active();
+  if (t?.url) {
+    let host = "";
+    try {
+      host = new URL(t.url).hostname;
+    } catch {}
+    const site = group(body, "Ta strona");
+    const head = node("div", null, "site");
+    const label = node("span", null, "t");
+    label.append(node("b", host), node("small", state.shield === "lists" ? "zablokowane: reklamy, trackery, nakładki" : "zablokowane (filtry podstawowe)"));
+    head.append(node("span", String(t.count || 0), "stat"), label);
+    site.append(head);
+    toggle(site, "Ochrona", "Blokowanie reklam i trackerów na tej stronie", !t.allowed, () => cmd("toggle-site"));
+    toggle(site, "Okno cookies", "Pokazuj okno zgód zamiast obsługi w tle", !!state.manual, () => cmd("cookies"));
+  }
   const look = group(body, "Wygląd");
   choice(look, "Motyw", [["system", "Jak w systemie"], ["light", "Jasny"], ["dark", "Ciemny"]], state.theme, (v) => cmd("set", { key: "theme", value: v }));
   toggle(look, "Animacje", "Przejścia między kartami i panelami", !state.lowMotion, (on) => cmd("set", { key: "lowMotion", value: !on }));

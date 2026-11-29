@@ -143,6 +143,11 @@ final class Glyph extends Drawable {
                 p.addCircle(12, 18.5f, .9f, Path.Direction.CW);
                 break;
             case "close": line(p, 6, 6, 18, 18); line(p, 18, 6, 6, 18); break;
+            case "copy":
+                // front sheet and the corner of the one behind it
+                round(p, 8.5f, 8.5f, 20, 20, 2.2f);
+                p.moveTo(15.5f, 5.5f); p.cubicTo(15.5f, 4.4f, 14.6f, 3.5f, 13.5f, 3.5f); p.lineTo(5.7f, 3.5f); p.cubicTo(4.5f, 3.5f, 3.5f, 4.5f, 3.5f, 5.7f); p.lineTo(3.5f, 13.5f); p.cubicTo(3.5f, 14.6f, 4.4f, 15.5f, 5.5f, 15.5f);
+                break;
             case "check": line(p, 5, 12.5f, 10, 17.5f, 19, 7); break;
             default: break;
         }

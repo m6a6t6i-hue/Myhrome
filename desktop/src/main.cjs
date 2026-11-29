@@ -1,5 +1,5 @@
 "use strict";
-const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, nativeTheme, safeStorage, clipboard } = require("electron");
+const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, nativeTheme, safeStorage, clipboard, screen } = require("electron");
 // day / night follows the system; pages see the same through prefers-color-scheme
 nativeTheme.themeSource = "system";
 function titleBar() {
@@ -96,6 +96,7 @@ function load() {
       } catch {}
     return {
       lock: ["off", "passwords", "start"].includes(s.lock) ? s.lock : "passwords",
+      window: s.window && [s.window.x, s.window.y, s.window.width, s.window.height].every(Number.isFinite) ? s.window : null,
       bookmarks: Array.isArray(s.bookmarks) ? s.bookmarks.slice(0, 1000) : [],
       history: Array.isArray(s.history) ? s.history.slice(0, 300) : [],
       allow: Array.isArray(s.allow) ? s.allow.filter((x) => typeof x === "string").slice(0, 1000) : [],
@@ -874,6 +875,7 @@ async function command(event, cmd, arg) {
         { label: "Drukuj…", accelerator: "CmdOrCtrl+P", enabled: page, click: () => tab()?.wc.print({}) },
         { label: "Zapisz jako PDF…", enabled: page, click: () => savePdf(tab()) },
         { type: "separator" },
+        { label: "Ochrona witryny", enabled: page, click: open("settings") },
         { label: "Ustawienia", accelerator: "CmdOrCtrl+,", click: open("settings") },
         { label: "O Myhrome", click: open("about") },
       ]).popup({ window: win });
@@ -1352,10 +1354,16 @@ app.whenReady().then(async () => {
   app.userAgentFallback = agent;
   webSession.setUserAgent(agent, "pl-PL,pl,en-US,en");
   privateSession.setUserAgent(agent, "pl-PL,pl,en-US,en");
+  // the window opens where and how it was closed: same place and size, maximized if it was
+  const saved = store.window;
+  const onScreen = saved && screen.getAllDisplays().some((d) => {
+    const a = d.workArea;
+    return saved.x < a.x + a.width - 80 && saved.x + saved.width > a.x + 80 && saved.y >= a.y - 10 && saved.y < a.y + a.height - 80;
+  });
   win = new BrowserWindow({
     title: "Myhrome",
-    width: 1340,
-    height: 870,
+    ...(onScreen ? { x: saved.x, y: saved.y, width: Math.max(980, saved.width), height: Math.max(620, saved.height) } : { width: 1340, height: 870 }),
+    show: false,
     minWidth: 980,
     minHeight: 620,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#1f2023" : "#ffffff",
@@ -1383,7 +1391,17 @@ app.whenReady().then(async () => {
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.on("before-input-event", (e, i) => shortcut(win.webContents, e, i));
   win.on("resize", layout);
+  if (onScreen && saved.maximized) win.maximize();
+  win.once("ready-to-show", () => win.show());
+  setTimeout(() => win && !win.isDestroyed() && !win.isVisible() && win.show(), 3000);
+  const keepPlace = () => {
+    if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+    store.window = { ...win.getNormalBounds(), maximized: win.isMaximized() };
+    save();
+  };
+  for (const ev of ["maximize", "unmaximize", "resized", "moved"]) win.on(ev, keepPlace);
   win.on("close", (e) => {
+    keepPlace();
     const pending = [...downloads.values()].some((d) => ["progress", "progressing", "paused", "queued", "recording"].includes(d.status));
     if (pending) {
       const choice = dialog.showMessageBoxSync(win, {
