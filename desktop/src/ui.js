@@ -71,7 +71,7 @@ function error(message) {
     $("status").textContent = "";
   }, 7000);
 }
-const libraryQuery = {};
+const libraryQuery = {};let bookmarkFolder="";
 async function cmd(c, a) {
   try {
     return await api.command(c, a);
@@ -263,7 +263,7 @@ function renderPanel() {
   if (p === "sync" && body.dataset.tab === String(t?.id) && body.dataset.sync === String(t?.sync || "")) return;
   if (p === "settings" && document.activeElement?.tagName === "SELECT" && body.contains(document.activeElement)) return;
   // keep typing in the library search while state updates arrive
-  if ((p === "bookmarks" || p === "history") && document.activeElement?.classList?.contains("find-input") && body.contains(document.activeElement)) return;
+  if ((p === "bookmarks" || p === "history") && (document.activeElement?.classList?.contains("find-input")||body.querySelector(".bookmark-edit")) && body.contains(document.activeElement)) return;
   body.replaceChildren();
   $("sideTitle").textContent = {
     media: tr("Zapisz na później."),
@@ -281,6 +281,7 @@ function renderPanel() {
   if (p === "about") renderAbout(body);
   if (p === "sync") renderSync(body, t);
   if (p === "passwords") {
+    body.append(button(tr("Importuj hasła"),()=>cmd("import-passwords")));
     if (!state.passwords?.length) body.append(node("p", tr("Nie masz zapisanych haseł. Myhrome zapyta o zapis po zalogowaniu na stronie. Hasła są szyfrowane kontem Windows."), "muted"));
     for (const l of state.passwords || []) {
       const e = entry(new URL(l.origin).hostname, l.username || tr("(bez nazwy użytkownika)"));
@@ -412,6 +413,7 @@ function renderPanel() {
     search.className = "find-input";
     search.placeholder = p === "history" ? tr("Szukaj w historii") : tr("Szukaj w zakładkach");
     search.value = libraryQuery[p] || "";
+    const folders=node("select");if(p==="bookmarks"){for(const f of ["",...new Set(state.bookmarks.map(x=>x.folder||""))].filter((x,i,a)=>a.indexOf(x)===i)){const o=node("option",f||tr("Wszystkie foldery"));o.value=f;folders.append(o);}folders.value=bookmarkFolder;if(folders.selectedIndex<0){bookmarkFolder="";folders.value="";}body.append(folders);}
     const list = node("div");
     list.style.cssText = "display:grid;gap:13px";
     const fill = () => {
@@ -420,17 +422,20 @@ function renderPanel() {
       list.replaceChildren();
       let n = 0;
       for (const r of state[p]) {
+        if(p==="bookmarks"&&bookmarkFolder&&(r.folder||"")!==bookmarkFolder)continue;
         if (q && !(r.title || "").toLowerCase().includes(q) && !r.url.toLowerCase().includes(q)) continue;
         if (++n > (p === "bookmarks" ? 1000 : 300)) break;
-        const e = entry(r.title, r.url);
+        const e = entry(r.title, r.url+(p==="bookmarks"&&r.folder?" · "+r.folder:""));
         const actions = node("div", null, "actions");
         actions.append(button(tr("Otwórz"), () => cmd("open", r.url)), button(tr("Usuń"), () => cmd(p === "history" ? "forget-history" : "forget-bookmark", r.url)));
+        if(p==="bookmarks")actions.append(button(tr("Edytuj"),()=>{if(e.querySelector(".bookmark-edit"))return;const edit=node("div",null,"bookmark-edit");const title=node("input"),folder=node("input");title.value=r.title||r.url;folder.value=r.folder||"";title.placeholder=tr("Nazwa zakładki");folder.placeholder=tr("Folder");title.setAttribute("aria-label",tr("Nazwa zakładki"));folder.setAttribute("aria-label",tr("Folder"));title.className=folder.className="find-input";edit.append(title,folder,button(tr("Zapisz"),()=>{edit.remove();cmd("edit-bookmark",{url:r.url,title:title.value,folder:folder.value});}),button(tr("Anuluj"),()=>edit.remove()));e.append(edit);title.focus();}));
         e.append(actions);
         list.append(e);
       }
       if (!n) list.append(node("p", q ? tr("Nic nie pasuje.") : tr("Brak zapisanych pozycji."), "muted"));
     };
     search.oninput = fill;
+    folders.onchange=()=>{bookmarkFolder=folders.value;fill();};
     body.append(search, list);
     fill();
   }

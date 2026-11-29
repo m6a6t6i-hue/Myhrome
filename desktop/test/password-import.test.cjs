@@ -1,0 +1,3 @@
+const test=require("node:test"),assert=require("node:assert/strict");const {parse}=require("../src/password-import.cjs");
+test("CSV quotes, commas, multiline passwords, BOM, HTTPS only",()=>{const r=parse('\uFEFFname,url,username,password\r\na,https://example.org/path,"u,ser","p""ass\nword"\r\nb,http://example.org,u,p\r\nc,javascript:alert(1),u,p');assert.deepEqual(r.items,[{origin:"https://example.org",username:"u,ser",password:'p"ass\nword'}]);assert.equal(r.skipped,2);});
+test("reject malformed or missing headers",()=>{assert.throws(()=>parse('url,username,password\nhttps://example.org,u,"broken'));assert.throws(()=>parse("name,password\nx,p"));});

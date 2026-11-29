@@ -36,6 +36,7 @@ globalThis.__myhromeLang = LANG;
 app.commandLine.appendSwitch("lang", LANG === "en" ? "en-US" : "pl");
 const { tr } = require("./i18n.cjs");
 const bookmarkIO = require("./bookmark-io.cjs");
+const passwordImport = require("./password-import.cjs");
 const updateCheck = require("./update-check.cjs");
 const { httpURL, address, mediaKind, blocked, nameFor, stripTracking } = require("./core.cjs");
 const { createConverter, ffmpegPath } = require("./media.cjs");
@@ -107,6 +108,7 @@ let filtersReady = false;
 const closedTabs = [];
 const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false };
 const file = () => path.join(app.getPath("userData"), "myhrome.json");
+let vaultReadFailed=false;
 function load() {
   try {
     const s = JSON.parse(fs.readFileSync(file(), "utf8"));
@@ -114,7 +116,7 @@ function load() {
     if (typeof s.vault === "string")
       try {
         Object.assign(s, JSON.parse(safeStorage.decryptString(Buffer.from(s.vault, "base64"))));
-      } catch {}
+      } catch {vaultReadFailed=true;}
     return {
       lock: ["off", "passwords", "start"].includes(s.lock) ? s.lock : "passwords",
       window: s.window && [s.window.x, s.window.y, s.window.width, s.window.height].every(Number.isFinite) ? s.window : null,
@@ -208,7 +210,8 @@ function saveNow() {
     }
     fs.writeFileSync(tmp, JSON.stringify(data));
     fs.renameSync(tmp, file());
-  } catch {}
+    return true;
+  } catch {return false;}
 }
 function save() {
   clearTimeout(saveTimer);
@@ -1171,6 +1174,35 @@ async function command(event, cmd, arg) {
       save();
       push();
       break;
+    case "edit-bookmark": {
+      const b=store.bookmarks.find(x=>x.url===arg?.url);if(!b)break;
+      if(typeof arg.title!=="string"||typeof arg.folder!=="string")throw Error("Invalid bookmark");
+      b.title=arg.title.trim().slice(0,512)||b.url;b.folder=arg.folder.trim().slice(0,100);
+      save();push();break;
+    }
+    case "import-passwords": {
+      if(vaultReadFailed||!safeStorage.isEncryptionAvailable()||await hello(tr("Importuj hasła"))!=="ok")throw Error(tr("Import wymaga potwierdzenia tożsamości i szyfrowania."));
+      const confirm=await dialog.showMessageBox(win,{type:"warning",message:tr("Importuj hasła"),detail:tr("Plik CSV zawiera jawne hasła. Po imporcie usuń go ręcznie. Istniejące hasła nie zostaną nadpisane."),buttons:[tr("Anuluj"),tr("Importuj")],defaultId:0,cancelId:0});
+      if(confirm.response!==1)break;
+      const picked=await dialog.showOpenDialog(win,{title:tr("Importuj hasła"),properties:["openFile"],filters:[{name:"CSV",extensions:["csv"]}]});
+      if(picked.canceled||!picked.filePaths[0])break;
+      try{
+        const file=picked.filePaths[0];if((await fs.promises.stat(file)).size>passwordImport.MAX)throw Error();
+        const parsed=passwordImport.parse(await fs.promises.readFile(file,"utf8"));
+        const previous=store.logins, next=previous.slice();let skipped=parsed.skipped;
+        const seen=new Set(next.map(l=>siteKey(l.origin)+"\0"+l.username));
+        for(const x of parsed.items){
+          const host=siteKey(x.origin),key=host+"\0"+x.username;
+          if(seen.has(key)||store.neverSave.includes(host)||next.length>=passwordImport.LIMIT){skipped++;continue;}
+          const secret=safeStorage.encryptString(x.password).toString("base64");
+          next.push({id:require("node:crypto").randomUUID(),origin:x.origin,username:x.username,secret,used:Date.now(),imported:true});seen.add(key);
+        }
+        if(!safeStorage.isEncryptionAvailable())throw Error();
+        store.logins=next;if(!saveNow()){store.logins=previous;throw Error();}
+        push();status(tr("Dodano hasła: ")+(next.length-previous.length)+tr(" · Pominięto: ")+skipped);
+      }catch{throw Error(tr("Nie udało się zaimportować haseł."));}
+      break;
+    }
     case "copy-password": {
       if (!(await unlock(tr("Skopiuj zapisane hasło")))) throw Error(tr("Nie potwierdzono tożsamości."));
       const l = store.logins.find((x) => x.id === arg);
@@ -1349,7 +1381,7 @@ function loginsFor(origin) {
   const host = siteKey(origin);
   if (!host || !safeStorage.isEncryptionAvailable()) return [];
   return store.logins
-    .filter((l) => siteKey(l.origin) === host)
+    .filter((l) => siteKey(l.origin) === host && (!l.imported || (()=>{try{return new URL(origin).origin===new URL(l.origin).origin;}catch{return false;}})()))
     .sort((a, b) => (b.used || 0) - (a.used || 0))
     .map((l) => {
       try {

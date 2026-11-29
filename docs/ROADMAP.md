@@ -3,7 +3,8 @@
 Every phase must pass APK/EXE build, existing tests and platform smoke tests before the next phase. Changes to blockers, media exports and privacy are regression-sensitive. Do not claim a capability until tested on actual Windows and Android devices.
 
 - 0.4.0: bookmark HTML import/export (flat initially), reopen closed normal tabs, private-tab isolation.
-- 0.4.x: bookmark folders and edit/move, explicit password CSV import with OS-authenticated encrypted storage and no overwrite by default, history migration where supported, form autofill with explicit consent.
+- 0.4.1: bookmark folder labels and edit/move; explicit HTTPS password CSV import with OS-authenticated encrypted storage, no overwrite by default. Flat HTML interchange still applies.
+- 0.4.x: nested bookmark import/export, history migration where supported, form autofill with explicit consent.
 - 0.5: security audit (Electron IPC/preload boundaries, origin and frame validation, certificate handling, malicious URL/file reputation, private session cleanup, signed updates), verify platform passkeys/WebAuthn with actual sites.
 - 0.6: authenticated, encrypted device pairing and opt-in sync of selected categories; encrypted backup and recovery; no private data; conflict handling.
 - 0.7: sleeping tabs, session restoration and memory/battery benchmarks; never suspend active downloads/media or dirty forms.

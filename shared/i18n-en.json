@@ -599,5 +599,15 @@
  "Dodano zakładki: ": "Bookmarks added: ",
  "Zakładki zapisane": "Bookmarks saved",
  "Plik zakładek jest za duży.": "Bookmark file is too large.",
- "Nie udało się odczytać lub zapisać zakładek.": "Could not read or save bookmarks."
+ "Nie udało się odczytać lub zapisać zakładek.": "Could not read or save bookmarks.",
+ "Importuj hasła": "Import passwords",
+ "Import wymaga potwierdzenia tożsamości i szyfrowania.": "Import requires authentication and encryption.",
+ "Plik CSV zawiera jawne hasła. Po imporcie usuń go ręcznie. Istniejące hasła nie zostaną nadpisane.": "A CSV file contains plaintext passwords. Delete it manually after import. Existing passwords will not be overwritten.",
+ "Dodano hasła: ": "Passwords added: ",
+ " · Pominięto: ": " · Skipped: ",
+ "Nie udało się zaimportować haseł.": "Could not import passwords.",
+ "Wszystkie foldery": "All folders",
+ "Folder": "Folder",
+ "Nazwa zakładki": "Bookmark name",
+ "Edytuj": "Edit"
 }
