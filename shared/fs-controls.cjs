@@ -122,7 +122,7 @@ function startFullscreenControls(opts = {}) {
       const v = fs;
       ui = build(v, null);
       requestAnimationFrame(() => {
-        if (!ui || ui.video !== v || ui.parent || ui.reachable()) return;
+        if (!ui || ui.video !== v || ui.parent || document.fullscreenElement !== v || ui.reachable()) return;
         close();
         wrap(v);
       });
@@ -136,6 +136,7 @@ function startFullscreenControls(opts = {}) {
   };
   // bare <video> in fullscreen: our frame takes the fullscreen over, then the video moves in
   function wrap(video) {
+    if (document.fullscreenElement !== video) return;
     const frame = document.createElement('myhrome-fs');
     Object.assign(frame.style, { position: 'fixed', inset: '0', margin: '0', padding: '0', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '2147483647' });
     (document.body || document.documentElement).append(frame);

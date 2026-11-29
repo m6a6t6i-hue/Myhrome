@@ -411,6 +411,15 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       let [x, y] = await at('button', 'pełnym ekranie');
       await page.mouse.click(x, y);
       // the bare video: controls above it in the top layer, or the video moved into our frame (Chromium)
+      const state = () =>
+        page.evaluate(() => {
+          const fs = document.fullscreenElement,
+            c = document.querySelector('myhrome-controls'),
+            hit = document.elementFromPoint(innerWidth / 2, innerHeight - 12);
+          return JSON.stringify({ fs: fs && fs.tagName + '#' + fs.id, controls: !!c, popover: c?.matches(':popover-open'), parent: c?.parentNode?.tagName, hit: hit && hit.tagName + '#' + hit.id, frame: !!document.querySelector('myhrome-fs'), vControls: document.getElementById('v').controls });
+        });
+      await page.waitForTimeout(600);
+      console.log('FS STATE', await state());
       await page.waitForFunction(
         () => {
           const fs = document.fullscreenElement;
