@@ -46,7 +46,9 @@ public class MainActivity extends Activity {
     final List<View> addrSide=new ArrayList<>();LinearLayout addrTools;
     void expandAddress(boolean on){if(addrTools==null)return;
         // leaving the field: wait a moment, a focus that flickers while the bar re-lays out must not undo it
-        if(!on){main.postDelayed(()->{if(!address.hasFocus())applyAddressWidth(false);},120);return;}applyAddressWidth(true);}
+        if(!on){main.postDelayed(()->{if(!address.hasFocus())applyAddressWidth(false);},120);return;}applyAddressWidth(true);
+        // the bar re-lays out on the first tap and the system drops its keyboard request: ask again once it settled
+        address.post(()->{if(address.hasFocus())((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);});}
     void applyAddressWidth(boolean on){boolean wide=on&&getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT;
         for(View v:addrSide)v.setVisibility(wide?View.GONE:View.VISIBLE);addrTools.setVisibility(on?View.VISIBLE:View.GONE);address.setPadding(dp(16),0,on?dp(86):dp(42),0);}
     void fastest(){try{android.view.Display d=getDisplay();if(d==null)return;android.view.Display.Mode cur=d.getMode(),best=cur;for(android.view.Display.Mode m:d.getSupportedModes())if(m.getPhysicalWidth()==cur.getPhysicalWidth()&&m.getPhysicalHeight()==cur.getPhysicalHeight()&&m.getRefreshRate()>best.getRefreshRate()+.5f)best=m;WindowManager.LayoutParams lp=getWindow().getAttributes();lp.preferredDisplayModeId=best.getModeId();lp.preferredRefreshRate=best.getRefreshRate();getWindow().setAttributes(lp);}catch(Exception ignored){}}
