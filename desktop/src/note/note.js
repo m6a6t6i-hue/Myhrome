@@ -16,6 +16,20 @@
   if (!host && typeof browser !== 'undefined' && browser.runtime && browser.runtime.connectNative) {
     const port = browser.runtime.connectNative('myhrome'),
       listeners = [];
+    // one request, one answer (matched by id); the app fetches or decodes pictures for the note
+    const ask = (msg) =>
+      new Promise((resolve) => {
+        const req = Math.random().toString(36).slice(2);
+        const f = (m) => {
+          if (m && m.type === 'note-image' && m.req === req) {
+            listeners.splice(listeners.indexOf(f), 1);
+            resolve(m.src || null);
+          }
+        };
+        listeners.push(f);
+        port.postMessage({ ...msg, req });
+        setTimeout(() => resolve(null), 45000);
+      });
     port.onMessage.addListener((m) => listeners.forEach((f) => f(m)));
     host = {
       load: () =>
@@ -25,19 +39,8 @@
         }),
       save: (html, title) => port.postMessage({ type: 'note-save', id, html, title }),
       onRemote: (cb) => listeners.push((m) => m && m.type === 'note-remote' && cb(m.html || '')),
-      image: (url) =>
-        new Promise((resolve) => {
-          const req = Math.random().toString(36).slice(2);
-          const f = (m) => {
-            if (m && m.type === 'note-image' && m.req === req) {
-              listeners.splice(listeners.indexOf(f), 1);
-              resolve(m.src || null);
-            }
-          };
-          listeners.push(f);
-          port.postMessage({ type: 'note-image', url, req });
-          setTimeout(() => resolve(null), 30000);
-        }),
+      image: (url) => ask({ type: 'note-image', url }),
+      decode: (data) => ask({ type: 'note-decode', data }),
     };
   }
   if (!host) host = { load: async () => '', save() {}, onRemote() {} };
@@ -106,11 +109,52 @@
     timer = setTimeout(save, 350);
   }
   ed.addEventListener('input', later);
+  ed.addEventListener('input', (e) => {
+    const data = (e.data || e.dataTransfer?.getData('text/plain') || '').trim();
+    if (data.length < 12 || !IMAGE_URL.test(data) || /\s/.test(data)) return;
+    const s = getSelection();
+    const node = s.anchorNode;
+    if (!node || node.nodeType !== 3 || !node.nodeValue.includes(data)) return;
+    host.image(data).then((src) => {
+      if (!src || !/^data:image\//.test(src) || !node.isConnected || !node.nodeValue.includes(data)) return;
+      const at = node.nodeValue.indexOf(data);
+      const after = node.splitText(at);
+      after.nodeValue = after.nodeValue.slice(data.length);
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '';
+      after.parentNode.insertBefore(img, after);
+      const r = document.createRange();
+      r.setStartAfter(img);
+      r.collapse(true);
+      s.removeAllRanges();
+      s.addRange(r);
+      say(T.saved);
+      save();
+    });
+  });
   addEventListener('pagehide', save);
   document.addEventListener('visibilitychange', () => document.hidden && timer && save());
 
   // pictures: scaled to at most 1600 px and kept inside the note
+  const asData = (file) =>
+    new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.onerror = rej;
+      r.readAsDataURL(file);
+    });
   async function picture(file) {
+    const own = await pictureHere(file);
+    if (own) return own;
+    if (!host.decode) return null;
+    try {
+      return await host.decode(await asData(file));
+    } catch {
+      return null;
+    }
+  }
+  async function pictureHere(file) {
     try {
       if (file.size < 350000 && /^image\/(png|jpeg|gif|webp)$/.test(file.type))
         return await new Promise((res, rej) => {
@@ -171,13 +215,18 @@
   }
   const IMAGE_URL = /^https?:\/\/\S+$/i;
   async function insertPictures(files) {
+    say(T.wait, 45000);
+    let ok = 0;
     for (const f of files) {
       const src = await picture(f);
       if (!src) continue;
       insertSrc(src);
+      ok++;
     }
+    say(ok ? T.saved : T.fail);
     save();
   }
+  const isPicture = (f) => !f.type || f.type.startsWith('image/') || /\.(heic|heif|avif|jpe?g|png|webp|gif|bmp)$/i.test(f.name || '');
   // picture button: gallery or files
   const pick = document.getElementById('pick'),
     file = document.getElementById('file');
@@ -186,7 +235,7 @@
   pick.addEventListener('mousedown', (e) => e.preventDefault());
   pick.addEventListener('click', () => file.click());
   file.addEventListener('change', () => {
-    const files = [...file.files].filter((f) => f.type.startsWith('image/'));
+    const files = [...file.files].filter(isPicture);
     file.value = '';
     if (files.length) {
       ed.focus();
