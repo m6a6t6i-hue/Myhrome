@@ -573,5 +573,10 @@
  "Źródło odrzuciło żądanie (": "The source refused the request (",
  "żywo": "live",
  "” do kosza?": "” to the Recycle Bin?",
- "” do słownika": "” to the dictionary"
+ "” do słownika": "” to the dictionary",
+ "Aktywne": "Active",
+ "Ukończone": "Completed",
+ "Brak pobrań": "No downloads",
+ "Anulowanie…": "Cancelling…",
+ "Zapisywanie pliku…": "Saving file…"
 }

@@ -386,11 +386,41 @@ public class MainActivity extends Activity {
     void mediaDialog(Tab t){ArrayList<String> urls=new ArrayList<>(t.media.keySet());if(urls.isEmpty()){new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Zapisz na później")).setMessage(L.t("Nie wykryto plików. Uruchom odtwarzanie i ponów wyszukiwanie. Materiał może korzystać z chronionego lub nieobsługiwanego odtwarzacza.")).setPositiveButton("OK",null).show();return;}String[] labels=new String[urls.size()];for(int i=0;i<labels.length;i++){String url=urls.get(i);labels[i]=("stream".equals(t.media.get(url))?L.t("Strumień · "):"audio".equals(t.media.get(url))?"Audio · ":L.t("Wideo · "))+MediaRules.filename(url);}new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Wykryte media")).setItems(labels,(d,i)->confirmDownload(t,urls.get(i),MediaRules.filename(urls.get(i)),t.media.get(urls.get(i)),null)).setNegativeButton(L.t("Zamknij"),null).show();}
     void confirmDownload(Tab t,String url,String name,String kind,WebResponse response){if(!MediaRules.http(url))return;final boolean[] accepted={false};AlertDialog dialog=new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Zapisz na później")).setMessage(name+"\n\nPobrane / Myhrome"+("stream".equals(kind)?L.t("\nZapis HLS / DASH do MP4."):"")).setPositiveButton(L.t("Zapisz plik"),(d,i)->{accepted[0]=true;download(url,t.url,name,kind,"original",response);}).setNegativeButton(L.t("Anuluj"),null).create();if("video".equals(kind)||"stream".equals(kind))dialog.setButton(AlertDialog.BUTTON_NEUTRAL,L.t("Tylko audio"),(d,i)->{accepted[0]=true;download(url,t.url,name,kind,"audio",response);});dialog.setOnDismissListener(d->{if(!accepted[0]&&response!=null&&response.body!=null)try{response.body.close();}catch(Exception ignored){}});dialog.show();}
     void download(String url,String referer,String name,String kind,String mode,WebResponse response){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},82);DownloadService.enqueue(this,url,referer,name,kind,mode,response);toast(L.t("Dodano do pobierania"));}
-    void showDownloads(){JSONArray entries;try{entries=new JSONArray(Vault.read(prefs,"downloads","[]"));}catch(Exception e){entries=new JSONArray();}if(entries.length()==0){toast(L.t("Brak ukończonych pobrań. Postęp znajdziesz w powiadomieniach."));return;}
-        LinearLayout list=vertical();Dialog dialog=sheet(L.t("Pobrane"),list,0);
-        for(int i=0;i<entries.length()&&i<200;i++){JSONObject item=entries.optJSONObject(i);if(item==null)continue;LinearLayout row=horizontal();TextView name=label(item.optString("name"),15,TEXT);name.setPadding(dp(4),dp(14),dp(8),dp(14));name.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(item.getString("uri")),item.getString("mime")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception error){toast(L.t("Otwórz folder Pobrane / Myhrome w menedżerze plików"));}});row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-            row.addView(action("×",L.t("Usuń ")+item.optString("name"),()->{dialog.dismiss();removeDownload(item);}));list.addView(row);}
-        TextView clear=action(L.t("Wyczyść listę"),L.t("Wyczyść listę pobranych"),()->{Vault.write(prefs,"downloads","[]");dialog.dismiss();toast(L.t("Lista wyczyszczona. Pliki zostały w Pobrane / Myhrome."));});clear.setTextSize(15);clear.setTextColor(ACCENT);list.addView(clear);}
+    Dialog downloadsDialog;
+    static final class DownloadRow {TextView name,detail;ProgressBar bar;TextView cancel;}
+    void showDownloads(){
+        if(downloadsDialog!=null&&downloadsDialog.isShowing())return;
+        LinearLayout list=vertical(),active=vertical(),completed=vertical();list.addView(active);list.addView(completed);
+        Dialog dialog=sheet(L.t("Pobrane"),list,0);downloadsDialog=dialog;
+        Map<Integer,DownloadRow> rows=new LinkedHashMap<>();
+        String[] last={null};Runnable refresh=new Runnable(){public void run(){
+            if(!dialog.isShowing()||isDestroyed())return;
+            List<DownloadService.DownloadState> states=DownloadService.activeDownloads();List<Integer> ids=new ArrayList<>();for(DownloadService.DownloadState st:states)ids.add(st.id);
+            if(!ids.equals(new ArrayList<>(rows.keySet()))){
+                active.removeAllViews();rows.clear();
+                if(!states.isEmpty()){TextView heading=label(L.t("Aktywne"),13,MUTED);heading.setPadding(dp(4),dp(6),0,dp(8));active.addView(heading);}
+                for(DownloadService.DownloadState st:states){DownloadRow r=new DownloadRow();LinearLayout line=horizontal(),info=vertical();info.setPadding(dp(4),dp(10),dp(10),dp(10));
+                    r.name=label(st.name,15,TEXT);r.name.setMaxLines(2);r.name.setEllipsize(android.text.TextUtils.TruncateAt.END);info.addView(r.name);
+                    r.detail=label("",12,MUTED);r.detail.setPadding(0,dp(4),0,dp(6));info.addView(r.detail);
+                    r.bar=new ProgressBar(MainActivity.this,null,android.R.attr.progressBarStyleHorizontal);r.bar.setMax(100);r.bar.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));r.bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACCENT));info.addView(r.bar,new LinearLayout.LayoutParams(-1,dp(5)));
+                    line.addView(info,new LinearLayout.LayoutParams(0,-2,1));r.cancel=action("×",L.t("Anuluj"),()->DownloadService.cancelDownload(st.id));line.addView(r.cancel);active.addView(line);rows.put(st.id,r);
+                }
+            }
+            for(DownloadService.DownloadState st:states){DownloadRow r=rows.get(st.id);if(r==null)continue;r.name.setText(st.name);String detail=st.cancelled?L.t("Anulowanie…"):st.status;
+                if(!st.cancelled&&st.percent>=0&&!detail.endsWith("%"))detail+=" · "+st.percent+"%";
+                if(!st.cancelled&&st.total>0&&st.status.endsWith(" MB"))detail=String.format(Locale.getDefault(),"%.1f / %.1f MB",st.received/1048576.0,st.total/1048576.0)+(st.percent>=0?" · "+st.percent+"%":"");
+                r.detail.setText(detail);boolean unknown=st.percent<0||st.cancelled;if(r.bar.isIndeterminate()!=unknown)r.bar.setIndeterminate(unknown);if(!unknown)r.bar.setProgress(st.percent);r.cancel.setEnabled(!st.cancelled);r.cancel.setAlpha(st.cancelled?.4f:1f);
+            }
+            String stored=Vault.read(prefs,"downloads","[]"),key=stored+"|"+states.isEmpty();if(!key.equals(last[0])){last[0]=key;completed.removeAllViews();JSONArray entries;try{entries=new JSONArray(stored);}catch(Exception e){entries=new JSONArray();}
+                if(entries.length()==0&&states.isEmpty()){TextView empty=label(L.t("Brak pobrań"),15,MUTED);empty.setPadding(dp(4),dp(16),dp(4),dp(16));completed.addView(empty);}
+                if(entries.length()>0){TextView heading=label(L.t("Ukończone"),13,MUTED);heading.setPadding(dp(4),dp(12),0,dp(4));completed.addView(heading);}
+                for(int i=0;i<entries.length()&&i<200;i++){JSONObject item=entries.optJSONObject(i);if(item==null)continue;LinearLayout row=horizontal();TextView name=label(item.optString("name"),15,TEXT);name.setPadding(dp(4),dp(14),dp(8),dp(14));name.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(item.getString("uri")),item.getString("mime")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception error){toast(L.t("Otwórz folder Pobrane / Myhrome w menedżerze plików"));}});row.addView(name,new LinearLayout.LayoutParams(0,-2,1));row.addView(action("×",L.t("Usuń ")+item.optString("name"),()->{dialog.dismiss();removeDownload(item);}));completed.addView(row);}
+                if(entries.length()>0){TextView clear=action(L.t("Wyczyść listę"),L.t("Wyczyść listę pobranych"),()->{Vault.write(prefs,"downloads","[]");toast(L.t("Lista wyczyszczona. Pliki zostały w Pobrane / Myhrome."));});clear.setTextSize(15);clear.setTextColor(ACCENT);completed.addView(clear);}
+            }
+            main.postDelayed(this,500);
+        }};
+        dialog.setOnDismissListener(x->{main.removeCallbacks(refresh);if(downloadsDialog==dialog)downloadsDialog=null;});refresh.run();
+    }
     void removeDownload(JSONObject item){String uri=item.optString("uri");new AlertDialog.Builder(this,dialogTheme()).setTitle(item.optString("name")).setItems(new String[]{L.t("Usuń plik z telefonu"),L.t("Usuń tylko z listy")},(d,w)->{if(w==1){forgetDownload(uri);showDownloads();return;}deleteFile(Uri.parse(uri));}).setNegativeButton(L.t("Anuluj"),null).show();}
     void deleteFile(Uri uri){try{getContentResolver().delete(uri,null,null);forgetDownload(uri.toString());toast(L.t("Usunięto plik"));showDownloads();}catch(SecurityException e){
             // a file from before a reinstall is no longer ours: Android asks the user to confirm
@@ -716,5 +746,5 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed(){if(top.getVisibility()==View.GONE&&current!=null){current.session.exitFullScreen();return;}if(current!=null&&current.canBack)current.session.goBack();else if(tabs.size()>1)close(current);else super.onBackPressed();}
     @Override protected void onPause(){super.onPause();if(!authenticating)backgroundAt=SystemClock.elapsedRealtime();saveTabs();if(current!=null)current.session.setActive(false);}
     @Override protected void onResume(){super.onResume();lockStart();if(current!=null)current.session.setActive(true);}
-    @Override protected void onDestroy(){if(syncHub!=null)syncHub.stop();MediaService.controls=null;MediaService.end(this);unregisterReceiver(captureState);stopCapture();saveTabs();if(fileResult!=null&&filePrompt!=null)fileResult.complete(filePrompt.dismiss());if(web.getSession()!=null)web.releaseSession();for(Tab t:tabs)t.session.close();tabs.clear();if(ublock!=null)ublock.setMessageDelegate(null,"myhrome_shield");if(shieldPort!=null)shieldPort.disconnect();main.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override protected void onDestroy(){if(downloadsDialog!=null)downloadsDialog.dismiss();if(syncHub!=null)syncHub.stop();MediaService.controls=null;MediaService.end(this);unregisterReceiver(captureState);stopCapture();saveTabs();if(fileResult!=null&&filePrompt!=null)fileResult.complete(filePrompt.dismiss());if(web.getSession()!=null)web.releaseSession();for(Tab t:tabs)t.session.close();tabs.clear();if(ublock!=null)ublock.setMessageDelegate(null,"myhrome_shield");if(shieldPort!=null)shieldPort.disconnect();main.removeCallbacksAndMessages(null);super.onDestroy();}
 }

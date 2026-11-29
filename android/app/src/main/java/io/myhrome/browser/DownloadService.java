@@ -24,7 +24,7 @@ public final class DownloadService extends Service {
     private NotificationManager notifications;
     private GeckoWebExecutor network;
     private static final class Task {
-        int id;String url,referer,name,kind,mode;volatile boolean cancelled;volatile InputStream input;WebResponse response;long received,total,notified;
+        int id;String url,referer,kind,mode;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;volatile long received,total;long notified;volatile int percent=-1;
     }
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response){
         if(!MediaRules.http(url)){close(response);return;}
@@ -34,14 +34,23 @@ public final class DownloadService extends Service {
         else name=DownloadFilename.resolve(url,response==null?null:response.headers,name);
         if("audio".equals(mode))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".m4a";
         else if("stream".equals(kind))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".mp4";
-        task.name=name;TASKS.put(task.id,task);
+        task.name=name;task.status=L.t("W kolejce");TASKS.put(task.id,task);
         try{context.startForegroundService(new Intent(context,DownloadService.class).putExtra("id",task.id));}catch(Exception e){TASKS.remove(task.id);close(response);android.widget.Toast.makeText(context,L.t("Nie można uruchomić pobierania"),android.widget.Toast.LENGTH_SHORT).show();}
     }
+    static final class DownloadState {
+        final int id,percent;final String name,status;final boolean cancelled;final long received,total;
+        DownloadState(Task t){id=t.id;name=t.name;status=t.status;percent=t.percent;cancelled=t.cancelled;received=t.received;total=t.total;}
+    }
+    static List<DownloadState> activeDownloads(){
+        List<DownloadState> result=new ArrayList<>();for(Task t:TASKS.values())result.add(new DownloadState(t));
+        result.sort(Comparator.comparingInt(t->t.id));return result;
+    }
+    static void cancelDownload(int id){Task t=TASKS.get(id);if(t==null)return;t.cancelled=true;t.status=L.t("Anulowanie…");InputStream in=t.input;if(in!=null)new Thread(()->{try{in.close();}catch(Exception ignored){}},"Myhrome cancel").start();}
     private static void close(WebResponse response){if(response!=null&&response.body!=null)try{response.body.close();}catch(Exception ignored){}}
     @Override public void onCreate(){super.onCreate();notifications=getSystemService(NotificationManager.class);notifications.createNotificationChannel(new NotificationChannel(CHANNEL,L.t("Pobieranie Myhrome"),NotificationManager.IMPORTANCE_LOW));network=new GeckoWebExecutor(BrowserRuntime.get(this));}
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null){stopSelf();return START_NOT_STICKY;}int id=intent.getIntExtra("id",0);Task task=TASKS.get(id);
-        if("cancel".equals(intent.getAction())){if(task!=null){task.cancelled=true;try{if(task.input!=null)task.input.close();}catch(Exception ignored){}}return START_NOT_STICKY;}
+        if("cancel".equals(intent.getAction())){cancelDownload(id);return START_NOT_STICKY;}
         if(task==null){if(TASKS.isEmpty())stopSelf();return START_NOT_STICKY;}
         Notification initial=notification(task,L.t("W kolejce"),true).build();
         if(Build.VERSION.SDK_INT>=34)startForeground(100,initial,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);else startForeground(100,initial);
@@ -52,9 +61,19 @@ public final class DownloadService extends Service {
         PendingIntent cancelIntent=PendingIntent.getService(this,task.id,cancel,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         PendingIntent open=PendingIntent.getActivity(this,task.id,new Intent(this,MainActivity.class).putExtra("downloads",true),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(task.name).setContentText(text).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(ongoing);
-        if(ongoing){builder.addAction(new Notification.Action.Builder(null,L.t("Anuluj"),cancelIntent).build());if(task.total>0)builder.setProgress(100,(int)Math.min(100,task.received*100/task.total),false);else builder.setProgress(0,0,true);}return builder;
+        if(ongoing){builder.addAction(new Notification.Action.Builder(null,L.t("Anuluj"),cancelIntent).build());if(task.percent>=0)builder.setProgress(100,task.percent,false);else builder.setProgress(0,0,true);}return builder;
     }
-    private void update(Task task,String label){long now=System.currentTimeMillis();if(now-task.notified<600)return;task.notified=now;notifications.notify(100,notification(task,label,true).build());}
+    private void update(Task task,String label){
+        if(task.cancelled)return;
+        task.status=label;
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(\\d{1,3})%$").matcher(label);
+        if(m.find())task.percent=Math.min(99,Integer.parseInt(m.group(1)));
+        else if(task.finalCopy)task.percent=99;
+        else if(label.endsWith(" MB")&&task.total>0)task.percent=(int)Math.min(99,100.0*task.received/task.total);
+        else if(label.endsWith(" MB"))task.percent=-1;
+        else if(task.percent<0||!label.contains(L.t("Wznawianie pobierania")))task.percent=-1;
+        long now=System.currentTimeMillis();if(now-task.notified<600)return;task.notified=now;notifications.notify(100,notification(task,label,true).build());
+    }
     private WebResponse fetch(Task task,String url)throws Exception {
         if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));if(!MediaRules.http(url))throw new IOException(L.t("Nieobsługiwany adres pliku"));
         WebRequest.Builder request=new WebRequest.Builder(url);if(MediaRules.http(task.referer))request.header("Referer",task.referer);
@@ -68,7 +87,7 @@ public final class DownloadService extends Service {
     static String attr(String line,String name){java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:^|[:,])"+name+"=(\"([^\"]*)\"|([^,]*))").matcher(line);if(!m.find())return null;return m.group(2)!=null?m.group(2):m.group(3);}
     static String resolve(String base,String ref){try{return new java.net.URL(new java.net.URL(base),ref).toString();}catch(Exception e){return ref;}}
     static String ext(String url){String path=Uri.parse(url).getPath();if(path==null)return ".bin";java.util.regex.Matcher m=java.util.regex.Pattern.compile("\\.([A-Za-z0-9]{1,5})$").matcher(path);return m.find()?"."+m.group(1).toLowerCase(Locale.ROOT):".bin";}
-    static void deleteTree(File f){if(f==null)return;File[] list=f.listFiles();if(list!=null)for(File c:list)deleteTree(c);f.delete();}
+    static void deleteTree(File f){DownloadWorkspace.deleteTree(f); }
     private File localHls(Task task,String url,String text,File dir)throws Exception{
         LinkedHashMap<String,String> files=new LinkedHashMap<>();File top;
         if(text.contains("#EXT-X-STREAM-INF")){
@@ -106,7 +125,7 @@ public final class DownloadService extends Service {
                 else if(t.startsWith("#EXT-X-BYTERANGE:")){String[] p=t.substring(17).trim().split("@");len=Long.parseLong(p[0].trim());off=p.length>1?Long.parseLong(p[1].trim()):-1;}
                 else if(!t.isEmpty()&&!t.startsWith("#")){File f=new File(dir,t);byte[] data;
                     if(len>=0){long from=off>=0?off:(t.equals(lastFile)?next:0);data=new byte[(int)len];try(RandomAccessFile r=new RandomAccessFile(f,"r")){r.seek(from);r.readFully(data);}next=from+len;lastFile=t;len=-1;off=-1;}
-                    else{data=java.nio.file.Files.readAllBytes(f.toPath());f.delete();}
+                    else{data=java.nio.file.Files.readAllBytes(f.toPath());}
                     if("AES-128".equals(method)&&key!=null){byte[] v=iv!=null?iv:sequenceIv(seq+index);javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding");c.init(javax.crypto.Cipher.DECRYPT_MODE,new javax.crypto.spec.SecretKeySpec(key,"AES"),new javax.crypto.spec.IvParameterSpec(v));data=c.doFinal(data);}
                     o.write(data);index++;if(index%20==0||index==segments)update(task,L.t("Zapis strumienia · ")+(90+index*4/Math.max(1,segments))+"%");}}}
         if(index==0)throw new IOException(L.t("Pusta lista segmentów"));return out;}
@@ -133,13 +152,13 @@ public final class DownloadService extends Service {
         java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(4);java.util.concurrent.atomic.AtomicInteger done=new java.util.concurrent.atomic.AtomicInteger();int total=files.size();ArrayList<java.util.concurrent.Future<?>> jobs=new ArrayList<>();
         try{for(Map.Entry<String,String> e:files.entrySet())jobs.add(pool.submit(()->{fetchOne(task,e.getKey(),new File(dir,e.getValue()));int n=done.incrementAndGet();if(n%4==0||n==total)update(task,"Pobieranie strumienia · "+(n*90/Math.max(1,total))+"%");return null;}));
             for(java.util.concurrent.Future<?> f:jobs){try{f.get();}catch(java.util.concurrent.ExecutionException x){Throwable c=x.getCause();if(c instanceof Exception)throw (Exception)c;throw new IOException(c);}}}
-        finally{pool.shutdownNow();}
+        finally{pool.shutdownNow();boolean interrupted=false;while(!pool.isTerminated())try{pool.awaitTermination(1,TimeUnit.SECONDS);}catch(InterruptedException e){interrupted=true;pool.shutdownNow();}if(interrupted)Thread.currentThread().interrupt();}
     }
     private void fetchOne(Task task,String url,File target)throws Exception{
         Exception last=null;
-        for(int attempt=0;attempt<5;attempt++){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));
-            try{WebResponse r=fetch(task,url);try(InputStream in=r.body;OutputStream out=new FileOutputStream(target)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));out.write(b,0,n);}}return;}
-            catch(InterruptedIOException e){throw e;}catch(Exception e){last=e;Thread.sleep(700L*(attempt+1));}}
+        for(int attempt=0;attempt<5;attempt++){if(task.cancelled||Thread.currentThread().isInterrupted())throw new InterruptedIOException(L.t("Anulowano"));
+            try{WebResponse r=fetch(task,url);try(InputStream in=r.body;OutputStream out=new FileOutputStream(target)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(task.cancelled||Thread.currentThread().isInterrupted())throw new InterruptedIOException(L.t("Anulowano"));out.write(b,0,n);}}return;}
+            catch(InterruptedIOException e){throw e;}catch(Exception e){if(task.cancelled||Thread.currentThread().isInterrupted())throw new InterruptedIOException(L.t("Anulowano"));last=e;Thread.sleep(700L*(attempt+1));}}
         throw new IOException(L.t("Segment nie dał się pobrać po 5 próbach"),last);
     }
     // A dropped connection resumes from the byte it stopped at (HTTP Range), up to 6 times with growing pauses.
@@ -170,7 +189,7 @@ public final class DownloadService extends Service {
                 if(next==null)continue;next.setReadTimeoutMillis(30000);if(next.statusCode==206&&next.body!=null){r=next;continue;}close(next);
                 if(next.statusCode>=500||next.statusCode==429)continue;throw new IOException(L.t("Serwer nie pozwala wznowić pobierania (")+next.statusCode+")",e);}}}
     private void copy(Task task,InputStream input,OutputStream output)throws Exception{
-        task.input=input;byte[] buffer=new byte[128*1024];try(input){int count;while((count=input.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));output.write(buffer,0,count);task.received+=count;update(task,String.format(Locale.ROOT,"%.1f MB",task.received/1048576.0));}}finally{task.input=null;}
+        task.input=input;byte[] buffer=new byte[128*1024];try(input){int count;while((count=input.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));output.write(buffer,0,count);task.received+=count;update(task,task.finalCopy?L.t("Zapisywanie pliku…")+" 99%":String.format(Locale.ROOT,"%.1f MB",task.received/1048576.0));}}finally{task.input=null;}
     }
     private String manifest(Task task,String url)throws Exception{WebResponse response=fetch(task,url);try(InputStream in=response.body;ByteArrayOutputStream bytes=new ByteArrayOutputStream()){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));bytes.write(buffer,0,n);if(bytes.size()>2*1024*1024)throw new IOException(L.t("Manifest jest zbyt duży"));}return bytes.toString("UTF-8");}}
     private void hls(Task task,OutputStream output)throws Exception {
@@ -196,32 +215,32 @@ public final class DownloadService extends Service {
             }
         }finally{extractor.release();if(muxer!=null){if(started)try{muxer.stop();}catch(Exception ignored){}muxer.release();}}
     }
-    private void download(Task task){Uri destination=null;File temporary=null;String mime="application/octet-stream";
-        try{if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));
+    private void download(Task task){Uri destination=null;File temporary=null,workspace=null;boolean published=false;String mime="application/octet-stream";
+        try{if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));DownloadCleanup.ensure(this);workspace=DownloadWorkspace.create(getCacheDir());
             if("extract".equals(task.kind)){
                 // a page player without a file (YouTube and similar): find the streams, fetch them, join into MP4
                 boolean audio="audio".equals(task.mode);update(task,L.t("Szukam pliku wideo…"));
                 Extract.Choice c=Extract.resolve(task.url,audio);
                 String base=(c.title==null||c.title.trim().isEmpty()?L.t("wideo"):c.title.trim()).replaceAll("[<>:\"/\\\\|?*\\p{Cntrl}]","_");if(base.length()>100)base=base.substring(0,100);
-                boolean webm=!audio&&"webm".equals(c.ext)&&c.single==null;task.name=base+(audio?".m4a":webm?".webm":".mp4");temporary=File.createTempFile("myhrome-export-",webm?".webm":".mp4",getCacheDir());if(!audio&&!c.label.isEmpty())update(task,c.label);
+                boolean webm=!audio&&"webm".equals(c.ext)&&c.single==null;task.name=base+(audio?".m4a":webm?".webm":".mp4");temporary=File.createTempFile("myhrome-export-",webm?".webm":".mp4",workspace);if(!audio&&!c.label.isEmpty())update(task,c.label);
                 File v=null,a=null;
                 try{
-                    if(audio){a=File.createTempFile("myhrome-a-",".m4a",getCacheDir());fetchParts(task,c.audio,c.audioHeaders,a,0,100);remux(task,a,null,temporary,true);}
-                    else if(c.single!=null){v=File.createTempFile("myhrome-v-",".mp4",getCacheDir());fetchParts(task,c.single,c.videoHeaders,v,0,100);temporary.delete();if(!v.renameTo(temporary))throw new IOException(L.t("Nie można zapisać pliku."));v=null;}
-                    else{v=File.createTempFile("myhrome-v-",webm?".webm":".mp4",getCacheDir());a=File.createTempFile("myhrome-a-",".m4a",getCacheDir());fetchParts(task,c.video,c.videoHeaders,v,0,85);fetchParts(task,c.audio,c.audioHeaders,a,85,97);update(task,L.t("Łączenie obrazu i dźwięku"));remux(task,v,a,temporary,false,webm);}
+                    if(audio){a=File.createTempFile("myhrome-a-",".m4a",workspace);fetchParts(task,c.audio,c.audioHeaders,a,0,100);remux(task,a,null,temporary,true);}
+                    else if(c.single!=null){v=File.createTempFile("myhrome-v-",".mp4",workspace);fetchParts(task,c.single,c.videoHeaders,v,0,100);temporary.delete();if(!v.renameTo(temporary))throw new IOException(L.t("Nie można zapisać pliku."));v=null;}
+                    else{v=File.createTempFile("myhrome-v-",webm?".webm":".mp4",workspace);a=File.createTempFile("myhrome-a-",".m4a",workspace);fetchParts(task,c.video,c.videoHeaders,v,0,85);fetchParts(task,c.audio,c.audioHeaders,a,85,97);update(task,L.t("Łączenie obrazu i dźwięku"));remux(task,v,a,temporary,false,webm);}
                 }finally{if(v!=null)v.delete();if(a!=null)a.delete();}
-                mime=audio?"audio/mp4":webm?"video/webm":"video/mp4";task.total=temporary.length();task.received=0;destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
+                mime=audio?"audio/mp4":webm?"video/webm":"video/mp4";task.total=temporary.length();task.received=0;task.finalCopy=true;update(task,L.t("Zapisywanie pliku…")+" 99%");destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
             }else if("stream".equals(task.kind)){
                 String manifestText=manifest(task,task.url).trim();boolean hls=manifestText.startsWith("#EXTM3U");
                 if(!hls&&!manifestText.contains("<MPD"))throw new IOException(L.t("Nie rozpoznano manifestu."));
                 if(manifestText.contains("ContentProtection")||manifestText.contains("METHOD=SAMPLE-AES"))throw new IOException(L.t("Materiał chroniony."));
                 if(hls&&!manifestText.contains("#EXT-X-ENDLIST")&&!manifestText.contains("#EXT-X-STREAM-INF")||manifestText.matches("(?is).*type\\s*=\\s*['\"]dynamic['\"].*"))throw new IOException(L.t("Transmisję na żywo można nagrać."));
-                boolean audio="audio".equals(task.mode);temporary=File.createTempFile("myhrome-export-",".mp4",getCacheDir());
+                boolean audio="audio".equals(task.mode);temporary=File.createTempFile("myhrome-export-",".mp4",workspace);
                 File local=null,parts=null;
                 if(hls){
                     // HLS: fetch every segment to disk first (parallel, with retries), then build the MP4 from disk.
                     // Assembling straight from the network stalls on slow or separate audio tracks (MUXING_TIMEOUT).
-                    parts=new File(getCacheDir(),"myhrome-hls-"+task.id+"-"+System.nanoTime());parts.mkdirs();
+                    parts=new File(workspace,"hls");if(!parts.mkdirs())throw new IOException(L.t("Nie można utworzyć pliku"));
                     try{local=localHls(task,task.url,manifestText,parts);}catch(InterruptedIOException e){deleteTree(parts);throw e;}catch(IOException e){if(e.getMessage()!=null&&(e.getMessage().contains(L.t("chroniony"))||e.getMessage().contains(L.t("żywo"))))throw e;android.util.Log.w("MyhromeDownload","local HLS failed, streaming directly",e);deleteTree(parts);parts=null;local=null;}
                 }
                 final boolean fromDisk=local!=null;boolean built=false;
@@ -231,18 +250,18 @@ public final class DownloadService extends Service {
                         catch(InterruptedIOException e){throw e;}catch(Exception e){android.util.Log.w("MyhromeDownload","remux failed, using Media3",e);}
                     if(!built)StreamExport.run(this,fromDisk?Uri.fromFile(local).toString():task.url,task.referer,hls?"application/x-mpegURL":"application/dash+xml",temporary,audio,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,L.t("Zapis strumienia · ")+(fromDisk?90+p/10:p)+"%");}});}
                 finally{if(parts!=null)deleteTree(parts);}
-                mime=audio?"audio/mp4":"video/mp4";task.total=temporary.length();destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
+                mime=audio?"audio/mp4":"video/mp4";task.total=temporary.length();task.received=0;task.finalCopy=true;update(task,L.t("Zapisywanie pliku…")+" 99%");destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
             }else{
                 WebResponse response=task.response!=null?task.response:fetch(task,task.url);task.response=null;
                 if(response.body==null)throw new IOException(L.t("Źródło nie udostępniło pliku"));String content=response.headers.get("Content-Type");if(content==null)content=response.headers.get("content-type");mime=content==null?("image".equals(task.kind)?"image/jpeg":"audio".equals(task.kind)?"audio/mpeg":"video/mp4"):content.split(";")[0];
                 try{task.total=Long.parseLong(response.headers.getOrDefault("Content-Length",response.headers.getOrDefault("content-length","0")));}catch(Exception ignored){}
-                if("audio".equals(task.mode)){temporary=File.createTempFile("myhrome-",".media",getCacheDir());try(OutputStream output=new FileOutputStream(temporary)){copyResuming(task,response,output);}if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));update(task,L.t("Wyodrębnianie audio"));mime="audio/mp4";destination=createOutput(task,mime);extractAudio(temporary,destination);}
+                if("audio".equals(task.mode)){temporary=File.createTempFile("myhrome-",".media",workspace);try(OutputStream output=new FileOutputStream(temporary)){copyResuming(task,response,output);}if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));update(task,L.t("Wyodrębnianie audio"));mime="audio/mp4";destination=createOutput(task,mime);extractAudio(temporary,destination);}
                 else{task.name=DownloadFilename.resolve(response.uri,response.headers,task.name);if(content==null&&task.kind==null)mime="application/octet-stream";destination=createOutput(task,mime);try(OutputStream output=getContentResolver().openOutputStream(destination)){if(output==null)throw new IOException(L.t("Nie można otworzyć pliku"));copyResuming(task,response,output);}}
             }
-            if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));ContentValues done=new ContentValues();done.put(MediaStore.Downloads.IS_PENDING,0);getContentResolver().update(destination,done,null,null);remember(this,task.name,destination,mime);
+            if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));ContentValues done=new ContentValues();done.put(MediaStore.Downloads.IS_PENDING,0);if(getContentResolver().update(destination,done,null,null)!=1)throw new IOException(L.t("Nie można zapisać pliku."));published=true;remember(this,task.name,destination,mime);
             Notification.Builder completed=notification(task,L.t("Zapisano w Pobrane / Myhrome"),false).setSmallIcon(android.R.drawable.stat_sys_download_done);notifications.notify(task.id,completed.build());
-        }catch(Exception error){if(destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).build());}
-        finally{close(task.response);if(temporary!=null)temporary.delete();TASKS.remove(task.id);if(TASKS.isEmpty()){stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}}
+        }catch(Exception error){if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).build());}
+        finally{close(task.response);deleteTree(workspace);TASKS.remove(task.id);if(TASKS.isEmpty()){stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}}
     }
     static synchronized void remember(Context context,String name,Uri uri,String mime){try{android.content.SharedPreferences prefs=context.getSharedPreferences("myhrome",MODE_PRIVATE);JSONArray entries=new JSONArray(Vault.read(prefs,"downloads","[]"));JSONObject item=new JSONObject();item.put("name",name);item.put("uri",uri.toString());item.put("mime",mime);JSONArray next=new JSONArray();next.put(item);for(int i=0;i<entries.length()&&next.length()<100;i++)next.put(entries.get(i));Vault.write(prefs,"downloads",next.toString());}catch(Exception ignored){}}
     @Override public IBinder onBind(Intent intent){return null;}
