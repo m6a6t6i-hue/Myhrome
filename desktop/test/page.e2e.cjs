@@ -131,7 +131,7 @@ let clip;
 function makeClip() {
   if (clip || !ffmpegPath()) return clip;
   const f = path.join(require('node:os').tmpdir(), 'myhrome-e2e-clip.mp4');
-  execFileSync(ffmpegPath(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-t', '3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', f]);
+  execFileSync(ffmpegPath(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-t', '30', '-g', '25', '-preset', 'ultrafast', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', f]);
   return (clip = fs.readFileSync(f));
 }
 
@@ -149,7 +149,15 @@ async function open(browser, url, extra = '', shield = defaultShield) {
       u = new URL(r.url());
     if (u.hostname === new URL(SITE).hostname) {
       if (u.pathname.endsWith('.png')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') });
-      if (u.pathname === '/clip.mp4') return route.fulfill({ status: 200, contentType: 'video/mp4', body: makeClip() || Buffer.alloc(0) });
+      if (u.pathname === '/clip.mp4') {
+        // byte ranges, so the video is seekable like on a real server
+        const body = makeClip() || Buffer.alloc(0);
+        const m = /bytes=(\d+)-(\d*)/.exec(route.request().headers()['range'] || '');
+        if (!m) return route.fulfill({ status: 200, contentType: 'video/mp4', headers: { 'Accept-Ranges': 'bytes' }, body });
+        const start = Number(m[1]),
+          end = m[2] ? Math.min(Number(m[2]), body.length - 1) : body.length - 1;
+        return route.fulfill({ status: 206, contentType: 'video/mp4', headers: { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${body.length}` }, body: body.subarray(start, end + 1) });
+      }
       return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: pages[u.pathname] || '' });
     }
     const type = { document: 'sub_frame', script: 'script', image: 'image', stylesheet: 'stylesheet', media: 'media', xhr: 'xhr', fetch: 'xhr' }[r.resourceType()] || 'other';
@@ -367,7 +375,7 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await page.mouse.click(320, 180, { button: 'right' });
       [x, y] = await choose('pełnym ekranie');
       await page.mouse.click(x, y);
-      await page.waitForFunction(() => document.fullscreenElement?.id === 'v', null, { timeout: 3000 });
+      await page.waitForFunction(() => document.fullscreenElement?.id === 'v' || document.fullscreenElement?.querySelector('#v'), null, { timeout: 3000 });
       await page.evaluate(() => document.exitFullscreen());
       await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 3000 });
       await page.waitForTimeout(400);
@@ -383,6 +391,56 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       const saved = await page.evaluate(() => window.__saved.pop());
       assert.equal(saved.resolve, true);
       assert.equal(saved.page, SITE + 'video');
+      await context.close();
+    });
+
+    await t.test('fullscreen video gets our controls: speed, seek bar, keys, exit', { skip: !ffmpegPath() }, async () => {
+      const { page, context } = await open(browser, SITE + 'video');
+      await page.waitForFunction(() => document.getElementById('v').readyState >= 1 && document.getElementById('v').duration > 20);
+      await page.mouse.click(320, 180, { button: 'right' });
+      const at = (sel, text) =>
+        page.evaluate(
+          ([s, tx]) => {
+            const host = s.startsWith('.') || s.startsWith('button[') ? document.querySelector('myhrome-controls') : [...document.querySelectorAll('div[popover]')].pop();
+            const b = [...host.shadowRoot.querySelectorAll(s)].find((x) => !tx || x.textContent.includes(tx));
+            const r = b.getBoundingClientRect();
+            return [r.left + r.width / 2, r.top + r.height / 2, r.width];
+          },
+          [sel, text],
+        );
+      let [x, y] = await at('button', 'pełnym ekranie');
+      await page.mouse.click(x, y);
+      // the bare video moves into our frame, which holds the controls
+      await page.waitForFunction(() => document.fullscreenElement?.tagName === 'MYHROME-FS' && document.fullscreenElement.querySelector('#v') && document.querySelector('myhrome-controls'), null, { timeout: 3000 });
+      // speed
+      [x, y] = await at('.speed');
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(250);
+      [x, y] = await at('.speeds button', '1.5');
+      await page.mouse.click(x, y);
+      assert.equal(await page.evaluate(() => document.getElementById('v').playbackRate), 1.5);
+      // seek bar: drag to the middle
+      const [tx, ty, tw] = await at('.track');
+      await page.mouse.move(tx - tw / 2 + 4, ty);
+      await page.mouse.down();
+      await page.mouse.move(tx, ty, { steps: 6 });
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+      const mid = await page.evaluate(() => document.getElementById('v').currentTime);
+      assert.ok(mid > 12 && mid < 18, 'seek to the middle, got ' + mid);
+      // keys: 5 s forward
+      await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(200);
+      const after = await page.evaluate(() => document.getElementById('v').currentTime);
+      assert.ok(after > mid + 4 && after < mid + 6, 'arrow jumps 5 s, got ' + (after - mid));
+      // exit
+      [x, y] = await at('button[aria-label="Zamknij pełny ekran"]');
+      await page.mouse.click(x, y);
+      await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 3000 });
+      await page.waitForTimeout(200);
+      assert.equal(await page.evaluate(() => !!document.querySelector('myhrome-controls,myhrome-fs')), false);
+      // the video is back in its place
+      assert.equal(await page.evaluate(() => document.getElementById('v').parentElement.style.width), '640px');
       await context.close();
     });
   } finally {

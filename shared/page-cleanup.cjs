@@ -546,7 +546,8 @@ function startCleanup(doc = document, options = {}) {
   }
   function nagPass() {
     nagTimer = null;
-    if (!ads || stopped || jsdom) return;
+    // a video in fullscreen (and our own player frame) is never a nag
+    if (!ads || stopped || jsdom || doc.fullscreenElement) return;
     const root = bigOverlay();
     if (!root || root.querySelector('video,canvas') || root.matches('[' + HIDDEN_ATTR + ']')) return unlockScroll();
     const text = textOf(root);

@@ -1,0 +1,456 @@
+'use strict';
+// Our own controls over any fullscreen video: seek bar, play and pause, 10 s back and forward, speed, exit.
+// They are placed inside the fullscreen element (everything outside it is inert while it is fullscreen). When a page
+// puts the bare <video> into fullscreen, which cannot hold anything, the video moves into our own black frame that
+// takes over the fullscreen, and goes back to its place afterwards.
+// Phone: tap shows or hides them, double tap on the left or right third jumps 10 s. PC: the mouse shows them,
+// a click plays or pauses, keys: space or K, arrows 5 s, J and L 10 s, < and > speed, F exits.
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const ICON = {
+  play: 'M8 5.5v13l11-6.5z',
+  pause: 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',
+  back: 'M11.5 7V3.5L6 8l5.5 4.5V9a5.5 5.5 0 1 1-5.5 5.5H4A7.5 7.5 0 1 0 11.5 7z',
+  fwd: 'M12.5 7V3.5L18 8l-5.5 4.5V9a5.5 5.5 0 1 0 5.5 5.5H20A7.5 7.5 0 1 1 12.5 7z',
+  exit: 'M9 4v5H4v2h7V4zm6 0h-2v7h7V9h-5zM4 13v2h5v5h2v-7zm9 0v7h2v-5h5v-2z',
+};
+const CSS = `
+:host{all:initial}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+.root{position:fixed;inset:0;font:500 14px/1.2 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;touch-action:manipulation;cursor:default}
+.root.hidden{cursor:none}
+.shade{position:absolute;left:0;right:0;bottom:0;height:190px;background:linear-gradient(transparent,rgba(0,0,0,.72));pointer-events:none;transition:opacity .22s}
+.top{position:absolute;left:0;right:0;top:0;height:90px;background:linear-gradient(rgba(0,0,0,.45),transparent);pointer-events:none;transition:opacity .22s}
+.hidden .shade,.hidden .top,.hidden .bar,.hidden .mid{opacity:0;pointer-events:none}
+.bar{position:absolute;left:0;right:0;bottom:0;padding:0 max(18px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));transition:opacity .22s}
+.seek{position:relative;height:34px;display:flex;align-items:center;cursor:pointer;touch-action:none}
+.track{position:relative;flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.28);transition:height .15s}
+.seek:hover .track,.dragging .track{height:6px}
+.buf{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:rgba(255,255,255,.4)}
+.fill{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:#9dc1d4}
+.knob{position:absolute;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.5);transition:transform .15s}
+.dragging .knob{transform:scale(1.35)}
+.tip{position:absolute;bottom:38px;padding:5px 9px;border-radius:6px;background:rgba(20,22,26,.92);font-variant-numeric:tabular-nums;transform:translateX(-50%);opacity:0;transition:opacity .12s;pointer-events:none;white-space:nowrap}
+.dragging .tip{opacity:1}
+.row{display:flex;align-items:center;gap:4px;height:48px}
+button{all:unset;display:inline-grid;place-items:center;min-width:44px;height:44px;border-radius:22px;cursor:pointer;color:#fff;transition:background .15s,transform .12s}
+button:hover{background:rgba(255,255,255,.14)}
+button:active{transform:scale(.92)}
+svg{width:26px;height:26px;fill:currentColor;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.time{padding:0 8px;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px rgba(0,0,0,.6);white-space:nowrap}
+.live{color:#ff6b6b;font-weight:700;letter-spacing:.5px}
+.grow{flex:1}
+.speed{padding:0 12px;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.speed.on{color:#9dc1d4}
+.speeds{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(76px,calc(env(safe-area-inset-bottom) + 64px));display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:min(92vw,560px);padding:8px;border-radius:14px;background:rgba(20,22,26,.94);box-shadow:0 8px 30px rgba(0,0,0,.5);transform-origin:bottom right;transition:opacity .16s,transform .16s}
+.speeds.closed{opacity:0;transform:scale(.94) translateY(6px);pointer-events:none}
+.speeds button{min-width:58px;height:40px;border-radius:10px;font-weight:600;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.08)}
+.speeds button.on{background:#9dc1d4;color:#10212a}
+.mid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;gap:44px;align-items:center;transition:opacity .22s}
+.mid button{width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.38)}
+.mid button.big{width:80px;height:80px}
+.mid svg{width:34px;height:34px}
+.mid .big svg{width:44px;height:44px}
+.flash{position:absolute;top:50%;width:120px;height:120px;margin-top:-60px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center;font-weight:700;opacity:0;transform:scale(.8);transition:opacity .35s,transform .35s;pointer-events:none}
+.flash.l{left:12%}.flash.r{right:12%}
+.flash.on{opacity:1;transform:none;transition:none}
+@media (max-width:520px){.mid{gap:28px}.mid button{width:56px;height:56px}.mid button.big{width:72px;height:72px}.time{font-size:13px}}
+@media (pointer:fine){.mid .side{display:none}}
+`;
+function svg(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('d', ICON[name]);
+  s.append(p);
+  // the jump buttons say how far they go
+  if (name === 'back' || name === 'fwd') {
+    const t = document.createElementNS(ns, 'text');
+    t.setAttribute('x', name === 'back' ? '11.5' : '12.5');
+    t.setAttribute('y', '17.2');
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('font-size', '6.2');
+    t.setAttribute('font-weight', '700');
+    t.setAttribute('font-family', 'system-ui,sans-serif');
+    t.textContent = '10';
+    s.append(t);
+  }
+  return s;
+}
+function clock(sec) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  sec = Math.floor(sec);
+  const h = Math.floor(sec / 3600),
+    m = Math.floor((sec % 3600) / 60),
+    s = sec % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+}
+
+function startFullscreenControls(opts = {}) {
+  let ui = null,
+    // the chosen speed carries over to the next video in this page (next episode, autoplay)
+    remembered = 1;
+  let wrapped = null,
+    swapping = false;
+  const pick = () => {
+    const fs = document.fullscreenElement;
+    if (!fs) return null;
+    if (fs instanceof HTMLVideoElement) return fs;
+    let best = null,
+      area = 0;
+    for (const v of fs.querySelectorAll('video')) {
+      const r = v.getBoundingClientRect(),
+        a = r.width * r.height;
+      if (a > 0 && (a > area || (best && best.paused && !v.paused))) {
+        best = v;
+        area = a;
+      }
+    }
+    return best;
+  };
+  const sync = () => {
+    const fs = document.fullscreenElement;
+    if (!fs) {
+      if (swapping) return;
+      close();
+      unwrap();
+      return;
+    }
+    if (fs instanceof HTMLVideoElement && !swapping) return wrap(fs);
+    const v = pick();
+    if (!v) return close();
+    if (ui && ui.video === v && ui.parent === fs) return ui.raise();
+    close();
+    ui = build(v, fs);
+  };
+  // bare <video> in fullscreen: our frame takes the fullscreen over, then the video moves in
+  function wrap(video) {
+    const frame = document.createElement('myhrome-fs');
+    Object.assign(frame.style, { position: 'fixed', inset: '0', margin: '0', padding: '0', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '2147483647' });
+    (document.body || document.documentElement).append(frame);
+    swapping = true;
+    const playing = !video.paused;
+    frame
+      .requestFullscreen({ navigationUI: 'hide' })
+      .then(() => {
+        const marker = document.createComment('myhrome-fs');
+        video.before(marker);
+        wrapped = { frame, video, marker, style: video.getAttribute('style') };
+        frame.append(video);
+        Object.assign(video.style, { width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: '0', objectFit: 'contain', position: 'static', transform: 'none', inset: 'auto' });
+        if (playing && video.paused) video.play().catch(() => {});
+        swapping = false;
+        sync();
+      })
+      .catch(() => {
+        // no permission to switch: at least the browser's own controls
+        swapping = false;
+        frame.remove();
+        video.controls = true;
+        const off = () => {
+          if (document.fullscreenElement) return;
+          video.controls = false;
+          document.removeEventListener('fullscreenchange', off);
+        };
+        document.addEventListener('fullscreenchange', off);
+      });
+  }
+  function unwrap() {
+    if (!wrapped) return;
+    const { frame, video, marker, style } = wrapped;
+    wrapped = null;
+    const playing = !video.paused;
+    if (marker.isConnected) marker.replaceWith(video);
+    if (style == null) video.removeAttribute('style');
+    else video.setAttribute('style', style);
+    frame.remove();
+    if (playing && video.paused) video.play().catch(() => {});
+  }
+  document.addEventListener('fullscreenchange', () => setTimeout(sync, 0));
+  // a site that swaps the element (an ad, the next episode) gets the controls moved to the new one
+  document.addEventListener('play', (e) => document.fullscreenElement && e.target instanceof HTMLVideoElement && ui?.video !== e.target && sync(), true);
+  function close() {
+    if (!ui) return;
+    ui.destroy();
+    ui = null;
+  }
+
+  function build(video, parent) {
+    // a custom element name: the video guard and the cleanup leave it alone, and it can hold a shadow root
+    const host = document.createElement('myhrome-controls');
+    Object.assign(host.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible', zIndex: '2147483647', display: 'block', pointerEvents: 'auto', opacity: '1', visibility: 'visible' });
+    const shadow = host.attachShadow({ mode: opts.openShadow ? 'open' : 'closed' });
+    const style = document.createElement('style');
+    style.textContent = CSS;
+    const el = (tag, cls, ...kids) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      n.append(...kids);
+      return n;
+    };
+    const btn = (icon, label, fn, cls = '') => {
+      const b = el('button', cls, typeof icon === 'string' && ICON[icon] ? svg(icon) : icon);
+      b.setAttribute('aria-label', label);
+      b.title = label;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fn();
+        poke();
+      });
+      return b;
+    };
+    const fill = el('div', 'fill'),
+      buf = el('div', 'buf'),
+      knob = el('div', 'knob'),
+      track = el('div', 'track', buf, fill, knob),
+      tip = el('div', 'tip'),
+      seek = el('div', 'seek', track, tip);
+    const playBtn = btn('pause', 'Odtwórz lub wstrzymaj', toggle),
+      bigPlay = btn('pause', 'Odtwórz lub wstrzymaj', toggle, 'big'),
+      time = el('span', 'time'),
+      speedBtn = btn('1×', 'Szybkość odtwarzania', () => speeds.classList.toggle('closed'), 'speed'),
+      speeds = el('div', 'speeds closed');
+    for (const r of SPEEDS) {
+      const b = btn(r + '×', 'Szybkość ' + r + '×', () => {
+        setRate(r);
+        speeds.classList.add('closed');
+      });
+      b.dataset.rate = String(r);
+      speeds.append(b);
+    }
+    const row = el(
+      'div',
+      'row',
+      playBtn,
+      btn('back', 'Cofnij 10 sekund', () => jump(-10)),
+      btn('fwd', 'Do przodu 10 sekund', () => jump(10)),
+      time,
+      el('span', 'grow'),
+      speedBtn,
+      btn('exit', 'Zamknij pełny ekran', () => document.exitFullscreen().catch(() => {})),
+    );
+    const flashL = el('div', 'flash l', '−10 s'),
+      flashR = el('div', 'flash r', '+10 s');
+    const mid = el('div', 'mid', btn('back', 'Cofnij 10 sekund', () => jump(-10), 'side'), bigPlay, btn('fwd', 'Do przodu 10 sekund', () => jump(10), 'side'));
+    const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, el('div', 'bar', seek, row), speeds);
+    shadow.append(style, root);
+    parent.append(host);
+    // stays the last child, above whatever the page adds to its player
+    const raise = () => {
+      if (host.parentNode !== parent || parent.lastElementChild !== host) parent.append(host);
+    };
+    const keeper = new MutationObserver(raise);
+    keeper.observe(parent, { childList: true });
+
+    // --- state
+    let hideTimer = 0,
+      dragging = false,
+      dragAt = 0,
+      frame = 0,
+      lastSeek = 0;
+    const range = () => {
+      const d = video.duration;
+      if (isFinite(d) && d > 0) return [0, d, false];
+      const s = video.seekable;
+      if (s && s.length) return [s.start(0), s.end(s.length - 1), true];
+      return [0, 0, true];
+    };
+    function setRate(r) {
+      video.playbackRate = r;
+      try {
+        video.defaultPlaybackRate = r;
+      } catch {}
+      remembered = r;
+      paint();
+    }
+    function toggle() {
+      if (video.paused || video.ended) video.play().catch(() => {});
+      else video.pause();
+    }
+    function jump(sec) {
+      const [a, b] = range();
+      if (b <= a) return;
+      video.currentTime = Math.max(a, Math.min(b - 0.2, video.currentTime + sec));
+      paint();
+    }
+    function flash(side) {
+      const f = side < 0 ? flashL : flashR;
+      f.classList.add('on');
+      void f.offsetWidth;
+      requestAnimationFrame(() => f.classList.remove('on'));
+    }
+    function paint() {
+      const [a, b, live] = range();
+      const span = b - a;
+      const t = dragging ? dragAt : video.currentTime;
+      const p = span > 0 ? Math.max(0, Math.min(1, (t - a) / span)) : 0;
+      fill.style.width = p * 100 + '%';
+      knob.style.left = p * 100 + '%';
+      let bufEnd = 0;
+      const br = video.buffered;
+      for (let i = 0; br && i < br.length; i++) if (br.start(i) <= video.currentTime + 0.5) bufEnd = Math.max(bufEnd, br.end(i));
+      buf.style.width = span > 0 ? Math.max(0, Math.min(1, (bufEnd - a) / span)) * 100 + '%' : '0';
+      if (live && span <= 0) {
+        time.replaceChildren(el('span', 'live', 'NA ŻYWO'));
+      } else if (live) {
+        time.replaceChildren(el('span', 'live', 'NA ŻYWO'), ' −' + clock(b - t));
+      } else time.textContent = clock(t - a) + ' / ' + clock(span);
+      const playing = !video.paused && !video.ended;
+      for (const b2 of [playBtn, bigPlay]) b2.replaceChildren(svg(playing ? 'pause' : 'play'));
+      const rate = video.playbackRate || 1;
+      speedBtn.textContent = (Math.round(rate * 100) / 100).toString().replace('.', ',') + '×';
+      speedBtn.classList.toggle('on', rate !== 1);
+      for (const c of speeds.children) c.classList.toggle('on', Number(c.dataset.rate) === rate);
+    }
+    const loop = () => {
+      paint();
+      frame = !root.classList.contains('hidden') || dragging ? requestAnimationFrame(loop) : 0;
+    };
+    function show() {
+      root.classList.remove('hidden');
+      if (!frame) frame = requestAnimationFrame(loop);
+    }
+    function hide() {
+      if (dragging || video.paused || !speeds.classList.contains('closed')) return;
+      root.classList.add('hidden');
+    }
+    function poke() {
+      show();
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(hide, 3000);
+    }
+
+    // --- seek bar
+    const fraction = (x) => {
+      const r = track.getBoundingClientRect();
+      return Math.max(0, Math.min(1, (x - r.left) / r.width));
+    };
+    const dragTo = (x) => {
+      const [a, b] = range();
+      const f = fraction(x);
+      dragAt = a + f * (b - a);
+      tip.textContent = clock(dragAt - a);
+      tip.style.left = f * track.getBoundingClientRect().width + 'px';
+      // live preview while dragging, at most a few seeks per second
+      const now = performance.now();
+      if (now - lastSeek > 140) {
+        lastSeek = now;
+        if (typeof video.fastSeek === 'function') video.fastSeek(dragAt);
+        else video.currentTime = dragAt;
+      }
+      paint();
+    };
+    seek.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const [a, b] = range();
+      if (b <= a) return;
+      dragging = true;
+      root.classList.add('dragging');
+      seek.setPointerCapture(e.pointerId);
+      dragTo(e.clientX);
+      show();
+    });
+    seek.addEventListener('pointermove', (e) => dragging && dragTo(e.clientX));
+    const drop = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      root.classList.remove('dragging');
+      video.currentTime = dragAt;
+      paint();
+      poke();
+      e.stopPropagation();
+    };
+    seek.addEventListener('pointerup', drop);
+    seek.addEventListener('pointercancel', drop);
+    seek.addEventListener('click', (e) => e.stopPropagation());
+
+    // --- taps and clicks on the picture
+    let tapTimer = 0,
+      lastTap = 0;
+    root.addEventListener('pointerup', (e) => {
+      if (e.target !== root && !e.target.classList?.contains('mid')) return;
+      if (!speeds.classList.contains('closed')) {
+        speeds.classList.add('closed');
+        return poke();
+      }
+      if (e.pointerType === 'mouse') {
+        toggle();
+        return poke();
+      }
+      const now = Date.now(),
+        third = e.clientX < innerWidth / 3 ? -1 : e.clientX > (innerWidth * 2) / 3 ? 1 : 0;
+      if (now - lastTap < 300 && third) {
+        clearTimeout(tapTimer);
+        lastTap = now;
+        jump(10 * third);
+        flash(third);
+        return;
+      }
+      lastTap = now;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => (root.classList.contains('hidden') ? poke() : (clearTimeout(hideTimer), root.classList.add('hidden'))), third ? 280 : 0);
+    });
+    root.addEventListener('pointermove', (e) => e.pointerType === 'mouse' && poke());
+    root.addEventListener('dblclick', (e) => {
+      if (e.target === root) document.exitFullscreen().catch(() => {});
+    });
+
+    // --- keys (PC)
+    const keys = (e) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const i = SPEEDS.indexOf(video.playbackRate);
+      const act = {
+        ' ': toggle,
+        k: toggle,
+        K: toggle,
+        ArrowLeft: () => jump(-5),
+        ArrowRight: () => jump(5),
+        j: () => jump(-10),
+        J: () => jump(-10),
+        l: () => jump(10),
+        L: () => jump(10),
+        '<': () => setRate(SPEEDS[Math.max(0, (i < 0 ? 2 : i) - 1)]),
+        '>': () => setRate(SPEEDS[Math.min(SPEEDS.length - 1, (i < 0 ? 2 : i) + 1)]),
+        f: () => document.exitFullscreen().catch(() => {}),
+        F: () => document.exitFullscreen().catch(() => {}),
+      }[e.key];
+      if (!act) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      act();
+      poke();
+    };
+    addEventListener('keydown', keys, true);
+
+    const events = ['play', 'pause', 'ratechange', 'seeked', 'durationchange', 'progress', 'ended'];
+    const onMedia = (e) => {
+      paint();
+      if (e.type === 'pause' || e.type === 'ended') show();
+      else if (e.type === 'play') poke();
+    };
+    for (const t of events) video.addEventListener(t, onMedia);
+    if (remembered !== 1 && video.playbackRate === 1) setRate(remembered);
+    paint();
+    poke();
+
+    return {
+      video,
+      parent,
+      raise,
+      destroy() {
+        keeper.disconnect();
+        clearTimeout(hideTimer);
+        clearTimeout(tapTimer);
+        cancelAnimationFrame(frame);
+        removeEventListener('keydown', keys, true);
+        for (const t of events) video.removeEventListener(t, onMedia);
+        host.remove();
+      },
+    };
+  }
+  return { close };
+}
+module.exports = { startFullscreenControls, clock };

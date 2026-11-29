@@ -2,6 +2,7 @@
 // Native messages to MainActivity stay as before: save-player, capture, media.
 import { installPlayer } from './player.js';
 import { startReader } from './reader.cjs';
+import { startFullscreenControls } from './fs-controls.cjs';
 
 (() => {
   'use strict';
@@ -20,6 +21,8 @@ import { startReader } from './reader.cjs';
       ...((await browser.runtime.sendMessage({ type: 'manifests' }).catch(() => [])) || []),
     ]),
   ];
+  // seek bar, speed and the rest over every fullscreen video
+  startFullscreenControls();
   installPlayer({
     resolve: false,
     audioFormat: 'M4A',

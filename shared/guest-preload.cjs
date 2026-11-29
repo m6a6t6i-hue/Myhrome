@@ -5,6 +5,7 @@ const { default: AutoConsent, evalSnippets } = require('@duckduckgo/autoconsent'
 const { startContent } = require('./content-core.cjs');
 const { recordElement } = require('./record.cjs');
 const { installPlayer } = require('./player.js');
+const { startFullscreenControls } = require('./fs-controls.cjs');
 const { startLogins } = require('./logins.cjs');
 const { startReader } = require('./reader.cjs');
 
@@ -93,6 +94,8 @@ if (web) {
     openTab: (url) => ipcRenderer.send('myhrome:open-tab', url),
   });
   ipcRenderer.on('myhrome:toast', (_e, text) => player.toast(String(text)));
+  // seek bar, speed and the rest over every fullscreen video
+  startFullscreenControls();
   // reader view, top document only
   if (window.top === window) {
     let reader = null;

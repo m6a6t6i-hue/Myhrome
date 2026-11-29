@@ -4,6 +4,8 @@ import { startContent } from '../../../shared/content-core.cjs';
 import { installPlayer } from '../../../shared/player.js';
 import { startReader } from '../../../shared/reader.cjs';
 import { startLogins } from '../../../shared/logins.cjs';
+import { startFullscreenControls } from '../../../shared/fs-controls.cjs';
+startFullscreenControls({ openShadow: true });
 const blocked = [];
 window.__myhromeBlocked = (urls) => blocked.forEach((fn) => fn(urls));
 window.__saved = [];
