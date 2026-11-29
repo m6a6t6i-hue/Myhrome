@@ -441,7 +441,7 @@ public class MainActivity extends Activity {
         LinearLayout prog=section(list,L.t("Program"));
         infoRow(prog,L.t("Wersja"),ver+" (build "+build+")");
         infoRow(prog,L.t("Autor"),L.t("Mateusz Kanik"));
-        valueRow(prog,L.t("Strona"),null,"kanik.dev",()->{dialog.dismiss();newTab("https://kanik.dev");});
+        valueRow(prog,L.t("Strona"),null,"kanik.dev",()->{dialog.dismiss();newTab("https://kanik.dev");});valueRow(prog,L.t("Kod źródłowy"),L.t("Licencja GPLv3"),"GitHub",()->{dialog.dismiss();newTab("https://github.com/m6a6t6i-hue/Myhrome");});
         String gecko="?";try{gecko=org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION;}catch(Throwable ignored){}
         infoRow(prog,L.t("Silnik"),"GeckoView "+gecko);
         infoRow(prog,L.t("Ochrona"),blockerReady?L.t("Myhrome Shield, filtry z ")+(listsDate>0?android.text.format.DateFormat.getMediumDateFormat(this).format(new Date(listsDate)):"wbudowanych list"):L.t("uruchamia się"));

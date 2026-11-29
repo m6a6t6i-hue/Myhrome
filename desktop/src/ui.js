@@ -615,6 +615,7 @@ async function renderAbout(body) {
       row(prog, tr("Wersja"), null, a.version);
       row(prog, tr("Autor"), null, "Mateusz Kanik");
       row(prog, tr("Strona"), null, "kanik.dev  ›", () => cmd("open-new", "https://kanik.dev"));
+      row(prog, tr("Kod źródłowy"), tr("Licencja GPLv3"), "GitHub  ›", () => cmd("open-new", "https://github.com/m6a6t6i-hue/Myhrome"));
       row(prog, tr("Silnik"), null, "Chromium " + a.chrome.split(".")[0] + " · Electron " + a.electron.split(".")[0]);
       row(prog, tr("Ochrona"), null, tr("filtry z ") + when(a.filters));
       row(prog, "System", null, a.os);

@@ -67,7 +67,7 @@ shutil.copy2(ytdlp,binary/'yt-dlp.exe')
 subprocess.run(['node',str(project/'tools/brand-windows.cjs'),str(exe),str(project/'assets/Myhrome.ico')],check=True)
 for name in ['LICENSES.chromium.html','LICENSE']:
     if (folder/name).exists():shutil.copy2(folder/name,licensefolder/('Electron-'+name))
-for name in ['LICENSE','THIRD_PARTY.md','README_PL.md','TEST_REPORT.md']:
+for name in ['LICENSE','THIRD_PARTY.md','README.md']:
     if (project/name).exists():shutil.copy2(project/name,folder/name)
 (folder/'URUCHOM_MYHROME.txt').write_text('Rozpakuj cały folder. Uruchom Myhrome.exe.\nZachowaj podfolder resources oraz pliki DLL obok programu.\nWersja testowa '+package['version']+' dla Windows 10/11 x64.\n',encoding='utf-8')
 subprocess.run(['node',str(project/'tools/package-asar.cjs'),str(folder)],check=True)

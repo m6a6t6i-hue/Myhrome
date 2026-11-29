@@ -1,6 +1,6 @@
 # Komponenty zewnętrzne
 
-Oryginalny kod Myhrome jest na licencji MIT. To nie zmienia licencji poniższych projektów.
+Kod Myhrome jest na licencji GNU GPL v3 (plik LICENSE). Część kodu pulpitu pochodzi z projektu Unveil 0.1 na licencji MIT; jego informacja o prawach autorskich jest w LICENSES/MIT-Unveil.txt. To nie zmienia licencji poniższych projektów.
 
 | Komponent | Licencja / informacje | Źródła |
 | --- | --- | --- |
@@ -15,11 +15,11 @@ Oryginalny kod Myhrome jest na licencji MIT. To nie zmienia licencji poniższych
 
 W paczce źródeł jest archiwum źródłowe FFmpeg dla wskazanego commitu. Współdzielone DLL FFmpeg pozostają wymienne w `resources/bin`; Myhrome nie narzuca dodatkowego ograniczenia ich modyfikacji lub debugowania dozwolonego przez LGPL. Informacje o zależnościach FFmpeg i ich źródłach zawierają receptury projektu FFmpeg Build Scripts. Oficjalne źródła GeckoView są dostępne przez archiwum Mozilla dla wskazanej wersji.
 
-Pierwotny kod pulpitu rozwinięto z dostarczonego wcześniej projektu Unveil 0.1; zachowano informację o autorstwie w pliku LICENSE. Logo jest osobnym zasobem marki Myhrome.
+Pierwotny kod pulpitu rozwinięto z projektu Unveil 0.1 (MIT); informacja o autorstwie jest w LICENSES/MIT-Unveil.txt. Logo jest osobnym zasobem marki Myhrome.
 
 | Dodatkowy komponent | Licencja | Źródła |
 | --- | --- | --- |
-| Polish Ads Filters, MajkiIT i współautorzy | CC BY-NC-SA 4.0; nagłówki obu list zachowane. Filtry i ich skompilowana postać zachowują te warunki; nie są objęte MIT kodu aplikacji. | https://github.com/MajkiIT/polish-ads-filter |
+| Polish Ads Filters, MajkiIT i współautorzy | CC BY-NC-SA 4.0; nagłówki obu list zachowane. Filtry i ich skompilowana postać zachowują te warunki; nie są objęte licencją kodu aplikacji. | https://github.com/MajkiIT/polish-ads-filter |
 | @electron/asar, narzędzie pakowania | MIT, poza runtime | https://github.com/electron/asar |
 | esbuild, narzędzie budowania | MIT, poza runtime | https://github.com/evanw/esbuild |
 
@@ -35,3 +35,15 @@ Od 0.3.0 Android nie zawiera już plików uBlock Origin (rozszerzenie było odin
 | Polskie Filtry Elementów Irytujących, PolishFiltersTeam | CC BY-NC-SA 4.0 (wg repozytorium) | https://github.com/PolishFiltersTeam/PolishAnnoyanceFilters |
 | yt-dlp (Windows, `resources/bin/yt-dlp.exe`, aktualizowany w profilu użytkownika) | Unlicense; plik exe zawiera Python i zależności na ich licencjach | https://github.com/yt-dlp/yt-dlp |
 | Deno (Windows, pobierany jednorazowo tylko gdy YouTube go wymaga) | MIT | https://github.com/denoland/deno |
+
+
+| Składnik Androida | Licencja | Źródła |
+| --- | --- | --- |
+| NewPipe Extractor 0.26.5 (wyodrębnianie strumieni YouTube, SoundCloud, Bandcamp) | GPL-3.0 | https://github.com/TeamNewPipe/NewPipeExtractor |
+| Zależności NewPipe Extractor (jsoup, nanojson, Rhino, protobuf) | MIT / MPL-2.0 / BSD-3-Clause | zgodnie z projektami |
+| desugar_jdk_libs_nio 2.1.5 | GPL-2.0 z wyjątkiem Classpath | https://github.com/google/desugar_jdk_libs |
+
+| Składnik Windows | Licencja | Źródła |
+| --- | --- | --- |
+| yt-dlp (pobierany przy pierwszym użyciu, osobny program) | Unlicense | https://github.com/yt-dlp/yt-dlp |
+| Deno (pobierany na żądanie, osobny program) | MIT | https://github.com/denoland/deno |
