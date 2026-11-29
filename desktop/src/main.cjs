@@ -1823,3 +1823,28 @@ ipcMain.on("myhrome:note-save", (e, html, title) => {
   push();
   t.sync?.link.send({ t: "update", note: html, title: t.title });
 });
+
+// a picture pasted into a note by its address: fetched through the page session, scaled to 1600 px, kept as JPEG
+ipcMain.handle("myhrome:note-image", async (e, url) => {
+  const t = wcTab(e.sender.id);
+  if (!t?.note || !httpURL(url)) return null;
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 20000);
+    const r = await t.wc.session.fetch(url, { signal: ctl.signal });
+    clearTimeout(timer);
+    const type = (r.headers.get("content-type") || "").split(";")[0].trim();
+    if (!r.ok || !/^image\//.test(type)) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 25 * 1024 * 1024) return null;
+    const { nativeImage } = require("electron");
+    let img = nativeImage.createFromBuffer(buf);
+    if (img.isEmpty()) return buf.length < 3 * 1024 * 1024 ? "data:" + type + ";base64," + buf.toString("base64") : null;
+    const { width, height } = img.getSize();
+    const k = Math.min(1, 1600 / Math.max(width, height));
+    if (k < 1) img = img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: "best" });
+    return "data:image/jpeg;base64," + img.toJPEG(86).toString("base64");
+  } catch {
+    return null;
+  }
+});

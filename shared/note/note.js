@@ -5,7 +5,7 @@
   const ed = document.getElementById('ed'),
     hint = document.getElementById('hint');
   const en = !/^pl/i.test(navigator.language || 'pl');
-  const T = en ? { empty: 'Write, or paste text and pictures…', title: 'Note', saved: 'Saved' } : { empty: 'Pisz albo wklej tekst i zdjęcia…', title: 'Notatka', saved: 'Zapisano' };
+  const T = en ? { empty: 'Write, or paste text and pictures…', title: 'Note', saved: 'Saved', add: 'Add picture', wait: 'Loading the picture…', fail: 'Could not load the picture' } : { empty: 'Pisz albo wklej tekst i zdjęcia…', title: 'Notatka', saved: 'Zapisano', add: 'Dodaj zdjęcie', wait: 'Wczytuję zdjęcie…', fail: 'Nie udało się wczytać zdjęcia' };
   ed.dataset.empty = T.empty;
   ed.setAttribute('aria-label', T.title);
   document.documentElement.lang = en ? 'en' : 'pl';
@@ -25,9 +25,23 @@
         }),
       save: (html, title) => port.postMessage({ type: 'note-save', id, html, title }),
       onRemote: (cb) => listeners.push((m) => m && m.type === 'note-remote' && cb(m.html || '')),
+      image: (url) =>
+        new Promise((resolve) => {
+          const req = Math.random().toString(36).slice(2);
+          const f = (m) => {
+            if (m && m.type === 'note-image' && m.req === req) {
+              listeners.splice(listeners.indexOf(f), 1);
+              resolve(m.src || null);
+            }
+          };
+          listeners.push(f);
+          port.postMessage({ type: 'note-image', url, req });
+          setTimeout(() => resolve(null), 30000);
+        }),
     };
   }
   if (!host) host = { load: async () => '', save() {}, onRemote() {} };
+  if (!host.image) host.image = async () => null;
 
   // anything that arrives from outside (a synced device) is cleaned before it is shown
   const DROP = 'script,style,iframe,object,embed,link,meta,form,input,button,select,textarea,svg,math,frame,frameset,base';
@@ -85,9 +99,7 @@
     last = html;
     title();
     host.save(html, document.title);
-    hint.textContent = T.saved;
-    hint.classList.add('on');
-    setTimeout(() => hint.classList.remove('on'), 900);
+    say(T.saved, 900);
   }
   function later() {
     clearTimeout(timer);
@@ -121,26 +133,66 @@
       return null;
     }
   }
+  function insertSrc(src) {
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = '';
+    const s = getSelection();
+    if (s.rangeCount && ed.contains(s.anchorNode)) {
+      const r = s.getRangeAt(0);
+      r.deleteContents();
+      r.insertNode(img);
+      r.setStartAfter(img);
+      r.collapse(true);
+      s.removeAllRanges();
+      s.addRange(r);
+    } else ed.append(img);
+  }
+  function say(text, ms = 1400) {
+    hint.textContent = text;
+    hint.classList.add('on');
+    clearTimeout(say.t);
+    say.t = setTimeout(() => hint.classList.remove('on'), ms);
+  }
+  // a picture given by its web address (a copied image arrives as its address on phones): the app fetches it
+  async function insertRemote(urls) {
+    say(T.wait, 30000);
+    let ok = 0;
+    for (const u of urls.slice(0, 12)) {
+      const src = await host.image(u);
+      if (src && /^data:image\//.test(src)) {
+        insertSrc(src);
+        ok++;
+      }
+    }
+    say(ok ? T.saved : T.fail);
+    if (ok) save();
+    return ok;
+  }
+  const IMAGE_URL = /^https?:\/\/\S+$/i;
   async function insertPictures(files) {
     for (const f of files) {
       const src = await picture(f);
       if (!src) continue;
-      const img = document.createElement('img');
-      img.src = src;
-      img.alt = '';
-      const s = getSelection();
-      if (s.rangeCount && ed.contains(s.anchorNode)) {
-        const r = s.getRangeAt(0);
-        r.deleteContents();
-        r.insertNode(img);
-        r.setStartAfter(img);
-        r.collapse(true);
-        s.removeAllRanges();
-        s.addRange(r);
-      } else ed.append(img);
+      insertSrc(src);
     }
     save();
   }
+  // picture button: gallery or files
+  const pick = document.getElementById('pick'),
+    file = document.getElementById('file');
+  pick.setAttribute('aria-label', T.add);
+  pick.title = T.add;
+  pick.addEventListener('mousedown', (e) => e.preventDefault());
+  pick.addEventListener('click', () => file.click());
+  file.addEventListener('change', () => {
+    const files = [...file.files].filter((f) => f.type.startsWith('image/'));
+    file.value = '';
+    if (files.length) {
+      ed.focus();
+      insertPictures(files);
+    }
+  });
   ed.addEventListener('paste', (e) => {
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
     if (files.length) {
@@ -148,11 +200,31 @@
       insertPictures(files);
       return;
     }
-    // pasted markup is cleaned the same way as synced content
+    const text = (e.clipboardData?.getData('text/plain') || '').trim();
     const html = e.clipboardData?.getData('text/html');
+    // pasted markup: its pictures are fetched by the app, the rest is cleaned like synced content
+    const remote = [];
     if (html) {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      for (const img of doc.querySelectorAll('img[src]')) if (/^https?:/i.test(img.getAttribute('src'))) remote.push(img.getAttribute('src'));
       e.preventDefault();
-      document.execCommand('insertHTML', false, clean(html));
+      const rest = clean(html);
+      if (rest.replace(/<[^>]*>/g, '').trim() || /<img/i.test(rest)) document.execCommand('insertHTML', false, rest);
+      if (remote.length) insertRemote(remote);
+      return;
+    }
+    // a single web address: a picture if it is one, otherwise plain text
+    if (IMAGE_URL.test(text) && !/\s/.test(text)) {
+      e.preventDefault();
+      const r = getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
+      insertRemote([text]).then((ok) => {
+        if (ok) return;
+        if (r) {
+          getSelection().removeAllRanges();
+          getSelection().addRange(r);
+        }
+        document.execCommand('insertText', false, text);
+      });
     }
   });
   ed.addEventListener('dragover', (e) => e.preventDefault());

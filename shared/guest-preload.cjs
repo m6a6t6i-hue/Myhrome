@@ -124,5 +124,6 @@ if (location.protocol === 'myhrome:' && location.hostname === 'note') {
     load: () => ipcRenderer.invoke('myhrome:note-load'),
     save: (html, title) => ipcRenderer.send('myhrome:note-save', String(html || ''), String(title || '')),
     onRemote: (cb) => remote.push(cb),
+    image: (url) => ipcRenderer.invoke('myhrome:note-image', String(url || '')),
   });
 }
