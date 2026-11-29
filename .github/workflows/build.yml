@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+# one build at a time: two runs replacing the same release collide
+concurrency: { group: build-latest, cancel-in-progress: true }
 jobs:
   apk:
     runs-on: ubuntu-latest
