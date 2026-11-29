@@ -1,8 +1,11 @@
 'use strict';
 // Our own controls over any fullscreen video: seek bar, play and pause, 10 s back and forward, speed, exit.
-// A page's player in fullscreen gets them inside it. A bare <video> in fullscreen cannot hold anything: the controls
-// go to the top layer above it (Gecko); where the engine makes everything outside the fullscreen video inert
-// (Chromium), the video moves into our own black frame that takes over the fullscreen and goes back afterwards.
+// They sit inside the fullscreen element: everything outside it is inert while it is fullscreen. A bare <video>
+// cannot hold anything, so a video never goes fullscreen alone: it moves into our black frame <myhrome-fs> and the
+// frame goes fullscreen, in the same click (our menu here, page scripts through the page guard). The video goes
+// back to its place afterwards. When a video still ends up fullscreen alone (the browser's own fullscreen button):
+// Gecko swaps it into the frame (Android allows that without a new tap), Chromium keeps its own controls, which
+// have a seek bar and speed.
 // Phone: tap shows or hides them, double tap on the left or right third jumps 10 s. PC: the mouse shows them,
 // a click plays or pauses, keys: space or K, arrows 5 s, J and L 10 s, < and > speed, F exits.
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -86,12 +89,50 @@ function clock(sec) {
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
 }
 
+const FRAME_STYLE = { position: 'fixed', inset: '0', margin: '0', padding: '0', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '2147483647' };
+const VIDEO_STYLE = { width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: '0', objectFit: 'contain', position: 'static', transform: 'none', inset: 'auto' };
+let framed = null;
+// moves the video into a fresh frame (no fullscreen yet); undone by unframe()
+function frameVideo(video) {
+  unframe();
+  const frame = document.createElement('myhrome-fs');
+  Object.assign(frame.style, FRAME_STYLE);
+  const marker = document.createComment('myhrome-fs');
+  const playing = !video.paused;
+  video.before(marker);
+  framed = { frame, video, marker, style: video.getAttribute('style') };
+  (document.body || document.documentElement).append(frame);
+  frame.append(video);
+  Object.assign(video.style, VIDEO_STYLE);
+  if (playing && video.paused) video.play().catch(() => {});
+  return frame;
+}
+function unframe() {
+  if (!framed) return;
+  const { frame, video, marker, style } = framed;
+  framed = null;
+  const playing = !video.paused;
+  if (marker.isConnected) marker.replaceWith(video);
+  if (style == null) video.removeAttribute('style');
+  else video.setAttribute('style', style);
+  frame.remove();
+  if (playing && video.paused) video.play().catch(() => {});
+}
+// our own "play fullscreen" (menu, turning the phone): call inside the user's tap
+function enterFullscreen(video) {
+  const frame = frameVideo(video);
+  return frame.requestFullscreen({ navigationUI: 'hide' }).catch((e) => {
+    unframe();
+    throw e;
+  });
+}
+const gecko = () => typeof navigator !== 'undefined' && /\bGecko\/\d/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
+
 function startFullscreenControls(opts = {}) {
   let ui = null,
     // the chosen speed carries over to the next video in this page (next episode, autoplay)
     remembered = 1;
-  let wrapped = null,
-    swapping = false;
+  let swapping = false;
   const pick = () => {
     const fs = document.fullscreenElement;
     if (!fs) return null;
@@ -113,19 +154,12 @@ function startFullscreenControls(opts = {}) {
     if (!fs) {
       if (swapping) return;
       close();
-      unwrap();
+      unframe();
       return;
     }
-    if (fs instanceof HTMLVideoElement && !swapping) {
-      if (ui && ui.video === fs && !ui.parent) return ui.raise();
+    if (fs instanceof HTMLVideoElement) {
       close();
-      const v = fs;
-      ui = build(v, null);
-      requestAnimationFrame(() => {
-        if (!ui || ui.video !== v || ui.parent || document.fullscreenElement !== v || ui.reachable()) return;
-        close();
-        wrap(v);
-      });
+      if (!swapping) bare(fs);
       return;
     }
     const v = pick();
@@ -134,30 +168,14 @@ function startFullscreenControls(opts = {}) {
     close();
     ui = build(v, fs);
   };
-  // bare <video> in fullscreen: our frame takes the fullscreen over, then the video moves in
-  function wrap(video) {
-    if (document.fullscreenElement !== video) return;
-    const frame = document.createElement('myhrome-fs');
-    Object.assign(frame.style, { position: 'fixed', inset: '0', margin: '0', padding: '0', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '2147483647' });
-    (document.body || document.documentElement).append(frame);
-    swapping = true;
-    const playing = !video.paused;
-    frame
-      .requestFullscreen({ navigationUI: 'hide' })
-      .then(() => {
-        const marker = document.createComment('myhrome-fs');
-        video.before(marker);
-        wrapped = { frame, video, marker, style: video.getAttribute('style') };
-        frame.append(video);
-        Object.assign(video.style, { width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: '0', objectFit: 'contain', position: 'static', transform: 'none', inset: 'auto' });
-        if (playing && video.paused) video.play().catch(() => {});
-        swapping = false;
-        sync();
-      })
-      .catch(() => {
-        // no permission to switch: at least the browser's own controls
-        swapping = false;
-        frame.remove();
+  document.addEventListener('fullscreenchange', () => setTimeout(sync, 0));
+  // a site that swaps the element (an ad, the next episode) gets the controls moved to the new one
+  document.addEventListener('play', (e) => document.fullscreenElement && e.target instanceof HTMLVideoElement && ui?.video !== e.target && sync(), true);
+  // the browser's own fullscreen button on a bare <video>
+  function bare(video) {
+    if (!gecko()) {
+      // Chromium: its controls (seek bar, speed in the menu) stay, as the page's own were the ones that asked
+      if (!video.controls) {
         video.controls = true;
         const off = () => {
           if (document.fullscreenElement) return;
@@ -165,22 +183,23 @@ function startFullscreenControls(opts = {}) {
           document.removeEventListener('fullscreenchange', off);
         };
         document.addEventListener('fullscreenchange', off);
+      }
+      return;
+    }
+    // Gecko: out and straight back in, inside our frame
+    swapping = true;
+    document
+      .exitFullscreen()
+      .catch(() => {})
+      .then(() => enterFullscreen(video))
+      .catch(() => {
+        video.controls = true;
+      })
+      .finally(() => {
+        swapping = false;
+        sync();
       });
   }
-  function unwrap() {
-    if (!wrapped) return;
-    const { frame, video, marker, style } = wrapped;
-    wrapped = null;
-    const playing = !video.paused;
-    if (marker.isConnected) marker.replaceWith(video);
-    if (style == null) video.removeAttribute('style');
-    else video.setAttribute('style', style);
-    frame.remove();
-    if (playing && video.paused) video.play().catch(() => {});
-  }
-  document.addEventListener('fullscreenchange', () => setTimeout(sync, 0));
-  // a site that swaps the element (an ad, the next episode) gets the controls moved to the new one
-  document.addEventListener('play', (e) => document.fullscreenElement && e.target instanceof HTMLVideoElement && ui?.video !== e.target && sync(), true);
   function close() {
     if (!ui) return;
     ui.destroy();
@@ -246,27 +265,13 @@ function startFullscreenControls(opts = {}) {
     const mid = el('div', 'mid', btn('back', 'Cofnij 10 sekund', () => jump(-10), 'side'), bigPlay, btn('fwd', 'Do przodu 10 sekund', () => jump(10), 'side'));
     const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, el('div', 'bar', seek, row), speeds);
     shadow.append(style, root);
-    let raise, keeper;
-    if (parent) {
-      parent.append(host);
-      // stays the last child, above whatever the page adds to its player
-      raise = () => {
-        if (host.parentNode !== parent || parent.lastElementChild !== host) parent.append(host);
-      };
-      keeper = new MutationObserver(raise);
-      keeper.observe(parent, { childList: true });
-    } else {
-      host.popover = 'manual';
-      host.style.color = '#fff';
-      document.documentElement.append(host);
-      raise = () => {
-        try {
-          if (host.matches(':popover-open')) host.hidePopover();
-          host.showPopover();
-        } catch {}
-      };
-      raise();
-    }
+    parent.append(host);
+    // stays the last child, above whatever the page adds to its player
+    const raise = () => {
+      if (host.parentNode !== parent || parent.lastElementChild !== host) parent.append(host);
+    };
+    const keeper = new MutationObserver(raise);
+    keeper.observe(parent, { childList: true });
 
     // --- state
     let hideTimer = 0,
@@ -466,10 +471,8 @@ function startFullscreenControls(opts = {}) {
       video,
       parent,
       raise,
-      // can the controls be touched (not inert, not under the video)?
-      reachable: () => document.elementFromPoint(innerWidth / 2, innerHeight - 12) === host,
       destroy() {
-        keeper?.disconnect();
+        keeper.disconnect();
         clearTimeout(hideTimer);
         clearTimeout(tapTimer);
         cancelAnimationFrame(frame);
@@ -481,4 +484,4 @@ function startFullscreenControls(opts = {}) {
   }
   return { close };
 }
-module.exports = { startFullscreenControls, clock };
+module.exports = { startFullscreenControls, enterFullscreen, clock };

@@ -11,6 +11,7 @@
 //   copyImage?(url)    -> Promise<string|void>
 //   openTab?(url)
 // }
+const { enterFullscreen } = require('./fs-controls.cjs');
 function installPlayer(host) {
   let menu = null,
     box = null,
@@ -242,7 +243,7 @@ function installPlayer(host) {
         item('⛶', document.fullscreenElement === v ? 'Zamknij pełny ekran' : 'Odtwórz na pełnym ekranie', async () => {
           if (document.fullscreenElement === v) return document.exitFullscreen();
           if (v.paused) v.play().catch(() => {});
-          await v.requestFullscreen().catch(() => {
+          await enterFullscreen(v).catch(() => {
             throw Error('Odtwarzacz nie pozwala na pełny ekran.');
           });
         });

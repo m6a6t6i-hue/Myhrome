@@ -41,7 +41,10 @@ public final class BrowserRuntime {
         "  privacy.trackingprotection.emailtracking.enabled: true\n" +
         "  network.cookie.cookieBehavior: 5\n" +
         "  network.cookie.cookieBehavior.pbmode: 5\n" +
-        "  privacy.partition.network_state: true\n";
+        "  privacy.partition.network_state: true\n" +
+        // our player frame may retake fullscreen right after the browser's own video fullscreen button; pages
+        // still need a tap (the page guard checks navigator.userActivation)
+        "  full-screen-api.allow-trusted-requests-only: false\n";
     static String config(Context c){
         try{File f=new File(c.getFilesDir(),"geckoview-config.yaml");try(FileOutputStream o=new FileOutputStream(f)){o.write(PREFS.getBytes(StandardCharsets.UTF_8));}return f.getAbsolutePath();}catch(Exception e){return null;}
     }

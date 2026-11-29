@@ -418,17 +418,21 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
             hit = document.elementFromPoint(innerWidth / 2, innerHeight - 12);
           return JSON.stringify({ fs: fs && fs.tagName + '#' + fs.id, controls: !!c, popover: c?.matches(':popover-open'), parent: c?.parentNode?.tagName, hit: hit && hit.tagName + '#' + hit.id, frame: !!document.querySelector('myhrome-fs'), vControls: document.getElementById('v').controls });
         });
-      await page.waitForTimeout(600);
-      console.log('FS STATE', await state());
-      await page.waitForFunction(
-        () => {
-          const fs = document.fullscreenElement;
-          const c = document.querySelector('myhrome-controls');
-          return c && (fs?.id === 'v' || (fs?.tagName === 'MYHROME-FS' && fs.querySelector('#v'))) && document.elementFromPoint(innerWidth / 2, innerHeight - 12) === c;
-        },
-        null,
-        { timeout: 3000 },
-      );
+      const ready = () =>
+        page
+          .waitForFunction(
+            () => {
+              const fs = document.fullscreenElement;
+              const c = document.querySelector('myhrome-controls');
+              return c && fs?.tagName === 'MYHROME-FS' && fs.querySelector('#v') && fs.contains(c) && document.elementFromPoint(innerWidth / 2, innerHeight - 12) === c;
+            },
+            null,
+            { timeout: 3000 },
+          )
+          .catch(async (e) => {
+            throw Error(e.message + ' ' + (await state()));
+          });
+      await ready();
       // speed
       [x, y] = await at('.speed');
       await page.mouse.click(x, y);
@@ -458,6 +462,19 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       assert.equal(await page.evaluate(() => !!document.querySelector('myhrome-controls,myhrome-fs')), false);
       // the video is back in its place
       assert.equal(await page.evaluate(() => document.getElementById('v').parentElement.style.width), '640px');
+      // the page's own script asking for the bare video in fullscreen gets the same frame and controls
+      await page.evaluate(() => {
+        const b = document.createElement('button');
+        b.id = 'fsbtn';
+        b.textContent = 'fs';
+        b.onclick = () => document.getElementById('v').requestFullscreen();
+        document.body.prepend(b);
+      });
+      await page.click('#fsbtn');
+      await ready();
+      assert.equal(await page.evaluate(() => document.getElementById('v').playbackRate), 1.5, 'speed carries over to the next fullscreen');
+      await page.evaluate(() => document.exitFullscreen());
+      await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('myhrome-fs'), null, { timeout: 3000 });
       await context.close();
     });
   } finally {

@@ -263,6 +263,54 @@ var require_main_world = __commonJS({
       } catch {
       }
       try {
+        let framed = null;
+        const restore = () => {
+          if (!framed || document.fullscreenElement) return;
+          const { frame, video, marker, style } = framed;
+          framed = null;
+          const playing = !video.paused;
+          if (marker.isConnected) marker.replaceWith(video);
+          if (style == null) video.removeAttribute("style");
+          else video.setAttribute("style", style);
+          frame.remove();
+          if (playing && video.paused) video.play().catch(() => {
+          });
+        };
+        document.addEventListener("fullscreenchange", restore);
+        const tapped = () => !navigator.userActivation || navigator.userActivation.isActive;
+        const frameFor = (video) => {
+          const frame = document.createElement("myhrome-fs");
+          Object.assign(frame.style, { position: "fixed", inset: "0", margin: "0", padding: "0", background: "#000", display: "flex", alignItems: "center", justifyContent: "center", zIndex: "2147483647" });
+          const marker = document.createComment("myhrome-fs");
+          const playing = !video.paused;
+          video.before(marker);
+          framed = { frame, video, marker, style: video.getAttribute("style") };
+          (document.body || document.documentElement).append(frame);
+          frame.append(video);
+          Object.assign(video.style, { width: "100%", height: "100%", maxWidth: "none", maxHeight: "none", margin: "0", objectFit: "contain", position: "static", transform: "none", inset: "auto" });
+          if (playing && video.paused) video.play().catch(() => {
+          });
+          return frame;
+        };
+        const request = Element.prototype.requestFullscreen;
+        const enter = (el, args, fallback) => {
+          if (!tapped()) return Promise.reject(new TypeError("Fullscreen requires a user gesture"));
+          if (el instanceof HTMLVideoElement && el.isConnected && !document.fullscreenElement && request) {
+            const frame = frameFor(el);
+            return Reflect.apply(request, frame, args).catch((e) => {
+              framed && (document.fullscreenElement || restore());
+              throw e;
+            });
+          }
+          return Reflect.apply(fallback, el, args);
+        };
+        for (const name of ["requestFullscreen", "webkitRequestFullscreen", "webkitRequestFullScreen", "mozRequestFullScreen"])
+          if (typeof Element.prototype[name] === "function") Element.prototype[name] = new Proxy(Element.prototype[name], { apply: (target, el, args) => enter(el, args, target) });
+        if (typeof HTMLVideoElement.prototype.webkitEnterFullscreen === "function")
+          HTMLVideoElement.prototype.webkitEnterFullscreen = new Proxy(HTMLVideoElement.prototype.webkitEnterFullscreen, { apply: (target, el, args) => enter(el, [], target) });
+      } catch {
+      }
+      try {
         if (window.PushManager && PushManager.prototype.permissionState)
           PushManager.prototype.permissionState = new Proxy(PushManager.prototype.permissionState, {
             apply: () => Promise.resolve("denied")

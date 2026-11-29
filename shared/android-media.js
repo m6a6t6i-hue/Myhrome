@@ -2,7 +2,7 @@
 // Native messages to MainActivity stay as before: save-player, capture, media.
 import { installPlayer } from './player.js';
 import { startReader } from './reader.cjs';
-import { startFullscreenControls } from './fs-controls.cjs';
+import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
 
 (() => {
   'use strict';
@@ -33,7 +33,7 @@ import { startFullscreenControls } from './fs-controls.cjs';
     record: async (v, audio) => {
       if (v.mediaKeys) throw Error('Ten materiał jest chroniony DRM. Nagrywanie nie jest możliwe.');
       if (v.paused) await v.play().catch(() => {});
-      if (!audio && !document.fullscreenElement) v.requestFullscreen().catch(() => {});
+      if (!audio && !document.fullscreenElement) enterFullscreen(v).catch(() => {});
       port.postMessage({ type: 'capture', audio });
     },
     manifests: streams,
