@@ -786,6 +786,7 @@ var require_i18n_en = __commonJS({
       "Przekroczono czas przygotowania filtr\xF3w": "Preparing the filters timed out",
       "Przenie\u015B\u0107 \u201E": "Move \u201C",
       Przerwano: "Stopped",
+      "Przesu\u0144 kart\u0119 w g\xF3r\u0119, aby j\u0105 zamkn\u0105\u0107": "Swipe a card up to close it",
       "Przet\u0142umacz na polski": "Translate to English",
       Przygotowanie: "Preparing",
       "Przygotowuj\u0119 filtry\u2026": "Preparing filters\u2026",

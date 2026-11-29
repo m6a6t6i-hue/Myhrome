@@ -39,7 +39,7 @@ final class Extract {
     }
 
     static final class Choice {
-        String title, video, audio, single;
+        String title, video, audio, single, ext = "mp4", label = "";
         Map<String, String> videoHeaders = new HashMap<>(), audioHeaders = new HashMap<>();
     }
 
@@ -87,22 +87,40 @@ final class Extract {
             if (c.audio == null) throw new IOException(L.t("Nie znaleziono dźwięku w formacie AAC."));
             return c;
         }
-        VideoStream bestVideo = null;
-        int bestHeight = 0;
-        for (VideoStream v : info.getVideoOnlyStreams()) {
-            if (!v.isUrl() || v.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || v.getFormat() != MediaFormat.MPEG_4) continue;
-            String codec = v.getCodec() == null ? "" : v.getCodec().toLowerCase(Locale.ROOT);
-            if (!codec.startsWith("avc")) continue;
-            int h = height(v.getResolution());
-            if (h > 1080) continue;
-            if (bestVideo == null || h > bestHeight) {
-                bestVideo = v;
-                bestHeight = h;
-            }
+        // the best picture this phone can play: highest resolution (up to 4K), then frame rate.
+        // H.264 and AV1 go into MP4 with AAC sound; VP9 (YouTube's 4K) goes into WebM with Opus sound.
+        AudioStream opus = null;
+        for (AudioStream a : info.getAudioStreams()) {
+            if (!a.isUrl() || a.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || a.getFormat() != MediaFormat.WEBMA_OPUS) continue;
+            if (opus == null || a.getAverageBitrate() > opus.getAverageBitrate()) opus = a;
         }
-        if (bestVideo != null && c.audio != null) {
+        VideoStream bestVideo = null;
+        long bestScore = -1;
+        String bestKind = null;
+        for (VideoStream v : info.getVideoOnlyStreams()) {
+            if (!v.isUrl() || v.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP) continue;
+            String codec = v.getCodec() == null ? "" : v.getCodec().toLowerCase(Locale.ROOT);
+            String mime, kind;
+            int rank;
+            if (v.getFormat() == MediaFormat.MPEG_4 && codec.startsWith("avc") && bestAudio != null) { mime = "video/avc"; kind = "mp4"; rank = 3; }
+            else if (v.getFormat() == MediaFormat.WEBM && (codec.startsWith("vp9") || codec.startsWith("vp09")) && opus != null) { mime = "video/x-vnd.on2.vp9"; kind = "webm"; rank = 2; }
+            else if (v.getFormat() == MediaFormat.MPEG_4 && codec.startsWith("av01") && bestAudio != null && android.os.Build.VERSION.SDK_INT >= 34) { mime = "video/av01"; kind = "mp4"; rank = 1; }
+            else continue;
+            int h = v.getHeight() > 0 ? v.getHeight() : height(v.getResolution());
+            int w = v.getWidth() > 0 ? v.getWidth() : Math.round(h * 16f / 9f);
+            int fps = Math.max(0, v.getFps());
+            if (h <= 0 || Math.min(w, h) > 2160) continue;
+            if (!decodable(mime, w, h, fps)) continue;
+            long score = (long) Math.min(w, h) * 100000L + Math.min(fps, 120) * 100L + rank;
+            if (score > bestScore) { bestScore = score; bestVideo = v; bestKind = kind; }
+        }
+        if (bestVideo != null) {
             c.video = bestVideo.getContent();
             c.videoHeaders = headers(c.video);
+            c.ext = bestKind;
+            if ("webm".equals(bestKind)) { c.audio = opus.getContent(); c.audioHeaders = headers(c.audio); }
+            int h = bestVideo.getHeight() > 0 ? bestVideo.getHeight() : height(bestVideo.getResolution());
+            c.label = h + "p" + (bestVideo.getFps() > 30 ? bestVideo.getFps() : "") + " " + ("webm".equals(bestKind) ? "VP9" : String.valueOf(bestVideo.getCodec()).toLowerCase(Locale.ROOT).startsWith("av01") ? "AV1" : "H.264");
             return c;
         }
         // no separate tracks: the best ready-made MP4 with sound
@@ -120,6 +138,21 @@ final class Extract {
         c.single = muxed.getContent();
         c.videoHeaders = headers(c.single);
         return c;
+    }
+
+    // can this phone decode the stream at this size and frame rate
+    static boolean decodable(String mime, int w, int h, int fps) {
+        try {
+            android.media.MediaFormat f = android.media.MediaFormat.createVideoFormat(mime, w, h);
+            if (fps > 0) f.setInteger(android.media.MediaFormat.KEY_FRAME_RATE, fps);
+            if (new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).findDecoderForFormat(f) != null) return true;
+            // portrait and odd sizes: ask with the sides swapped
+            android.media.MediaFormat g = android.media.MediaFormat.createVideoFormat(mime, h, w);
+            if (fps > 0) g.setInteger(android.media.MediaFormat.KEY_FRAME_RATE, fps);
+            return new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).findDecoderForFormat(g) != null;
+        } catch (Exception e) {
+            return "video/avc".equals(mime) && Math.min(w, h) <= 1080;
+        }
     }
 
     private static int height(String resolution) {

@@ -113,9 +113,10 @@ public final class DownloadService extends Service {
     static byte[] sequenceIv(long n){byte[] b=new byte[16];for(int i=15;i>=8;i--){b[i]=(byte)(n&0xff);n>>=8;}return b;}
     // Repackages video (+ separate audio) into MP4 with the platform muxer: no decoding, timestamps kept increasing
     // across discontinuities (inserted ads, joins).
-    private void remux(Task task,File video,File audio,File out,boolean audioOnly)throws Exception{MediaExtractor ve=new MediaExtractor(),ae=null;MediaMuxer mux=null;
+    private void remux(Task task,File video,File audio,File out,boolean audioOnly)throws Exception{remux(task,video,audio,out,audioOnly,false);}
+    private void remux(Task task,File video,File audio,File out,boolean audioOnly,boolean webm)throws Exception{MediaExtractor ve=new MediaExtractor(),ae=null;MediaMuxer mux=null;
         try{ve.setDataSource(video.getPath());if(audio!=null){ae=new MediaExtractor();ae.setDataSource(audio.getPath());}
-            mux=new MediaMuxer(out.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);MediaExtractor[] all=ae==null?new MediaExtractor[]{ve}:new MediaExtractor[]{ve,ae};int[][] map=new int[all.length][];boolean hasV=false,hasA=false;int tracks=0;
+            mux=new MediaMuxer(out.getPath(),webm?MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM:MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);MediaExtractor[] all=ae==null?new MediaExtractor[]{ve}:new MediaExtractor[]{ve,ae};int[][] map=new int[all.length][];boolean hasV=false,hasA=false;int tracks=0;
             for(int k=0;k<all.length;k++){MediaExtractor e=all[k];map[k]=new int[e.getTrackCount()];Arrays.fill(map[k],-1);for(int i=0;i<e.getTrackCount();i++){MediaFormat f=e.getTrackFormat(i);String m=f.getString(MediaFormat.KEY_MIME);if(m==null)continue;
                 if(m.startsWith("video/")&&!audioOnly&&!hasV&&k==0){e.selectTrack(i);map[k][i]=mux.addTrack(f);hasV=true;tracks++;}
                 else if(m.startsWith("audio/")&&!hasA&&(ae==null||k==1)){e.selectTrack(i);map[k][i]=mux.addTrack(f);hasA=true;tracks++;}}}
@@ -201,14 +202,14 @@ public final class DownloadService extends Service {
                 boolean audio="audio".equals(task.mode);update(task,L.t("Szukam pliku wideo…"));
                 Extract.Choice c=Extract.resolve(task.url,audio);
                 String base=(c.title==null||c.title.trim().isEmpty()?L.t("wideo"):c.title.trim()).replaceAll("[<>:\"/\\\\|?*\\p{Cntrl}]","_");if(base.length()>100)base=base.substring(0,100);
-                task.name=base+(audio?".m4a":".mp4");temporary=File.createTempFile("myhrome-export-",".mp4",getCacheDir());
+                boolean webm=!audio&&"webm".equals(c.ext)&&c.single==null;task.name=base+(audio?".m4a":webm?".webm":".mp4");temporary=File.createTempFile("myhrome-export-",webm?".webm":".mp4",getCacheDir());if(!audio&&!c.label.isEmpty())update(task,c.label);
                 File v=null,a=null;
                 try{
                     if(audio){a=File.createTempFile("myhrome-a-",".m4a",getCacheDir());fetchParts(task,c.audio,c.audioHeaders,a,0,100);remux(task,a,null,temporary,true);}
                     else if(c.single!=null){v=File.createTempFile("myhrome-v-",".mp4",getCacheDir());fetchParts(task,c.single,c.videoHeaders,v,0,100);temporary.delete();if(!v.renameTo(temporary))throw new IOException(L.t("Nie można zapisać pliku."));v=null;}
-                    else{v=File.createTempFile("myhrome-v-",".mp4",getCacheDir());a=File.createTempFile("myhrome-a-",".m4a",getCacheDir());fetchParts(task,c.video,c.videoHeaders,v,0,85);fetchParts(task,c.audio,c.audioHeaders,a,85,97);update(task,L.t("Łączenie obrazu i dźwięku"));remux(task,v,a,temporary,false);}
+                    else{v=File.createTempFile("myhrome-v-",webm?".webm":".mp4",getCacheDir());a=File.createTempFile("myhrome-a-",".m4a",getCacheDir());fetchParts(task,c.video,c.videoHeaders,v,0,85);fetchParts(task,c.audio,c.audioHeaders,a,85,97);update(task,L.t("Łączenie obrazu i dźwięku"));remux(task,v,a,temporary,false,webm);}
                 }finally{if(v!=null)v.delete();if(a!=null)a.delete();}
-                mime=audio?"audio/mp4":"video/mp4";task.total=temporary.length();task.received=0;destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
+                mime=audio?"audio/mp4":webm?"video/webm":"video/mp4";task.total=temporary.length();task.received=0;destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
             }else if("stream".equals(task.kind)){
                 String manifestText=manifest(task,task.url).trim();boolean hls=manifestText.startsWith("#EXTM3U");
                 if(!hls&&!manifestText.contains("<MPD"))throw new IOException(L.t("Nie rozpoznano manifestu."));
