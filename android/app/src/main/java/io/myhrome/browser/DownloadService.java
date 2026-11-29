@@ -141,6 +141,24 @@ public final class DownloadService extends Service {
         throw new IOException("Segment nie dał się pobrać po 5 próbach",last);
     }
     // A dropped connection resumes from the byte it stopped at (HTTP Range), up to 6 times with growing pauses.
+    // Streaming servers send big files in parts: 8 MB ranges one after another, each retried a few times.
+    // Progress maps onto from..to percent of the whole task.
+    private void fetchParts(Task task,String url,Map<String,String> headers,File out,int from,int to)throws Exception{
+        if(url==null)throw new IOException("Brak adresu pliku.");long total=-1,done=0;final long CHUNK=8L<<20;
+        try(OutputStream output=new BufferedOutputStream(new FileOutputStream(out),1<<16)){
+            while(total<0||done<total){if(task.cancelled)throw new InterruptedIOException("Anulowano");long end=done+CHUNK-1;if(total>0)end=Math.min(end,total-1);
+                for(int attempt=1;;attempt++){java.net.HttpURLConnection c=null;long wrote=0;
+                    try{c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();c.setConnectTimeout(20000);c.setReadTimeout(30000);for(Map.Entry<String,String> h:headers.entrySet())c.setRequestProperty(h.getKey(),h.getValue());c.setRequestProperty("Range","bytes="+done+"-"+end);
+                        int code=c.getResponseCode();if(code==403||code==410)throw new IOException("Serwer odmówił pliku ("+code+"). Odśwież stronę i spróbuj ponownie.");if(code!=206&&code!=200)throw new IOException("Błąd serwera "+code);
+                        if(total<0){String range=c.getHeaderField("Content-Range");if(range!=null&&range.contains("/"))try{total=Long.parseLong(range.substring(range.lastIndexOf('/')+1).trim());}catch(Exception ignored){}if(total<0&&code==200)total=Math.max(0,c.getContentLengthLong());}
+                        if(code==200&&done>0)throw new IOException("Serwer nie obsługuje wznawiania.");
+                        try(InputStream in=c.getInputStream()){task.input=in;byte[] buf=new byte[1<<16];for(int n;(n=in.read(buf))>0;){if(task.cancelled)throw new InterruptedIOException("Anulowano");output.write(buf,0,n);wrote+=n;long now=done+wrote;if(total>0){int pct=from+(int)((to-from)*now/total);update(task,"Pobieranie · "+pct+"%");}}}
+                        done+=wrote;if(code==200)total=done;break;
+                    }catch(InterruptedIOException e){throw e;}catch(IOException e){if(wrote>0){done+=wrote;break;}if(attempt>=4||String.valueOf(e.getMessage()).startsWith("Serwer odmówił"))throw e;Thread.sleep(1200L*attempt);}
+                    finally{task.input=null;if(c!=null)c.disconnect();}}
+                if(total==0)break;}
+        }
+    }
     private void copyResuming(Task task,WebResponse first,OutputStream output)throws Exception{WebResponse r=first;int failures=0;
         while(true){try{copy(task,r.body,output);if(task.total>0&&task.received<task.total)throw new IOException("Połączenie przerwane");return;}
             catch(IOException e){if(task.cancelled)throw new InterruptedIOException("Anulowano");if(++failures>6)throw new IOException("Połączenie zrywało się zbyt wiele razy",e);
@@ -178,7 +196,20 @@ public final class DownloadService extends Service {
     }
     private void download(Task task){Uri destination=null;File temporary=null;String mime="application/octet-stream";
         try{if(task.cancelled)throw new InterruptedIOException("Anulowano");
-            if("stream".equals(task.kind)){
+            if("extract".equals(task.kind)){
+                // a page player without a file (YouTube and similar): find the streams, fetch them, join into MP4
+                boolean audio="audio".equals(task.mode);update(task,"Szukam pliku wideo…");
+                Extract.Choice c=Extract.resolve(task.url,audio);
+                String base=(c.title==null||c.title.trim().isEmpty()?"wideo":c.title.trim()).replaceAll("[<>:\"/\\\\|?*\\p{Cntrl}]","_");if(base.length()>100)base=base.substring(0,100);
+                task.name=base+(audio?".m4a":".mp4");temporary=File.createTempFile("myhrome-export-",".mp4",getCacheDir());
+                File v=null,a=null;
+                try{
+                    if(audio){a=File.createTempFile("myhrome-a-",".m4a",getCacheDir());fetchParts(task,c.audio,c.audioHeaders,a,0,100);remux(task,a,null,temporary,true);}
+                    else if(c.single!=null){v=File.createTempFile("myhrome-v-",".mp4",getCacheDir());fetchParts(task,c.single,c.videoHeaders,v,0,100);temporary.delete();if(!v.renameTo(temporary))throw new IOException("Nie można zapisać pliku.");v=null;}
+                    else{v=File.createTempFile("myhrome-v-",".mp4",getCacheDir());a=File.createTempFile("myhrome-a-",".m4a",getCacheDir());fetchParts(task,c.video,c.videoHeaders,v,0,85);fetchParts(task,c.audio,c.audioHeaders,a,85,97);update(task,"Łączenie obrazu i dźwięku");remux(task,v,a,temporary,false);}
+                }finally{if(v!=null)v.delete();if(a!=null)a.delete();}
+                mime=audio?"audio/mp4":"video/mp4";task.total=temporary.length();task.received=0;destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException("Brak dostępu do pliku.");copy(task,new FileInputStream(temporary),out);}
+            }else if("stream".equals(task.kind)){
                 String manifestText=manifest(task,task.url).trim();boolean hls=manifestText.startsWith("#EXTM3U");
                 if(!hls&&!manifestText.contains("<MPD"))throw new IOException("Nie rozpoznano manifestu.");
                 if(manifestText.contains("ContentProtection")||manifestText.contains("METHOD=SAMPLE-AES"))throw new IOException("Materiał chroniony.");

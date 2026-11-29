@@ -35,9 +35,14 @@ import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
     },
   });
   installPlayer({
-    resolve: false,
+    // players without a file (YouTube, SoundCloud, Bandcamp): the app finds the streams itself
+    resolve: /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|soundcloud\.com|bandcamp\.com)$/.test(location.hostname),
     audioFormat: 'M4A',
     save: async (m) => {
+      if (m.resolve) {
+        port.postMessage({ type: 'save-player', resolve: true, page: window.top === window ? location.href : m.page, audio: !!(m.audio || m.only) });
+        return 'Szukam pliku wideo. Postęp w powiadomieniach.';
+      }
       port.postMessage({ type: 'save-player', url: m.url, audio: !!m.audio, only: !!m.only, stream: !!m.stream });
       return 'Dodano do pobierania. Postęp w powiadomieniach.';
     },
