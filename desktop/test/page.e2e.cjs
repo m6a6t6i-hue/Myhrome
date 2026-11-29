@@ -410,8 +410,16 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
         );
       let [x, y] = await at('button', 'pełnym ekranie');
       await page.mouse.click(x, y);
-      // the bare video moves into our frame, which holds the controls
-      await page.waitForFunction(() => document.fullscreenElement?.tagName === 'MYHROME-FS' && document.fullscreenElement.querySelector('#v') && document.querySelector('myhrome-controls'), null, { timeout: 3000 });
+      // the bare video: controls above it in the top layer, or the video moved into our frame (Chromium)
+      await page.waitForFunction(
+        () => {
+          const fs = document.fullscreenElement;
+          const c = document.querySelector('myhrome-controls');
+          return c && (fs?.id === 'v' || (fs?.tagName === 'MYHROME-FS' && fs.querySelector('#v'))) && document.elementFromPoint(innerWidth / 2, innerHeight - 12) === c;
+        },
+        null,
+        { timeout: 3000 },
+      );
       // speed
       [x, y] = await at('.speed');
       await page.mouse.click(x, y);

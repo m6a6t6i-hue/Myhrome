@@ -1,8 +1,8 @@
 'use strict';
 // Our own controls over any fullscreen video: seek bar, play and pause, 10 s back and forward, speed, exit.
-// They are placed inside the fullscreen element (everything outside it is inert while it is fullscreen). When a page
-// puts the bare <video> into fullscreen, which cannot hold anything, the video moves into our own black frame that
-// takes over the fullscreen, and goes back to its place afterwards.
+// A page's player in fullscreen gets them inside it. A bare <video> in fullscreen cannot hold anything: the controls
+// go to the top layer above it (Gecko); where the engine makes everything outside the fullscreen video inert
+// (Chromium), the video moves into our own black frame that takes over the fullscreen and goes back afterwards.
 // Phone: tap shows or hides them, double tap on the left or right third jumps 10 s. PC: the mouse shows them,
 // a click plays or pauses, keys: space or K, arrows 5 s, J and L 10 s, < and > speed, F exits.
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -116,7 +116,18 @@ function startFullscreenControls(opts = {}) {
       unwrap();
       return;
     }
-    if (fs instanceof HTMLVideoElement && !swapping) return wrap(fs);
+    if (fs instanceof HTMLVideoElement && !swapping) {
+      if (ui && ui.video === fs && !ui.parent) return ui.raise();
+      close();
+      const v = fs;
+      ui = build(v, null);
+      requestAnimationFrame(() => {
+        if (!ui || ui.video !== v || ui.parent || ui.reachable()) return;
+        close();
+        wrap(v);
+      });
+      return;
+    }
     const v = pick();
     if (!v) return close();
     if (ui && ui.video === v && ui.parent === fs) return ui.raise();
@@ -234,13 +245,27 @@ function startFullscreenControls(opts = {}) {
     const mid = el('div', 'mid', btn('back', 'Cofnij 10 sekund', () => jump(-10), 'side'), bigPlay, btn('fwd', 'Do przodu 10 sekund', () => jump(10), 'side'));
     const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, el('div', 'bar', seek, row), speeds);
     shadow.append(style, root);
-    parent.append(host);
-    // stays the last child, above whatever the page adds to its player
-    const raise = () => {
-      if (host.parentNode !== parent || parent.lastElementChild !== host) parent.append(host);
-    };
-    const keeper = new MutationObserver(raise);
-    keeper.observe(parent, { childList: true });
+    let raise, keeper;
+    if (parent) {
+      parent.append(host);
+      // stays the last child, above whatever the page adds to its player
+      raise = () => {
+        if (host.parentNode !== parent || parent.lastElementChild !== host) parent.append(host);
+      };
+      keeper = new MutationObserver(raise);
+      keeper.observe(parent, { childList: true });
+    } else {
+      host.popover = 'manual';
+      host.style.color = '#fff';
+      document.documentElement.append(host);
+      raise = () => {
+        try {
+          if (host.matches(':popover-open')) host.hidePopover();
+          host.showPopover();
+        } catch {}
+      };
+      raise();
+    }
 
     // --- state
     let hideTimer = 0,
@@ -440,8 +465,10 @@ function startFullscreenControls(opts = {}) {
       video,
       parent,
       raise,
+      // can the controls be touched (not inert, not under the video)?
+      reachable: () => document.elementFromPoint(innerWidth / 2, innerHeight - 12) === host,
       destroy() {
-        keeper.disconnect();
+        keeper?.disconnect();
         clearTimeout(hideTimer);
         clearTimeout(tapTimer);
         cancelAnimationFrame(frame);
