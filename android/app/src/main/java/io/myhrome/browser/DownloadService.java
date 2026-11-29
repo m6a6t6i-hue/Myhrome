@@ -30,7 +30,8 @@ public final class DownloadService extends Service {
         if(!MediaRules.http(url)){close(response);return;}
         if(TASKS.size()>=8){close(response);android.widget.Toast.makeText(context,L.t("Kolejka pobierania jest pełna"),android.widget.Toast.LENGTH_SHORT).show();return;}
         Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;
-        name=MediaRules.filename("https://download.invalid/"+Uri.encode(name));
+        if(!"original".equals(mode)||"stream".equals(kind)||"extract".equals(kind))name=MediaRules.filename("https://download.invalid/"+Uri.encode(name));
+        else name=DownloadFilename.resolve(url,response==null?null:response.headers,name);
         if("audio".equals(mode))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".m4a";
         else if("stream".equals(kind))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".mp4";
         task.name=name;TASKS.put(task.id,task);
@@ -236,7 +237,7 @@ public final class DownloadService extends Service {
                 if(response.body==null)throw new IOException(L.t("Źródło nie udostępniło pliku"));String content=response.headers.get("Content-Type");if(content==null)content=response.headers.get("content-type");mime=content==null?("image".equals(task.kind)?"image/jpeg":"audio".equals(task.kind)?"audio/mpeg":"video/mp4"):content.split(";")[0];
                 try{task.total=Long.parseLong(response.headers.getOrDefault("Content-Length",response.headers.getOrDefault("content-length","0")));}catch(Exception ignored){}
                 if("audio".equals(task.mode)){temporary=File.createTempFile("myhrome-",".media",getCacheDir());try(OutputStream output=new FileOutputStream(temporary)){copyResuming(task,response,output);}if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));update(task,L.t("Wyodrębnianie audio"));mime="audio/mp4";destination=createOutput(task,mime);extractAudio(temporary,destination);}
-                else{destination=createOutput(task,mime);try(OutputStream output=getContentResolver().openOutputStream(destination)){if(output==null)throw new IOException(L.t("Nie można otworzyć pliku"));copyResuming(task,response,output);}}
+                else{task.name=DownloadFilename.resolve(response.uri,response.headers,task.name);if(content==null&&task.kind==null)mime="application/octet-stream";destination=createOutput(task,mime);try(OutputStream output=getContentResolver().openOutputStream(destination)){if(output==null)throw new IOException(L.t("Nie można otworzyć pliku"));copyResuming(task,response,output);}}
             }
             if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));ContentValues done=new ContentValues();done.put(MediaStore.Downloads.IS_PENDING,0);getContentResolver().update(destination,done,null,null);remember(this,task.name,destination,mime);
             Notification.Builder completed=notification(task,L.t("Zapisano w Pobrane / Myhrome"),false).setSmallIcon(android.R.drawable.stat_sys_download_done);notifications.notify(task.id,completed.build());
