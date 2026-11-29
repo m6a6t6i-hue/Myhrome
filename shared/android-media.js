@@ -21,8 +21,19 @@ import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
       ...((await browser.runtime.sendMessage({ type: 'manifests' }).catch(() => [])) || []),
     ]),
   ];
-  // seek bar, speed and the rest over every fullscreen video
-  startFullscreenControls();
+  // seek bar, speed and the rest over every fullscreen video; swipes set the phone's own volume and brightness
+  let levelWait = null;
+  startFullscreenControls({
+    levels: {
+      get: () =>
+        new Promise((resolve, reject) => {
+          levelWait = resolve;
+          port.postMessage({ type: 'levels' });
+          setTimeout(() => reject(Error('no levels')), 1000);
+        }),
+      set: (kind, value) => port.postMessage({ type: 'level', kind, value }),
+    },
+  });
   installPlayer({
     resolve: false,
     audioFormat: 'M4A',
@@ -95,6 +106,10 @@ import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
     timer = setTimeout(scan, 650);
   }
   port.onMessage.addListener((message) => {
+    if (message?.type === 'levels' && levelWait) {
+      levelWait(message);
+      levelWait = null;
+    }
     if (message?.type === 'scan') scan();
     if (message?.type === 'reader' && window.top === window) {
       reader ||= startReader(document);

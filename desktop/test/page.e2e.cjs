@@ -449,11 +449,40 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await page.waitForTimeout(300);
       const mid = await page.evaluate(() => document.getElementById('v').currentTime);
       assert.ok(mid > 12 && mid < 18, 'seek to the middle, got ' + mid);
+      // touch swipes: sideways seeks, up on the right half raises the volume
+      const swipeBy = (x0, y0, dx, dy) =>
+        page.evaluate(
+          async ([x, y, mx, my]) => {
+            const root = document.querySelector('myhrome-controls').shadowRoot.querySelector('.root');
+            const fire = (type, cx, cy) => root.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: cx, clientY: cy, bubbles: true, composed: true }));
+            fire('pointerdown', x, y);
+            for (let i = 1; i <= 8; i++) {
+              fire('pointermove', x + (mx * i) / 8, y + (my * i) / 8);
+              await new Promise((r) => setTimeout(r, 20));
+            }
+            fire('pointerup', x + mx, y + my);
+          },
+          [x0, y0, dx, dy],
+        );
+      const before = await page.evaluate(() => document.getElementById('v').currentTime);
+      const W = await page.evaluate(() => innerWidth),
+        H = await page.evaluate(() => innerHeight);
+      await swipeBy(W * 0.3, H * 0.4, W * 0.25, 0);
+      await page.waitForTimeout(300);
+      const swiped = await page.evaluate(() => document.getElementById('v').currentTime);
+      assert.ok(swiped > before + 5, 'sideways swipe seeks forward, got ' + (swiped - before));
+      await swipeBy(W * 0.8, H * 0.7, 0, -H * 0.85 * 0.4);
+      await page.waitForTimeout(200);
+      const vol = await page.evaluate(() => [document.getElementById('v').volume, document.getElementById('v').muted]);
+      assert.ok(vol[0] > 0.3 && vol[0] < 0.5 && !vol[1], 'swipe up on the right raises the volume, got ' + vol);
+      await page.evaluate(() => document.getElementById('v').currentTime = 15);
+      await page.waitForTimeout(200);
+      const mid2 = await page.evaluate(() => document.getElementById('v').currentTime);
       // keys: 5 s forward
       await page.keyboard.press('ArrowRight');
       await page.waitForTimeout(200);
       const after = await page.evaluate(() => document.getElementById('v').currentTime);
-      assert.ok(after > mid + 4 && after < mid + 6, 'arrow jumps 5 s, got ' + (after - mid));
+      assert.ok(after > mid2 + 4 && after < mid2 + 6, 'arrow jumps 5 s, got ' + (after - mid2));
       // exit
       [x, y] = await at('button[aria-label="Zamknij pełny ekran"]');
       await page.mouse.click(x, y);

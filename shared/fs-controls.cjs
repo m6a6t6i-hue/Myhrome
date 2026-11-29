@@ -6,7 +6,9 @@
 // back to its place afterwards. When a video still ends up fullscreen alone (the browser's own fullscreen button):
 // Gecko swaps it into the frame (Android allows that without a new tap), Chromium keeps its own controls, which
 // have a seek bar and speed.
-// Phone: tap shows or hides them, double tap on the left or right third jumps 10 s. PC: the mouse shows them,
+// Phone: tap shows or hides them, double tap on the left or right third jumps 10 s, a sideways swipe seeks, an up or
+// down swipe on the right half sets the volume and on the left half the brightness (opts.levels: the phone's own
+// volume and screen brightness; without it the video's volume and a dimming of the picture). PC: the mouse shows them,
 // a click plays or pauses, keys: space or K, arrows 5 s, J and L 10 s, < and > speed, F exits.
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const ICON = {
@@ -15,11 +17,24 @@ const ICON = {
   back: 'M11.5 7V3.5L6 8l5.5 4.5V9a5.5 5.5 0 1 1-5.5 5.5H4A7.5 7.5 0 1 0 11.5 7z',
   fwd: 'M12.5 7V3.5L18 8l-5.5 4.5V9a5.5 5.5 0 1 0 5.5 5.5H20A7.5 7.5 0 1 1 12.5 7z',
   exit: 'M9 4v5H4v2h7V4zm6 0h-2v7h7V9h-5zM4 13v2h5v5h2v-7zm9 0v7h2v-5h5v-2z',
+  volume: 'M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 8.3a5 5 0 0 1 0 7.4l-1.1-1.1a3.5 3.5 0 0 0 0-5.2zM17.8 6a8.2 8.2 0 0 1 0 12l-1.1-1.1a6.7 6.7 0 0 0 0-9.8z',
+  mute: 'M4 9.5v5h3.5L12 19V5L7.5 9.5zM15 9.6l1-1 2.4 2.4 2.4-2.4 1 1-2.4 2.4 2.4 2.4-1 1-2.4-2.4-2.4 2.4-1-1 2.4-2.4z',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-6 1 3h-2zm0 20-1-3h2zM2 12l3-1v2zm20 0-3 1v-2zM4.9 4.9l2.8 1.4-1.4 1.4zm14.2 14.2-2.8-1.4 1.4-1.4zM4.9 19.1l1.4-2.8 1.4 1.4zM19.1 4.9l-1.4 2.8-1.4-1.4z',
 };
 const CSS = `
 :host{all:initial}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-.root{position:fixed;inset:0;font:500 14px/1.2 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;touch-action:manipulation;cursor:default}
+.root{position:fixed;inset:0;font:500 14px/1.2 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;touch-action:none;cursor:default}
+.hud{position:absolute;left:50%;top:22%;transform:translate(-50%,-8px);padding:10px 18px;border-radius:14px;background:rgba(15,17,20,.82);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center;opacity:0;transition:opacity .15s,transform .15s;pointer-events:none;white-space:nowrap}
+.hud small{display:block;font-size:13px;font-weight:500;opacity:.75;margin-top:3px}
+.hud.on{opacity:1;transform:translate(-50%,0)}
+.level{position:absolute;top:50%;width:46px;height:190px;margin-top:-95px;border-radius:23px;background:rgba(15,17,20,.78);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:8px;padding:10px 0 12px;opacity:0;transition:opacity .15s;pointer-events:none}
+.level.on{opacity:1}
+.level.l{left:max(28px,env(safe-area-inset-left))}.level.r{right:max(28px,env(safe-area-inset-right))}
+.level .meter{position:relative;width:6px;flex:1;border-radius:3px;background:rgba(255,255,255,.25);overflow:hidden}
+.level .meter i{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:3px}
+.level svg{width:22px;height:22px}
+.level b{font-size:12px;font-variant-numeric:tabular-nums}
 .root.hidden{cursor:none}
 .shade{position:absolute;left:0;right:0;bottom:0;height:190px;background:linear-gradient(transparent,rgba(0,0,0,.72));pointer-events:none;transition:opacity .22s}
 .top{position:absolute;left:0;right:0;top:0;height:90px;background:linear-gradient(rgba(0,0,0,.45),transparent);pointer-events:none;transition:opacity .22s}
@@ -263,7 +278,17 @@ function startFullscreenControls(opts = {}) {
     const flashL = el('div', 'flash l', '−10 s'),
       flashR = el('div', 'flash r', '+10 s');
     const mid = el('div', 'mid', btn('back', 'Cofnij 10 sekund', () => jump(-10), 'side'), bigPlay, btn('fwd', 'Do przodu 10 sekund', () => jump(10), 'side'));
-    const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, el('div', 'bar', seek, row), speeds);
+    const hud = el('div', 'hud');
+    const levelBox = (side) => {
+      const fillLevel = el('i');
+      const icon = el('span');
+      const pct = el('b');
+      const box = el('div', 'level ' + side, el('div', 'meter', fillLevel), icon, pct);
+      return { box, fillLevel, icon, pct };
+    };
+    const volBox = levelBox('r'),
+      lightBox = levelBox('l');
+    const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, el('div', 'bar', seek, row), speeds, hud, volBox.box, lightBox.box);
     shadow.append(style, root);
     parent.append(host);
     // stays the last child, above whatever the page adds to its player
@@ -396,10 +421,128 @@ function startFullscreenControls(opts = {}) {
     seek.addEventListener('pointercancel', drop);
     seek.addEventListener('click', (e) => e.stopPropagation());
 
+    // --- swipes on the picture (touch): sideways seeks, up and down sets volume (right) or brightness (left)
+    const levels = opts.levels || {
+      get: async () => ({ volume: video.muted ? 0 : video.volume, brightness: 1 - (Number(video.dataset.myhromeDim) || 0) }),
+      set: (kind, v) => {
+        if (kind === 'volume') {
+          video.volume = v;
+          video.muted = v === 0;
+        } else {
+          video.dataset.myhromeDim = String(1 - v);
+          video.style.filter = v < 1 ? 'brightness(' + Math.max(0.15, v) + ')' : '';
+        }
+      },
+    };
+    let swipe = null,
+      swiped = false,
+      known = null,
+      levelTimer = 0,
+      hudTimer = 0;
+    levels
+      .get()
+      .then((l) => (known = l))
+      .catch(() => {});
+    const showLevel = (kind, v) => {
+      const b = kind === 'volume' ? volBox : lightBox;
+      (kind === 'volume' ? lightBox : volBox).box.classList.remove('on');
+      b.fillLevel.style.height = Math.round(v * 100) + '%';
+      b.icon.replaceChildren(svg(kind === 'volume' ? (v === 0 ? 'mute' : 'volume') : 'sun'));
+      b.pct.textContent = Math.round(v * 100);
+      b.box.classList.add('on');
+      clearTimeout(levelTimer);
+      levelTimer = setTimeout(() => b.box.classList.remove('on'), 900);
+    };
+    const showHud = (big, small) => {
+      hud.replaceChildren(big, el('small', '', small));
+      hud.classList.add('on');
+      clearTimeout(hudTimer);
+      hudTimer = setTimeout(() => hud.classList.remove('on'), 700);
+    };
+    let lastSet = 0;
+    root.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' || (e.target !== root && !e.target.classList?.contains('mid'))) return;
+      swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, mode: '', from: 0, at: 0 };
+      swiped = false;
+      if (!known) levels.get().then((l) => (known = l)).catch(() => {});
+    });
+    root.addEventListener('pointermove', (e) => {
+      if (!swipe || e.pointerId !== swipe.id) return;
+      const dx = e.clientX - swipe.x,
+        dy = e.clientY - swipe.y;
+      if (!swipe.mode) {
+        if (Math.hypot(dx, dy) < 16) return;
+        const [a, b] = range();
+        if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (b <= a) return;
+          swipe.mode = 'seek';
+          swipe.from = video.currentTime;
+        } else if (Math.abs(dy) > Math.abs(dx) * 1.2) {
+          swipe.mode = swipe.x > innerWidth / 2 ? 'volume' : 'brightness';
+          swipe.from = known ? known[swipe.mode] : swipe.mode === 'volume' ? video.volume : 1;
+        } else return;
+        swiped = true;
+        clearTimeout(tapTimer);
+        try {
+          root.setPointerCapture(e.pointerId);
+        } catch {}
+        // the move so far starts the gesture from here
+        swipe.x = e.clientX;
+        swipe.y = e.clientY;
+        return;
+      }
+      if (swipe.mode === 'seek') {
+        const [a, b] = range();
+        // a full sideways swipe covers two minutes, or the whole video when it is shorter
+        const span = Math.min(b - a, 120);
+        swipe.at = Math.max(a, Math.min(b - 0.2, swipe.from + (dx / innerWidth) * span));
+        const diff = swipe.at - swipe.from;
+        showHud((diff < 0 ? '−' : '+') + clock(Math.abs(diff)), clock(swipe.at - a) + ' / ' + clock(b - a));
+        dragAt = swipe.at;
+        const now = performance.now();
+        if (now - lastSeek > 140) {
+          lastSeek = now;
+          if (typeof video.fastSeek === 'function') video.fastSeek(swipe.at);
+          else video.currentTime = swipe.at;
+        }
+        // the bar follows the swipe until the finger lifts
+        dragging = true;
+        paint();
+      } else {
+        // a swipe over the screen's full height goes from 0 to 100 %
+        const v = Math.max(0, Math.min(1, swipe.from - dy / (innerHeight * 0.85)));
+        swipe.at = v;
+        if (known) known[swipe.mode] = v;
+        showLevel(swipe.mode, v);
+        const now = performance.now();
+        if (now - lastSet > 40) {
+          lastSet = now;
+          levels.set(swipe.mode, v);
+        }
+      }
+    });
+    const endSwipe = (e) => {
+      if (!swipe || e.pointerId !== swipe.id) return;
+      const s = swipe;
+      swipe = null;
+      if (s.mode === 'seek') {
+        dragging = false;
+        video.currentTime = s.at;
+        poke();
+      }
+      else if (s.mode) levels.set(s.mode, s.at);
+    };
+    root.addEventListener('pointerup', endSwipe);
+    root.addEventListener('pointercancel', endSwipe);
+
     // --- taps and clicks on the picture
     let tapTimer = 0,
       lastTap = 0;
     root.addEventListener('pointerup', (e) => {
+      if (swiped) {
+        swiped = false;
+        return;
+      }
       if (e.target !== root && !e.target.classList?.contains('mid')) return;
       if (!speeds.classList.contains('closed')) {
         speeds.classList.add('closed');
@@ -475,6 +618,8 @@ function startFullscreenControls(opts = {}) {
         keeper.disconnect();
         clearTimeout(hideTimer);
         clearTimeout(tapTimer);
+        clearTimeout(levelTimer);
+        clearTimeout(hudTimer);
         cancelAnimationFrame(frame);
         removeEventListener('keydown', keys, true);
         for (const t of events) video.removeEventListener(t, onMedia);
