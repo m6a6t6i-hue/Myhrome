@@ -529,7 +529,8 @@ function when(iso) {
 }
 function renderSettings(body) {
   const t = active();
-  if (t?.url) {
+  // "this site" only for web pages, not for notes
+  if (t?.url && /^https?:/.test(t.url)) {
     let host = "";
     try {
       host = new URL(t.url).hostname;
