@@ -1391,9 +1391,14 @@ app.whenReady().then(async () => {
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.on("before-input-event", (e, i) => shortcut(win.webContents, e, i));
   win.on("resize", layout);
-  if (onScreen && saved.maximized) win.maximize();
-  win.once("ready-to-show", () => win.show());
-  setTimeout(() => win && !win.isDestroyed() && !win.isVisible() && win.show(), 3000);
+  // Windows: show() on a window maximized while hidden restores it, so a maximized window is shown by maximize()
+  const reveal = () => {
+    if (!win || win.isDestroyed() || win.isVisible()) return;
+    if (onScreen && saved.maximized) win.maximize();
+    else win.show();
+  };
+  win.once("ready-to-show", reveal);
+  setTimeout(reveal, 3000);
   const keepPlace = () => {
     if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
     store.window = { ...win.getNormalBounds(), maximized: win.isMaximized() };
