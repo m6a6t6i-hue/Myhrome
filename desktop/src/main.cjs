@@ -35,6 +35,7 @@ const LANG = LANG_PICK !== "system" ? LANG_PICK : /^pl/i.test((app.getPreferredS
 globalThis.__myhromeLang = LANG;
 app.commandLine.appendSwitch("lang", LANG === "en" ? "en-US" : "pl");
 const { tr } = require("./i18n.cjs");
+const bookmarkIO = require("./bookmark-io.cjs");
 const updateCheck = require("./update-check.cjs");
 const { httpURL, address, mediaKind, blocked, nameFor, stripTracking } = require("./core.cjs");
 const { createConverter, ffmpegPath } = require("./media.cjs");
@@ -373,8 +374,7 @@ function shortcut(wc, event, input) {
   } else if (ctrl && key === "t") {
     event.preventDefault();
     if (input.shift) {
-      const u = closedTabs.pop();
-      if (u) newTab(u);
+      reopenClosedTab();
     } else newTab();
     if (!input.shift) focusAddress();
   } else if (ctrl && key === "p") {
@@ -597,12 +597,13 @@ function newNote(html = "", opts = {}) {
   store.notes[id] = String(html || "");
   return newTab("myhrome://note/#" + id, opts);
 }
+function reopenClosedTab(){if(!closedTabs.length){status(tr("Brak zamkniętych kart"));return;}if(tabs.size>=32){status(tr("Możesz otworzyć do 32 kart."));return;}newTab(closedTabs.pop());}
 function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
   t.sync?.link.close();
   if (t.note) delete store.notes[t.note];
-  if (httpURL(t.url)) {
+  if (!t.priv && httpURL(t.url)) {
     closedTabs.push(t.url);
     if (closedTabs.length > 20) closedTabs.shift();
   }
@@ -917,6 +918,7 @@ async function command(event, cmd, arg) {
       const page = !!httpURL(t?.url);
       Menu.buildFromTemplate([
         { label: tr("Nowa karta"), accelerator: "CmdOrCtrl+T", click: () => (newTab(), focusAddress()) },
+        { label: tr("Przywróć zamkniętą kartę"), enabled: closedTabs.length>0, click: reopenClosedTab },
         { label: tr("Nowa karta prywatna"), accelerator: "CmdOrCtrl+Shift+N", click: () => (newTab(undefined, { priv: true }), focusAddress()) },
         { label: tr("Nowa notatka"), accelerator: "CmdOrCtrl+Shift+M", click: () => newNote() },
         { type: "separator" },
@@ -1094,8 +1096,26 @@ async function command(event, cmd, arg) {
     case "bookmark":
       bookmark();
       break;
+    case "reopen-closed":
+      reopenClosedTab();
+      break;
+    case "import-bookmarks": {
+      const picked=await dialog.showOpenDialog(win,{title:tr("Importuj zakładki"),properties:["openFile"],filters:[{name:"HTML",extensions:["html","htm"]}]});
+      if(picked.canceled||!picked.filePaths[0])break;
+      const file=picked.filePaths[0];
+      if((await fs.promises.stat(file)).size>bookmarkIO.MAX)throw Error(tr("Plik zakładek jest za duży."));
+      const imported=bookmarkIO.parse(await fs.promises.readFile(file,"utf8"));
+      const next=bookmarkIO.merge(store.bookmarks,imported),count=next.length-store.bookmarks.length;
+      store.bookmarks=next;save();push();status(tr("Dodano zakładki: ")+count);
+      break;
+    }
+    case "export-bookmarks": {
+      const picked=await dialog.showSaveDialog(win,{title:tr("Eksportuj zakładki"),defaultPath:"Myhrome-bookmarks.html",filters:[{name:"HTML",extensions:["html"]}]});
+      if(!picked.canceled&&picked.filePath){await fs.promises.writeFile(picked.filePath,bookmarkIO.serialize(store.bookmarks),"utf8");status(tr("Zakładki zapisane"));}
+      break;
+    }
     case "clear-history":
-      store.history = [];
+      store.history = [];closedTabs.length=0;
       save();
       push();
       break;

@@ -589,5 +589,15 @@
  "Masz aktualną wersję.": "You are up to date.",
  "Nowe wydanie jest jeszcze przygotowywane. Spróbuj później.": "A new release is still being prepared. Try again later.",
  "Nie udało się sprawdzić aktualizacji. Spróbuj ponownie.": "Could not check for updates. Try again.",
- "OK": "OK"
+ "OK": "OK",
+ "Przywróć zamkniętą kartę": "Reopen closed tab",
+ "Brak zamkniętych kart": "No closed tabs",
+ "Importuj zakładki": "Import bookmarks",
+ "Eksportuj zakładki": "Export bookmarks",
+ "Importuj": "Import",
+ "Eksportuj": "Export",
+ "Dodano zakładki: ": "Bookmarks added: ",
+ "Zakładki zapisane": "Bookmarks saved",
+ "Plik zakładek jest za duży.": "Bookmark file is too large.",
+ "Nie udało się odczytać lub zapisać zakładek.": "Could not read or save bookmarks."
 }

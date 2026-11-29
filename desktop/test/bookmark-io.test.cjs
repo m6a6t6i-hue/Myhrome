@@ -1,0 +1,9 @@
+const test=require("node:test"),assert=require("node:assert/strict");
+const {parse,merge,serialize}=require("../src/bookmark-io.cjs");
+test("import only safe links, decode entities and deduplicate",()=>{
+ const b=parse('<DL><DT><A HREF="https://example.com/?a=1&amp;b=2">Zażółć &amp; &#x1F600;</A><A href="javascript:alert(1)">bad</A><A href="https://u:p@example.com">bad</A><A href="https://example.com/?a=1&amp;b=2">duplicate</A></DL>');
+ assert.deepEqual(b,[{url:"https://example.com/?a=1&b=2",title:"Zażółć & 😀"}]);
+ assert.deepEqual(parse(serialize(b)),b);
+ assert.equal(merge(b,b).length,1);
+});
+test("import never replaces existing entries",()=>{const old=[{url:"https://example.com/",title:"original"}];assert.deepEqual(merge(old,parse('<A HREF="https://example.com">new</A>')),old);});

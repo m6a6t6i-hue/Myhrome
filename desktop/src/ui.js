@@ -406,7 +406,8 @@ function renderPanel() {
     }
   }
   if (p === "bookmarks" || p === "history") {
-    if (p === "history") body.append(button(tr("Wyczyść historię"), () => cmd("clear-history")));
+    if (p === "history") body.append(button(tr("Przywróć zamkniętą kartę"), () => cmd("reopen-closed")),button(tr("Wyczyść historię"), () => cmd("clear-history")));
+    else {const tools=node("div",null,"actions");tools.append(button(tr("Importuj zakładki"),()=>cmd("import-bookmarks")),button(tr("Eksportuj zakładki"),()=>cmd("export-bookmarks")));body.append(tools);}
     const search = node("input");
     search.className = "find-input";
     search.placeholder = p === "history" ? tr("Szukaj w historii") : tr("Szukaj w zakładkach");
@@ -420,7 +421,7 @@ function renderPanel() {
       let n = 0;
       for (const r of state[p]) {
         if (q && !(r.title || "").toLowerCase().includes(q) && !r.url.toLowerCase().includes(q)) continue;
-        if (++n > 300) break;
+        if (++n > (p === "bookmarks" ? 1000 : 300)) break;
         const e = entry(r.title, r.url);
         const actions = node("div", null, "actions");
         actions.append(button(tr("Otwórz"), () => cmd("open", r.url)), button(tr("Usuń"), () => cmd(p === "history" ? "forget-history" : "forget-bookmark", r.url)));
