@@ -41,6 +41,9 @@
       onRemote: (cb) => listeners.push((m) => m && m.type === 'note-remote' && cb(m.html || '')),
       image: (url) => ask({ type: 'note-image', url }),
       decode: (data) => ask({ type: 'note-decode', data }),
+      // the app opens the phone's own photo picker and sends the pictures back
+      pick: () => port.postMessage({ type: 'note-pick' }),
+      onPicked: (cb) => listeners.push((m) => m && /^note-(picking|insert|picked)$/.test(m.type) && cb(m)),
     };
   }
   if (!host) host = { load: async () => '', save() {}, onRemote() {} };
@@ -232,8 +235,31 @@
     file = document.getElementById('file');
   pick.setAttribute('aria-label', T.add);
   pick.title = T.add;
+  // where the pictures go: the caret as it was before the button took the touch
+  let mark = null;
+  const keep = () => {
+    const s = getSelection();
+    if (s.rangeCount && ed.contains(s.anchorNode)) mark = s.getRangeAt(0).cloneRange();
+  };
+  document.addEventListener('selectionchange', keep);
   pick.addEventListener('mousedown', (e) => e.preventDefault());
-  pick.addEventListener('click', () => file.click());
+  pick.addEventListener('pointerdown', (e) => e.preventDefault());
+  pick.addEventListener('click', () => (host.pick ? host.pick() : file.click()));
+  if (host.onPicked)
+    host.onPicked((m) => {
+      if (m.type === 'note-picking') say(T.wait, 60000);
+      else if (m.type === 'note-insert' && m.src && /^data:image\//.test(m.src)) {
+        ed.focus();
+        if (mark && ed.contains(mark.startContainer)) {
+          const s = getSelection();
+          s.removeAllRanges();
+          s.addRange(mark);
+        }
+        insertSrc(m.src);
+        keep();
+        save();
+      } else if (m.type === 'note-picked') say(m.ok ? T.saved : T.fail);
+    });
   file.addEventListener('change', () => {
     const files = [...file.files].filter(isPicture);
     file.value = '';
