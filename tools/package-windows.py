@@ -69,6 +69,7 @@ for name in ['LICENSES.chromium.html','LICENSE']:
     if (folder/name).exists():shutil.copy2(folder/name,licensefolder/('Electron-'+name))
 for name in ['LICENSE','THIRD_PARTY.md','README.md']:
     if (project/name).exists():shutil.copy2(project/name,folder/name)
+if (project/'LICENSES').is_dir():shutil.copytree(project/'LICENSES',folder/'LICENSES',dirs_exist_ok=True)
 (folder/'URUCHOM_MYHROME.txt').write_text('Rozpakuj cały folder. Uruchom Myhrome.exe.\nZachowaj podfolder resources oraz pliki DLL obok programu.\nWersja testowa '+package['version']+' dla Windows 10/11 x64.\n',encoding='utf-8')
 subprocess.run(['node',str(project/'tools/package-asar.cjs'),str(folder)],check=True)
 records={path.name:hashlib.sha256(path.read_bytes()).hexdigest() for path in [runtime,encoder,ytdlp]}
