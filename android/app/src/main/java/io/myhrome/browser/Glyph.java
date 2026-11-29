@@ -149,6 +149,19 @@ final class Glyph extends Drawable {
                 p.moveTo(15.5f, 5.5f); p.cubicTo(15.5f, 4.4f, 14.6f, 3.5f, 13.5f, 3.5f); p.lineTo(5.7f, 3.5f); p.cubicTo(4.5f, 3.5f, 3.5f, 4.5f, 3.5f, 5.7f); p.lineTo(3.5f, 13.5f); p.cubicTo(3.5f, 14.6f, 4.4f, 15.5f, 5.5f, 15.5f);
                 break;
             case "check": line(p, 5, 12.5f, 10, 17.5f, 19, 7); break;
+            case "sync":
+                // two arrows chasing each other round a circle
+                p.arcTo(new android.graphics.RectF(5, 5, 19, 19), 200, 140, true);
+                line(p, 19.6f, 5.6f, 18.6f, 9.6f, 14.6f, 8.8f);
+                p.arcTo(new android.graphics.RectF(5, 5, 19, 19), 20, 140, true);
+                line(p, 4.4f, 18.4f, 5.4f, 14.4f, 9.4f, 15.2f);
+                break;
+            case "note":
+                round(p, 5, 3, 19, 21, 2);
+                line(p, 8.5f, 8.5f, 15.5f, 8.5f);
+                line(p, 8.5f, 12, 15.5f, 12);
+                line(p, 8.5f, 15.5f, 13, 15.5f);
+                break;
             default: break;
         }
         CACHE.put(name, p);

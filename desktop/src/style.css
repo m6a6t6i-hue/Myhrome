@@ -54,6 +54,10 @@ svg{width:18px;height:18px;flex:none}
 #star{height:26px;min-width:26px;padding:0;border-radius:13px;color:var(--muted)}
 #star.on{color:var(--accent)}
 #star.on svg{fill:currentColor}
+#syncbtn{height:26px;min-width:26px;padding:0;border-radius:13px;color:var(--muted)}
+#syncbtn.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.sync-dev{display:flex;align-items:center;gap:10px;width:100%;text-align:left}
+.sync-dev small{color:var(--muted)}
 #count,#dcount{position:absolute;right:1px;top:1px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--accent);color:var(--on-accent);font-size:9px;font-weight:700;line-height:15px;text-align:center;font-variant-numeric:tabular-nums}
 #count:empty,#dcount:empty{display:none}
 #shield{color:var(--accent)}

@@ -8,6 +8,7 @@ const { installPlayer } = require('./player.js');
 const { startFullscreenControls } = require('./fs-controls.cjs');
 const { startLogins } = require('./logins.cjs');
 const { startReader } = require('./reader.cjs');
+const { startTabSync } = require('./tab-sync.cjs');
 
 
 // Turns image bytes (data URL) into a PNG data URL through a canvas.
@@ -105,4 +106,23 @@ if (web) {
       if (message) player.toast(message);
     });
   }
+}
+
+// 9. Synced tab: scroll and video mirrored with another Myhrome in the local network (top frame only).
+if (web && window.top === window) {
+  const tabSync = startTabSync({ send: (m) => ipcRenderer.send('myhrome:sync-state', m) });
+  ipcRenderer.on('myhrome:sync', (_e, m) => tabSync.message(m));
+  ipcRenderer.send('myhrome:sync-hello');
+}
+
+// Notepad tab (myhrome://note/): load, save and receive the synced content through the main process.
+if (location.protocol === 'myhrome:' && location.hostname === 'note') {
+  const { contextBridge } = require('electron');
+  const remote = [];
+  ipcRenderer.on('myhrome:note-remote', (_e, html) => remote.forEach((f) => f(String(html || ''))));
+  contextBridge.exposeInMainWorld('noteHost', {
+    load: () => ipcRenderer.invoke('myhrome:note-load'),
+    save: (html, title) => ipcRenderer.send('myhrome:note-save', String(html || ''), String(title || '')),
+    onRemote: (cb) => remote.push(cb),
+  });
 }

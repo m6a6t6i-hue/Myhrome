@@ -7,6 +7,7 @@ let state,
   toastTimer,
   scanTimer;
 const selections = new Map();
+let lastShown = "";
 translateDom(document.body);
 if (navigator.language && !/^pl/i.test(navigator.language)) document.documentElement.lang = "en";
 const paths = {
@@ -18,6 +19,7 @@ const paths = {
   download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
   bookmark: "M6 3h12v18l-6-4-6 4z",
   history: "M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v6l4 2",
+  sync: "M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4",
   leaf: "M20 3C9 2 3 8 5 15c3 8 14 7 15-12ZM5 21l10-12",
   shield: "m12 3 8 3v7c0 4-8 8-8 8s-8-4-8-8V6zM8 12l3 3 5-6",
   close: "m6 6 12 12M6 18 18 6",
@@ -187,7 +189,11 @@ function render(s) {
   document.body.classList.toggle("low-motion", s.lowMotion);
   $("motion").setAttribute("aria-pressed", String(s.lowMotion));
   renderTabs(s);
-  if (document.activeElement !== $("address") || previous?.active !== s.active) $("address").value = t?.url || "";
+  // the address follows the page unless the user is typing something else into it
+  const shown = t?.note ? "" : t?.url || "";
+  if (document.activeElement !== $("address") || previous?.active !== s.active || $("address").value === lastShown) $("address").value = shown;
+  lastShown = shown;
+  $("address").placeholder = t?.note ? tr("Notatka") : tr("Wyszukaj lub wpisz adres");
   $("secure").replaceChildren(icon(t?.url.startsWith("https:") ? "lock" : "globe"));
   $("back").disabled = !s.canBack;
   $("forward").disabled = !s.canForward;
@@ -196,7 +202,10 @@ function render(s) {
   $("mcount").textContent = t?.media || "";
   $("shield").style.opacity = t?.allowed ? ".45" : "1";
   $("star").classList.toggle("on", s.bookmarks.some((x) => x.url === t?.url));
-  $("star").hidden = !t?.url;
+  $("star").hidden = !t?.url || !!t?.note;
+  $("syncbtn").hidden = !t?.url || !!t?.priv;
+  $("syncbtn").classList.toggle("on", !!t?.sync);
+  $("syncbtn").title = t?.sync ? tr("Zsynchronizowano z ") + t.sync : tr("Synchronizuj kartę");
   document.body.classList.toggle("loading", !!t?.loading);
   // always there; a ring shows the progress of everything being downloaded
   const running = s.downloads.filter((d) => ["progress", "progressing", "queued", "paused"].includes(d.status));
@@ -251,6 +260,7 @@ function renderPanel() {
   if (p === "find" && body.querySelector(".find-input")) return;
   // the about panel refreshes itself; state updates must not rebuild it
   if (p === "about" && body.querySelector(".about-head")) return;
+  if (p === "sync" && body.dataset.tab === String(t?.id) && body.dataset.sync === String(t?.sync || "")) return;
   if (p === "settings" && document.activeElement?.tagName === "SELECT" && body.contains(document.activeElement)) return;
   // keep typing in the library search while state updates arrive
   if ((p === "bookmarks" || p === "history") && document.activeElement?.classList?.contains("find-input") && body.contains(document.activeElement)) return;
@@ -264,10 +274,12 @@ function renderPanel() {
     find: tr("Znajdź na stronie"),
     passwords: tr("Hasła"),
     settings: tr("Ustawienia"),
-    about: "O Myhrome",
+    about: tr("O Myhrome"),
+    sync: tr("Synchronizuj kartę"),
   }[p];
   if (p === "settings") renderSettings(body);
   if (p === "about") renderAbout(body);
+  if (p === "sync") renderSync(body, t);
   if (p === "passwords") {
     if (!state.passwords?.length) body.append(node("p", tr("Nie masz zapisanych haseł. Myhrome zapyta o zapis po zalogowaniu na stronie. Hasła są szyfrowane kontem Windows."), "muted"));
     for (const l of state.passwords || []) {
@@ -693,6 +705,38 @@ $("address").addEventListener("keydown", (e) => {
 });
 
 $("more").onclick = () => cmd("menu");
+$("syncbtn").onclick = () => cmd("panel", "sync");
+api.status?.((text) => error(text));
 
 $("recstop").onclick = () => cmd("record-stop");
 $("insecure").onclick = () => cmd("insecure");
+
+// Sync panel: find Myhrome on other devices in this network and link the current tab with one of them.
+async function renderSync(body, t) {
+  body.dataset.tab = String(t?.id);
+  body.dataset.sync = String(t?.sync || "");
+  if (t?.sync) {
+    body.append(node("p", tr("Ta karta jest zsynchronizowana z ") + t.sync + tr(". Zmiany adresu, przewijania, wideo i treści notatki przechodzą w obie strony.")));
+    body.append(button(tr("Zakończ synchronizację"), () => cmd("sync-stop"), "primary"));
+    return;
+  }
+  const list = node("div", null, "sync-list");
+  const note = node("p", tr("Szukam Myhrome w tej sieci…"), "muted");
+  body.append(note, list);
+  const found = (await cmd("sync-scan")) || [];
+  if (!body.isConnected || body.dataset.tab !== String(t?.id)) return;
+  note.textContent = found.length ? tr("Wybierz urządzenie. Na nim pojawi się pytanie o zgodę.") : tr("Nie znaleziono. Otwórz Myhrome na drugim urządzeniu w tej samej sieci Wi-Fi.");
+  for (const d of found) {
+    const b = button("", async () => {
+      b.disabled = true;
+      await cmd("sync-offer", d.id);
+      renderPanel();
+    }, "sync-dev");
+    b.append(icon(d.platform === "android" ? "film" : "globe"), node("span", d.name), node("small", d.platform === "android" ? "Android" : "Windows"));
+    list.append(b);
+  }
+  body.append(button(tr("Szukaj ponownie"), () => {
+    body.replaceChildren();
+    renderSync(body, t);
+  }));
+}

@@ -63,6 +63,11 @@ esbuild.buildSync({
   target: 'node22',
   nodePaths,
 });
+// notepad tab page: Windows serves it as myhrome://note/, Android as an extension page of the media add-on
+for (const dir of [path.join(desktop, 'src/note'), path.join(bridge, 'note')]) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of ['note.html', 'note.css', 'note.js']) fs.copyFileSync(path.join(base, 'shared/note', f), path.join(dir, f));
+}
 // interface language: English dictionary for Android (Java) and the Windows main process and window
 const i18n = path.join(base, 'android/app/src/main/assets/i18n');
 fs.mkdirSync(i18n, { recursive: true });

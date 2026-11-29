@@ -1,0 +1,305 @@
+'use strict';
+// Tab sync with other Myhrome apps in the same local network.
+// Discovery: UDP broadcast on 47811. Link: TCP (47812 or any free port), one connection per synced tab.
+// Every link is encrypted: P-256 ECDH, HKDF-SHA256, AES-256-GCM. The receiving device asks its user every time.
+const dgram = require('node:dgram'),
+  net = require('node:net'),
+  crypto = require('node:crypto'),
+  os = require('node:os'),
+  { EventEmitter } = require('node:events');
+
+const DISCOVERY = 47811,
+  PORT = 47812,
+  MAX_FRAME = 48 * 1024 * 1024,
+  INFO = Buffer.from('myhrome-sync-1');
+
+function frames(socket, onFrame) {
+  let buf = Buffer.alloc(0);
+  socket.on('data', (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    while (buf.length >= 4) {
+      const n = buf.readUInt32BE(0);
+      if (n > MAX_FRAME) return socket.destroy(Error('frame too large'));
+      if (buf.length < 4 + n) break;
+      const body = buf.subarray(4, 4 + n);
+      buf = buf.subarray(4 + n);
+      onFrame(Buffer.from(body));
+    }
+  });
+}
+function writeFrame(socket, body) {
+  const head = Buffer.alloc(4);
+  head.writeUInt32BE(body.length);
+  socket.write(Buffer.concat([head, body]));
+}
+function keyFor(secret, a, b) {
+  return Buffer.from(crypto.hkdfSync('sha256', secret, Buffer.concat([a, b]), INFO, 32));
+}
+function seal(key, obj) {
+  const iv = crypto.randomBytes(12),
+    c = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const body = Buffer.concat([c.update(Buffer.from(JSON.stringify(obj), 'utf8')), c.final()]);
+  return Buffer.concat([iv, body, c.getAuthTag()]);
+}
+function open(key, frame) {
+  const d = crypto.createDecipheriv('aes-256-gcm', key, frame.subarray(0, 12));
+  d.setAuthTag(frame.subarray(frame.length - 16));
+  return JSON.parse(Buffer.concat([d.update(frame.subarray(12, frame.length - 16)), d.final()]).toString('utf8'));
+}
+
+class Link extends EventEmitter {
+  constructor(socket, key, peer, linkId) {
+    super();
+    this.socket = socket;
+    this.key = key;
+    this.peer = peer;
+    this.id = linkId;
+    this.closed = false;
+  }
+  send(msg) {
+    if (this.closed) return;
+    try {
+      writeFrame(this.socket, seal(this.key, { ...msg, link: this.id }));
+    } catch {}
+  }
+  close(notify = true) {
+    if (this.closed) return;
+    if (notify) this.send({ t: 'end' });
+    this.closed = true;
+    try {
+      this.socket.end();
+      setTimeout(() => this.socket.destroy(), 500);
+    } catch {}
+    this.emit('close');
+  }
+}
+
+// One encrypted session over a socket: hello exchange, then sealed JSON messages.
+function handshake(socket, me, initiator) {
+  return new Promise((resolve, reject) => {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const mine = publicKey.export({ type: 'spki', format: 'der' });
+    let key = null,
+      peer = null;
+    const queue = [];
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(Error('timeout'));
+    }, 10000);
+    const hello = () => writeFrame(socket, Buffer.from(JSON.stringify({ t: 'hello', v: 1, id: me.id, name: me.name, platform: me.platform, pub: mine.toString('base64') })));
+    frames(socket, (frame) => {
+      if (!key) {
+        try {
+          const h = JSON.parse(frame.toString('utf8'));
+          if (h.t !== 'hello' || typeof h.pub !== 'string') throw Error('bad hello');
+          const theirs = Buffer.from(h.pub, 'base64');
+          const secret = crypto.diffieHellman({ privateKey, publicKey: crypto.createPublicKey({ key: theirs, format: 'der', type: 'spki' }) });
+          key = initiator ? keyFor(secret, mine, theirs) : keyFor(secret, theirs, mine);
+          peer = { id: String(h.id || ''), name: String(h.name || 'Myhrome').slice(0, 60), platform: String(h.platform || '') };
+          if (!initiator) hello();
+          clearTimeout(timer);
+          resolve({ key, peer, next: (cb) => (queue.length ? queue.splice(0).forEach(cb) : null, (queue.cb = cb)) });
+        } catch (e) {
+          socket.destroy();
+          reject(e);
+        }
+        return;
+      }
+      let msg;
+      try {
+        msg = open(key, frame);
+      } catch {
+        return socket.destroy();
+      }
+      if (queue.cb) queue.cb(msg);
+      else queue.push(msg);
+    });
+    socket.on('error', () => {});
+    socket.on('close', () => {
+      clearTimeout(timer);
+      reject(Error('closed'));
+    });
+    if (initiator) hello();
+  });
+}
+
+function broadcastAddresses() {
+  const out = new Set(['255.255.255.255']);
+  for (const list of Object.values(os.networkInterfaces()))
+    for (const a of list || []) {
+      if (a.family !== 'IPv4' || a.internal || !a.netmask) continue;
+      const ip = a.address.split('.').map(Number),
+        mask = a.netmask.split('.').map(Number);
+      out.add(ip.map((x, i) => (x & mask[i]) | (~mask[i] & 255)).join('.'));
+    }
+  return [...out];
+}
+
+function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () => {} }) {
+  const me = { id, name, platform };
+  let udp,
+    server,
+    port = 0;
+  const found = new Map();
+  let scanning = null;
+
+  function start() {
+    if (udp) return;
+    udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    udp.on('error', (e) => log('sync udp', e.message));
+    udp.on('message', (buf, rinfo) => {
+      let m;
+      try {
+        m = JSON.parse(buf.toString('utf8'));
+      } catch {
+        return;
+      }
+      if (!m || m.myhrome !== 1 || m.id === id) return;
+      if (m.t === 'who' && port) {
+        const reply = Buffer.from(JSON.stringify({ myhrome: 1, t: 'here', id, name, platform, port }));
+        udp.send(reply, rinfo.port, rinfo.address);
+      } else if (m.t === 'here' && scanning && Number.isInteger(m.port))
+        found.set(m.id, { id: String(m.id), name: String(m.name || 'Myhrome').slice(0, 60), platform: String(m.platform || ''), host: rinfo.address, port: m.port });
+    });
+    udp.bind(DISCOVERY, () => {
+      try {
+        udp.setBroadcast(true);
+      } catch {}
+    });
+    server = net.createServer((socket) => incoming(socket));
+    server.on('error', (e) => {
+      if (e.code === 'EADDRINUSE' && !port) server.listen(0);
+      else log('sync tcp', e.message);
+    });
+    server.on('listening', () => (port = server.address().port));
+    server.listen(PORT);
+  }
+
+  function scan(ms = 1600) {
+    start();
+    found.clear();
+    scanning = true;
+    const ask = Buffer.from(JSON.stringify({ myhrome: 1, t: 'who', id }));
+    const shout = () => {
+      for (const addr of broadcastAddresses()) udp.send(ask, DISCOVERY, addr, () => {});
+    };
+    shout();
+    setTimeout(shout, 450);
+    setTimeout(shout, 1000);
+    return new Promise((r) =>
+      setTimeout(() => {
+        scanning = null;
+        r([...found.values()]);
+      }, ms),
+    );
+  }
+
+  async function incoming(socket) {
+    socket.setNoDelay(true);
+    let s;
+    try {
+      s = await handshake(socket, me, false);
+    } catch {
+      return;
+    }
+    s.next(async (msg) => {
+      if (msg.t !== 'offer' || s.link) {
+        if (s.link) s.link.emit('message', msg);
+        return;
+      }
+      const linkId = String(msg.link || '').slice(0, 64);
+      const link = new Link(socket, s.key, s.peer, linkId);
+      s.link = link;
+      let ok = false;
+      try {
+        ok = await onOffer(msg, s.peer);
+      } catch {}
+      if (!ok) {
+        link.send({ t: 'reject' });
+        link.close(false);
+        return;
+      }
+      link.send({ t: 'accept' });
+      wire(link);
+      onLink(link, msg);
+    });
+  }
+
+  function wire(link) {
+    link.on('message', (m) => {
+      if (m.t === 'end') link.close(false);
+    });
+    link.socket.on('close', () => link.close(false));
+    link.socket.on('error', () => link.close(false));
+  }
+
+  // Offer a tab to a device; resolves with the live link once the other user accepts.
+  function offer(device, payload) {
+    start();
+    return new Promise((resolve, reject) => {
+      const socket = net.connect({ host: device.host, port: device.port, timeout: 8000 });
+      socket.setNoDelay(true);
+      socket.on('timeout', () => socket.destroy(Error('timeout')));
+      socket.once('error', (e) => reject(e));
+      socket.once('connect', async () => {
+        socket.setTimeout(0);
+        let s;
+        try {
+          s = await handshake(socket, me, true);
+        } catch (e) {
+          return reject(e);
+        }
+        const linkId = crypto.randomUUID();
+        const link = new Link(socket, s.key, s.peer, linkId);
+        let settled = false;
+        const wait = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            link.close();
+            reject(Error('no answer'));
+          }
+        }, 60000);
+        s.next((msg) => {
+          if (!settled) {
+            if (msg.t === 'accept') {
+              settled = true;
+              clearTimeout(wait);
+              wire(link);
+              resolve(link);
+            } else if (msg.t === 'reject') {
+              settled = true;
+              clearTimeout(wait);
+              link.close(false);
+              reject(Error('rejected'));
+            }
+            return;
+          }
+          link.emit('message', msg);
+        });
+        socket.once('close', () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(wait);
+            reject(Error('closed'));
+          }
+        });
+        link.send({ t: 'offer', ...payload });
+      });
+    });
+  }
+
+  function stop() {
+    try {
+      udp?.close();
+    } catch {}
+    try {
+      server?.close();
+    } catch {}
+    udp = server = null;
+    port = 0;
+  }
+  return { start, scan, offer, stop, get port() {
+    return port;
+  } };
+}
+module.exports = { createSync, broadcastAddresses };

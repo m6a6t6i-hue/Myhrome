@@ -43,6 +43,12 @@ const { FiltersEngine, Request } = require("@ghostery/adblocker");
 const { parse: parseDomain } = require("tldts-experimental");
 const { filterCompactRules } = require("@duckduckgo/autoconsent");
 app.setName("Myhrome");
+// myhrome://note/ serves the notepad tab
+require("electron").protocol.registerSchemesAsPrivileged([{ scheme: "myhrome", privileges: { standard: true, secure: true } }]);
+const { createSync } = require("./sync.cjs");
+const NOTE = /^myhrome:\/\/note\/#([\w-]{1,64})$/;
+const noteId = (u) => (typeof u === "string" && NOTE.exec(u)?.[1]) || null;
+const tabURL = (u) => httpURL(u) || (noteId(u) ? u : null);
 let recorder,
   win,
   webSession,
@@ -124,9 +130,11 @@ function load() {
       engine: Number.isInteger(s.engine) && s.engine >= 0 && s.engine < ENGINES.length ? s.engine : 0,
       httpsOnly: s.httpsOnly !== false,
       lang: ["pl", "en"].includes(s.lang) ? s.lang : "system",
+      notes: s.notes && typeof s.notes === "object" ? s.notes : {},
+      deviceId: typeof s.deviceId === "string" && s.deviceId ? s.deviceId : require("node:crypto").randomUUID(),
     };
   } catch {
-    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system", engine: 0, httpsOnly: true, lock: "passwords", lang: "system" };
+    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system", engine: 0, httpsOnly: true, lock: "passwords", lang: "system", notes: {}, deviceId: require("node:crypto").randomUUID() };
   }
 }
 function syncFilters() {
@@ -136,7 +144,7 @@ function syncFilters() {
   for (const h of store.manual) filters.manual.add(h);
   filters.consentMode = store.consentMode;
 }
-const VAULT = ["history", "bookmarks", "session", "active", "allow", "manual", "logins", "neverSave"];
+const VAULT = ["history", "bookmarks", "session", "active", "allow", "manual", "logins", "neverSave", "notes"];
 // --- Windows Hello: passwords (and optionally the browser itself) open only after PIN, fingerprint or face
 let unlockedUntil = 0,
   helloState = "";
@@ -178,8 +186,11 @@ function saveNow() {
   store.session = [...tabs.values()]
     .filter((t) => !t.priv)
     .map((t) => t.url)
-    .filter(httpURL)
+    .filter(tabURL)
     .slice(0, 20);
+  // notes live as long as their tab
+  const open = new Set([...tabs.values()].map((t) => t.note).filter(Boolean));
+  for (const k of Object.keys(store.notes || {})) if (!open.has(k)) delete store.notes[k];
   store.active = [...tabs.keys()].indexOf(active);
   try {
     const tmp = file() + ".tmp";
@@ -236,7 +247,9 @@ function emit() {
     lang: store.lang,
     helloMissing: helloState === "unavailable",
     insecure: !!t?.insecure,
-    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv, favicon }) => ({
+    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv, favicon, sync, note }) => ({
+      sync: sync?.peer.name || "",
+      note: !!note,
       id,
       title,
       priv,
@@ -344,7 +357,7 @@ function remember(t) {
   save();
 }
 function setLocation(t, url) {
-  if (!httpURL(url)) return;
+  if (!tabURL(url)) return;
   t.url = url;
   t.allowed = allowed(t);
 }
@@ -370,6 +383,9 @@ function shortcut(wc, event, input) {
     event.preventDefault();
     newTab(undefined, { priv: true });
     focusAddress();
+  } else if (ctrl && input.shift && key === "m") {
+    event.preventDefault();
+    newNote();
   } else if (ctrl && key === "w") {
     event.preventDefault();
     closeTab(active);
@@ -470,12 +486,14 @@ function newTab(url, opts = {}) {
     t.upgraded = null;
     t.insecure = "";
     setLocation(t, url);
+    syncLocation(t, url);
     remember(t);
     push();
   });
   wc.on("did-navigate-in-page", (_e, url, main) => {
     if (main) {
       setLocation(t, url);
+      syncLocation(t, url);
       save();
       push();
     }
@@ -502,6 +520,7 @@ function newTab(url, opts = {}) {
   });
   wc.on("page-title-updated", (_e, title) => {
     t.title = String(title).slice(0, 180);
+    if (t.note && !t.title) t.title = tr("Notatka");
     if (t.url) remember(t);
     push();
   });
@@ -549,7 +568,7 @@ function newTab(url, opts = {}) {
     if (p.misspelledWord) {
       for (const word of (p.dictionarySuggestions || []).slice(0, 5)) items.push({ label: word, click: () => wc.replaceMisspelling(word) });
       if (!p.dictionarySuggestions?.length) items.push({ label: tr("Brak podpowiedzi"), enabled: false });
-      items.push({ label: "Dodaj „" + p.misspelledWord + tr("” do słownika"), click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: "separator" });
+      items.push({ label: tr("Dodaj „") + p.misspelledWord + tr("” do słownika"), click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: "separator" });
     }
     if (httpURL(p.linkURL))
       items.push({
@@ -569,12 +588,19 @@ function newTab(url, opts = {}) {
     layout();
     push();
   } else select(id, { instant: opts.instant });
-  if (httpURL(url)) navigate(t, url);
+  if (tabURL(url)) navigate(t, url);
   return t;
+}
+function newNote(html = "", opts = {}) {
+  const id = require("node:crypto").randomUUID().replace(/-/g, "").slice(0, 16);
+  store.notes[id] = String(html || "");
+  return newTab("myhrome://note/#" + id, opts);
 }
 function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
+  t.sync?.link.close();
+  if (t.note) delete store.notes[t.note];
   if (httpURL(t.url)) {
     closedTabs.push(t.url);
     if (closedTabs.length > 20) closedTabs.shift();
@@ -595,6 +621,20 @@ function closeTab(id) {
   save();
 }
 function navigate(t, url) {
+  const note = noteId(url);
+  if (t && note) {
+    t.note = note;
+    t.url = url;
+    t.title = tr("Notatka");
+    t.error = "";
+    t.media.clear();
+    if (!(note in store.notes)) store.notes[note] = "";
+    layout();
+    push();
+    t.wc.loadURL(url).catch(() => {});
+    save();
+    return;
+  }
   if (!t || !httpURL(url)) return;
   t.url = url;
   t.title = new URL(url).hostname;
@@ -877,6 +917,7 @@ async function command(event, cmd, arg) {
       Menu.buildFromTemplate([
         { label: tr("Nowa karta"), accelerator: "CmdOrCtrl+T", click: () => (newTab(), focusAddress()) },
         { label: tr("Nowa karta prywatna"), accelerator: "CmdOrCtrl+Shift+N", click: () => (newTab(undefined, { priv: true }), focusAddress()) },
+        { label: tr("Nowa notatka"), accelerator: "CmdOrCtrl+Shift+M", click: () => newNote() },
         { type: "separator" },
         { label: tr("Zakładki"), click: open("bookmarks") },
         { label: tr("Historia"), click: open("history") },
@@ -964,6 +1005,35 @@ async function command(event, cmd, arg) {
     case "close":
       closeTab(Number(arg));
       break;
+    case "note":
+      newNote();
+      break;
+    case "sync-scan":
+      return (await syncHub().scan()).map(({ id, name, platform }) => ({ id, name, platform }));
+    case "sync-offer": {
+      if (!t || !tabURL(t.url) || t.priv) throw Error(tr("Najpierw otwórz stronę"));
+      const device = lastScan.find((d) => d.id === arg);
+      if (!device) throw Error(tr("Urządzenie zniknęło z sieci. Wyszukaj ponownie."));
+      t.sync?.link.close();
+      status(tr("Czekam na akceptację na ") + device.name + "…");
+      let link;
+      try {
+        link = await syncHub().offer(device, { kind: t.note ? "note" : "web", url: t.note ? "" : t.url, title: t.title, note: t.note ? store.notes[t.note] || "" : undefined });
+      } catch (e) {
+        throw Error(e.message === "rejected" ? device.name + tr(" odrzucił synchronizację.") : tr("Nie udało się połączyć z ") + device.name + ".");
+      }
+      if (!tabs.has(t.id)) return link.close();
+      attachSync(t, link);
+      status(tr("Karta zsynchronizowana z ") + device.name);
+      break;
+    }
+    case "sync-stop":
+      if (t?.sync) {
+        const name = t.sync.peer.name;
+        t.sync.link.close();
+        status(tr("Zakończono synchronizację z ") + name);
+      }
+      break;
     case "go": {
       const url = address(arg, ENGINES[store.engine]?.[1]);
       if (!url) throw Error(tr("Nieprawidłowy lub nieobsługiwany adres."));
@@ -993,7 +1063,7 @@ async function command(event, cmd, arg) {
       break;
     case "panel":
       if (arg === "passwords" && panel !== "passwords" && !(await unlock(tr("Pokaż zapisane hasła")))) throw Error(tr("Nie potwierdzono tożsamości."));
-      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about"].includes(arg) ? arg : "";
+      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about", "sync"].includes(arg) ? arg : "";
       layout();
       push();
       break;
@@ -1371,6 +1441,19 @@ app.whenReady().then(async () => {
   privateSession = session.fromPartition("myhrome-private");
   installRequestFilters(privateSession);
   setupSession(privateSession);
+  for (const s of [webSession, privateSession])
+    s.protocol.handle("myhrome", (req) => {
+      const u = new URL(req.url),
+        file = u.pathname === "/" ? "note.html" : u.pathname.slice(1);
+      if (u.hostname !== "note" || !/^note\.(html|css|js)$/.test(file)) return new Response("", { status: 404 });
+      const type = { html: "text/html", css: "text/css", js: "text/javascript" }[file.split(".").pop()];
+      return new Response(fs.readFileSync(path.join(__dirname, "note", file)), { headers: { "content-type": type + "; charset=utf-8" } });
+    });
+  setTimeout(() => {
+    try {
+      syncHub().start();
+    } catch {}
+  }, 1500);
   // an ordinary Chrome identity: no "Electron" or app name for sites to single the browser out by
   const agent = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split(".")[0]}.0.0.0 Safari/537.36`;
   app.userAgentFallback = agent;
@@ -1603,3 +1686,140 @@ app.whenReady().then(async () => {
   });
 });
 app.on("window-all-closed", () => app.quit());
+
+// ---- notepad tabs and tab sync over the local network ----
+let hub = null,
+  lastScan = [];
+function status(text) {
+  try {
+    win?.webContents.send("status", text);
+  } catch {}
+}
+function syncHub() {
+  if (hub) return hub;
+  hub = createSync({
+    id: store.deviceId,
+    name: require("node:os").hostname().slice(0, 40) || "Windows",
+    platform: "windows",
+    log: (...a) => console.warn(...a),
+    onOffer: async (offer, peer) => {
+      if (!win || win.isDestroyed()) return false;
+      if (tabs.size >= 32) return false;
+      const what = offer.kind === "note" ? tr("notatkę") : String(offer.url || "").slice(0, 200);
+      win.show();
+      win.focus();
+      const r = await dialog.showMessageBox(win, {
+        type: "question",
+        title: tr("Synchronizacja karty"),
+        message: peer.name + tr(" chce zsynchronizować kartę"),
+        detail: String(offer.title || "").slice(0, 120) + "\n" + what,
+        buttons: [tr("Akceptuj"), tr("Odrzuć")],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      return r.response === 0;
+    },
+    onLink: (link, offer) => {
+      let t;
+      if (offer.kind === "note") t = newNote(String(offer.note || ""));
+      else {
+        const url = httpURL(offer.url);
+        if (!url) return link.close();
+        t = newTab(url);
+        t.syncQuiet = Date.now() + 2500;
+        t.syncRemote = url;
+      }
+      attachSync(t, link);
+      t.wc.focus();
+      status(tr("Karta zsynchronizowana z ") + link.peer.name);
+    },
+  });
+  const scan = hub.scan;
+  hub.scan = async (ms) => (lastScan = await scan(ms));
+  return hub;
+}
+const sameAddress = (a, b) => {
+  const n = (u) => {
+    try {
+      const x = new URL(u);
+      return x.hostname.replace(/^(www|m|mobile)\./, "") + x.pathname.replace(/\/$/, "") + x.search;
+    } catch {
+      return u;
+    }
+  };
+  return n(a) === n(b);
+};
+function attachSync(t, link) {
+  t.sync = { link, peer: link.peer };
+  link.on("message", (m) => {
+    if (!tabs.has(t.id) || m.t !== "update") return;
+    if (typeof m.note === "string" && t.note) {
+      store.notes[t.note] = m.note;
+      t.wc.send("myhrome:note-remote", m.note);
+      save();
+    }
+    if (typeof m.url === "string" && !t.note) {
+      const url = httpURL(m.url);
+      if (url && !sameAddress(url, t.url)) {
+        t.syncQuiet = Date.now() + 1500;
+        t.syncRemote = url;
+        navigate(t, url);
+        if (t.id === active) t.wc.focus();
+      }
+    }
+    if (typeof m.scroll === "number" || m.video) {
+      t.syncApply = { ...(t.syncApply || {}), ...(typeof m.scroll === "number" ? { scroll: m.scroll } : {}), ...(m.video ? { video: m.video } : {}) };
+      t.wc.send("myhrome:sync", { type: "sync-apply", scroll: m.scroll, video: m.video });
+    }
+  });
+  link.on("close", () => {
+    if (t.sync?.link !== link) return;
+    t.sync = null;
+    if (tabs.has(t.id)) {
+      try {
+        t.wc.send("myhrome:sync", { type: "sync", on: false });
+      } catch {}
+      status(tr("Zakończono synchronizację z ") + link.peer.name);
+      push();
+    }
+  });
+  try {
+    t.wc.send("myhrome:sync", { type: "sync", on: true, report: true });
+  } catch {}
+  push();
+}
+function syncLocation(t, url) {
+  if (!t.sync || t.note || !httpURL(url)) return;
+  if (Date.now() < (t.syncQuiet || 0) || (t.syncRemote && sameAddress(url, t.syncRemote))) return;
+  t.syncRemote = url;
+  t.syncApply = null;
+  t.sync.link.send({ t: "update", url, title: t.title });
+}
+ipcMain.on("myhrome:sync-hello", (e) => {
+  const t = wcTab(e.sender.id);
+  if (!t?.sync || e.senderFrame !== e.sender.mainFrame) return;
+  e.sender.send("myhrome:sync", { type: "sync", on: true });
+  if (t.syncApply) e.sender.send("myhrome:sync", { type: "sync-apply", ...t.syncApply });
+});
+ipcMain.on("myhrome:sync-state", (e, m) => {
+  const t = wcTab(e.sender.id);
+  if (!t?.sync || e.senderFrame !== e.sender.mainFrame || !m || typeof m !== "object") return;
+  const out = { t: "update" };
+  if (typeof m.scroll === "number" && isFinite(m.scroll)) out.scroll = Math.min(1, Math.max(0, m.scroll));
+  if (m.video && typeof m.video === "object") out.video = { t: Number(m.video.t) || 0, paused: !!m.video.paused, rate: Number(m.video.rate) || 1 };
+  if (out.scroll !== undefined || out.video) t.sync.link.send(out);
+});
+ipcMain.handle("myhrome:note-load", (e) => {
+  const t = wcTab(e.sender.id);
+  return t?.note ? store.notes[t.note] || "" : "";
+});
+ipcMain.on("myhrome:note-save", (e, html, title) => {
+  const t = wcTab(e.sender.id);
+  if (!t?.note || typeof html !== "string" || html.length > 40 * 1024 * 1024) return;
+  store.notes[t.note] = html;
+  if (title) t.title = String(title).slice(0, 180);
+  save();
+  push();
+  t.sync?.link.send({ t: "update", note: html, title: t.title });
+});

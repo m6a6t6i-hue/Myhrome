@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Myhrome Media",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "browser_specific_settings": {
     "gecko": {
       "id": "media@myhrome.local"
@@ -33,5 +33,10 @@
     "scripts": [
       "background.js"
     ]
-  }
+  },
+  "web_accessible_resources": [
+    "note/note.html",
+    "note/note.css",
+    "note/note.js"
+  ]
 }

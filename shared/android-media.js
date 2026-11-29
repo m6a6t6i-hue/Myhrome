@@ -4,6 +4,7 @@ import { installPlayer } from './player.js';
 import { startReader } from './reader.cjs';
 import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
 import { tr } from './i18n.cjs';
+import { startTabSync } from './tab-sync.cjs';
 
 (() => {
   'use strict';
@@ -111,7 +112,9 @@ import { tr } from './i18n.cjs';
     clearTimeout(timer);
     timer = setTimeout(scan, 650);
   }
+  const tabSync = startTabSync({ send: (m) => port.postMessage({ type: 'sync-state', ...m }) });
   port.onMessage.addListener((message) => {
+    tabSync.message(message);
     if (message?.type === 'levels' && levelWait) {
       levelWait(message);
       levelWait = null;
