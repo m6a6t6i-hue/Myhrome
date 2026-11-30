@@ -759,5 +759,13 @@
  "Nie znaleziono dostępnego urządzenia.": "No available device found.",
  "Synchronizuję…": "Syncing…",
  "Synchronizacja zakończona na tym urządzeniu.": "Sync completed on this device.",
- "Nie udało się zsynchronizować. Sprawdź ustawienia na obu urządzeniach.": "Sync failed. Check settings on both devices."
+ "Nie udało się zsynchronizować. Sprawdź ustawienia na obu urządzeniach.": "Sync failed. Check settings on both devices.",
+ "Synchronizacja z tym urządzeniem": "Sync with this device",
+ "Kliknij kategorię, aby włączyć lub wstrzymać wymianę automatyczną i na żądanie. Karty i notatki oraz ręczny transfer pozostają bez zmian.": "Select a category to enable or pause automatic and on-demand exchange. Tabs, notes and manual transfer are unchanged.",
+ "Usuń parowanie": "Unpair",
+ "Usunąć parowanie?": "Remove pairing?",
+ "Wszystkie ustawienia": "All settings",
+ "Tylko motyw": "Theme only",
+ "Tylko wyszukiwarka": "Search engine only",
+ "Tylko animacje": "Animations only"
 }
