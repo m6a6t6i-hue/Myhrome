@@ -621,6 +621,7 @@ public class MainActivity extends Activity {
             for(DownloadService.DownloadState st:states){DownloadRow r=rows.get(st.id);if(r==null)continue;r.name.setText(st.name);String detail=st.cancelled?L.t("Anulowanie…"):st.status;
                 if(!st.cancelled&&st.percent>=0&&!detail.endsWith("%"))detail+=" · "+st.percent+"%";
                 if(!st.cancelled&&st.total>0&&st.status.endsWith(" MB"))detail=String.format(Locale.getDefault(),"%.1f / %.1f MB",st.received/1048576.0,st.total/1048576.0)+(st.percent>=0?" · "+st.percent+"%":"");
+                if(!st.cancelled&&st.speed>=0)detail+=" · "+TransferRate.label(st.speed);
                 r.detail.setText(detail);boolean unknown=st.percent<0||st.cancelled;if(r.bar.isIndeterminate()!=unknown)r.bar.setIndeterminate(unknown);if(!unknown)r.bar.setProgress(st.percent);r.cancel.setEnabled(!st.cancelled);r.cancel.setAlpha(st.cancelled?.4f:1f);
             }
             String stored=Vault.read(prefs,"downloads","[]"),key=stored+"|"+states.isEmpty();if(!key.equals(last[0])){last[0]=key;completed.removeAllViews();JSONArray entries;try{entries=new JSONArray(stored);}catch(Exception e){entries=new JSONArray();}
