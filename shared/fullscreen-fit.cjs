@@ -2,8 +2,8 @@
 // A site can fullscreen a player container while its video and nested wrappers still
 // have stale inline geometry. Normalize only the selected video's ancestor chain,
 // never reparent or modify a video in ordinary page mode.
-const BOX={position:'absolute',inset:'0',width:'100%',height:'100%','min-width':'0','min-height':'0','max-width':'none','max-height':'none',margin:'0',padding:'0',border:'0','box-sizing':'border-box',transform:'none',translate:'none',rotate:'none',scale:'none','aspect-ratio':'auto'};
-const WRAPPER={...BOX,overflow:'visible','clip-path':'none'};
+const BOX={position:'absolute',top:'0',right:'0',bottom:'0',left:'0',width:'100%',height:'100%','min-width':'0','min-height':'0','max-width':'none','max-height':'none','margin-top':'0','margin-right':'0','margin-bottom':'0','margin-left':'0','padding-top':'0','padding-right':'0','padding-bottom':'0','padding-left':'0','border-top-width':'0','border-right-width':'0','border-bottom-width':'0','border-left-width':'0','box-sizing':'border-box',transform:'none',translate:'none',rotate:'none',scale:'none','aspect-ratio':'auto'};
+const WRAPPER={...BOX,'overflow-x':'visible','overflow-y':'visible','clip-path':'none'};
 const VIDEO={...BOX,display:'block','object-fit':'contain','object-position':'center',float:'none'};
 function fitFullscreenVideo(video, parent){
   const doc=video.ownerDocument,win=doc.defaultView;
