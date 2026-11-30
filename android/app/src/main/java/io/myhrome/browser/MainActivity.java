@@ -636,6 +636,7 @@ public class MainActivity extends Activity {
         Runnable clearMark=()->{if(marked[0]!=null){marked[0].setForeground(null);marked[0]=null;}targetTab[0]=null;dropZone[0]=null;};
         autoScroll[0]=()->{if(dragSource[0]==null||edge[0]==0)return;scroll.scrollBy(edge[0]*dp(12),0);main.postDelayed(autoScroll[0],32);};
         Runnable stopDrag=()->{edge[0]=0;main.removeCallbacks(autoScroll[0]);clearMark.run();dragSource[0]=null;};
+        dialog.setOnDismissListener(d->{stopDrag.run();if(tabGridDialog==dialog){tabGridDialog=null;tabGridImages.clear();}});
         scroll.setOnDragListener((v,event)->{
             switch(event.getAction()){
                 case DragEvent.ACTION_DRAG_STARTED:
@@ -654,7 +655,7 @@ public class MainActivity extends Activity {
                         marked[0]=item;targetTab[0]=t;dropZone[0]=zone;
                         GradientDrawable border=background(0x22426681,14);
                         if("center".equals(zone))border.setStroke(dp(3),ACCENT);
-                        else {border=new GradientDrawable();border.setColor(0x11426681);border.setStroke(dp(1),ACCENT);border.setCornerRadius(dp(14));}
+                        else {android.graphics.drawable.ColorDrawable line=new android.graphics.drawable.ColorDrawable(ACCENT);item.setForeground(new android.graphics.drawable.InsetDrawable(line,"after".equals(zone)?Math.max(0,item.getWidth()-dp(4)):0,0,"before".equals(zone)?Math.max(0,item.getWidth()-dp(4)):0,0));return true;}
                         item.setForeground(border);return true;
                     }
                     // Dropping into the spaces between cards means moving out of the group.

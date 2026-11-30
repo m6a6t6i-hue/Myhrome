@@ -58,6 +58,13 @@ app.whenReady().then(async()=>{
   await until(async()=>{const s=await state();return s.tabs[0].id===second.id&&s.tabs[0].pinned;},'pin sorted first');
   click(await openMenu(second.id),/^(Odepnij kartę|Unpin tab)$/i);
   await until(async()=>!(await state()).tabs.find(t=>t.id===second.id).pinned,'unpinned');
+  // Exercise renderer drag/drop routing as well as native group persistence.
+  await ui.executeJavaScript(`(()=>{const a=document.querySelector('[data-tab-id="${originalId}"] .tab-main'),b=document.querySelector('[data-tab-id="${second.id}"]'),r=b.getBoundingClientRect(),dataTransfer=new DataTransfer();a.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer}));b.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer,clientX:r.left+r.width/2}));if(!b.classList.contains('drop-center'))throw Error('missing drag highlight');b.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer,clientX:r.left+r.width/2}));a.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer}));})()`);
+  await until(async()=>{const s=await state(),a=s.tabs.find(t=>t.id===originalId),b=s.tabs.find(t=>t.id===second.id);return a.groupName&&a.groupName===b.groupName;},'drag onto tab creates group');
+  assert.equal(await cmd('tab-drop',{source:originalId,zone:'end'}),true);
+  assert.equal(await cmd('tab-drop',{source:second.id,zone:'end'}),true);
+  await until(async()=>(await state()).tabs.every(t=>!t.groupName),'drag out removes membership');
+  report.dragGrouping=true;
   const groupMenu=item(await openMenu(second.id),/^(Dodaj do grupy|Add to group)$/i).submenu;
   click(groupMenu,/^(Nowa grupa|New group)$/i);
   await until(async()=>(await state()).groupTarget===second.id,'group editor');
