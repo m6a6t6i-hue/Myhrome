@@ -17,6 +17,7 @@ const { Worker } = require("node:worker_threads");
 const started = performance.now(),
   startup = {};
 function mark(name) {
+  if(Object.hasOwn(startup,name))return;
   startup[name] = Math.round(performance.now() - started);
   try {
     fs.writeFileSync(path.join(app.getPath("userData"), "startup.json"), JSON.stringify(startup));
@@ -51,6 +52,7 @@ const settingsTransfer=require("./settings-transfer.cjs");
 const remoteTabs=require("./remote-tabs.cjs");
 const deviceCenter=require("./device-center.cjs");
 const sessionState=require("./session-state.cjs"),{readImage}=require("./image-fetch.cjs");
+const performanceReport=require("./performance-report.cjs");
 const backupCrypto=require("./backup-crypto.cjs"),backupLibrary=require("./backup-library.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
@@ -592,6 +594,7 @@ function newTab(url, opts = {}) {
       push();
     }
   });
+  wc.on("did-finish-load",()=>{if(t.id===active&&!t.priv&&httpURL(t.url))mark("firstPageLoad");});
   wc.on("render-process-gone", () => {
     t.error = tr("Strona została zamknięta. Odśwież kartę, aby ją przywrócić.");
     layout();
@@ -1028,6 +1031,8 @@ async function command(event, cmd, arg) {
       break;
     case "about":
       return about();
+    case "performance-copy":
+      if(panel==="about"){clipboard.writeText(JSON.stringify(performanceSnapshot(),null,2));status(tr("Skopiowano diagnostykę"));return true;}return false;
     case "check-update":
       return checkForUpdate(true);
     case "threat-info":
@@ -1410,6 +1415,7 @@ async function dirSize(dir) {
   }
   return sum;
 }
+function performanceSnapshot(metrics=app.getAppMetrics()){const all=[...tabs.values()].map(t=>({priv:t.priv,sync:!!t.sync,audible:!t.wc.isDestroyed()&&t.wc.isCurrentlyAudible()}));return {...performanceReport.collect(metrics,startup,all,require("node:os").availableParallelism()),version:require("../package.json").version,platform:process.platform};}
 async function about() {
   const os = require("node:os");
   const metrics = app.getAppMetrics();
@@ -1430,6 +1436,7 @@ async function about() {
     tabs: all.length,
     privateTabs: all.filter((x) => x.priv).length,
     memory,
+    performance:performanceSnapshot(metrics),
     processes: metrics.length,
     freeMem: os.freemem(),
     totalMem: os.totalmem(),

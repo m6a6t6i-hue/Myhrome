@@ -662,7 +662,8 @@ async function renderAbout(body) {
       row(prog, tr("Silnik"), null, "Chromium " + a.chrome.split(".")[0] + " · Electron " + a.electron.split(".")[0]);
       row(prog, tr("Ochrona"), null, tr("filtry z ") + when(a.filters));
       row(prog, "System", null, a.os);
-      for (const k of [tr("Otwarte karty"), tr("Pamięć przeglądarki"), tr("Pamięć komputera"), tr("Dane na dysku"), tr("Działa od")]) cells[k] = row(live, k, null, "").querySelector(".v");
+      for (const k of [tr("Otwarte karty"), tr("Pamięć przeglądarki"), tr("Pamięć komputera"), tr("Dane na dysku"), tr("Działa od"),tr("CPU przeglądarki"),tr("Start interfejsu"),tr("Gotowość ochrony"),tr("Pierwsze załadowanie strony")]) cells[k] = row(live, k, null, "").querySelector(".v");
+      row(live,tr("Kopiuj diagnostykę"),null,"›",()=>cmd("performance-copy"));
       for (const k of [tr("Zakładki"), tr("Historia"), tr("Pobrane"), tr("Hasła")]) cells[k] = row(mine, k, null, "").querySelector(".v");
     }
     cells[tr("Otwarte karty")].textContent = a.tabs + (a.privateTabs ? tr(" (prywatne: ") + a.privateTabs + ")" : "");
@@ -670,6 +671,11 @@ async function renderAbout(body) {
     cells[tr("Pamięć komputera")].textContent = tr("wolne ") + mb(a.freeMem) + tr(" z ") + mb(a.totalMem);
     cells[tr("Dane na dysku")].textContent = mb(a.disk);
     cells[tr("Działa od")].textContent = duration(a.uptime);
+    const p=a.performance||{},ph=p.startup||{},ms=v=>Number.isFinite(v)?(v/1000).toFixed(2)+" s":"—";
+    cells[tr("CPU przeglądarki")].textContent=p.cpuPercent==null?"—":p.cpuPercent.toFixed(1)+"%";
+    cells[tr("Start interfejsu")].textContent=ms(ph.uiReady);
+    cells[tr("Gotowość ochrony")].textContent=ms(ph.protectionReady);
+    cells[tr("Pierwsze załadowanie strony")].textContent=ms(ph.firstPageLoad);
     cells[tr("Zakładki")].textContent = a.bookmarks;
     cells[tr("Historia")].textContent = a.history;
     cells[tr("Pobrane")].textContent = a.downloads;

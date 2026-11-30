@@ -8,3 +8,6 @@ Source inspection, not a penetration test or physical device benchmark. Fixed de
 - Dependency/security review and signed production distribution (currently debug APK; Windows signing not verified).
 - Measure startup, 1/5/20-tab RAM, CPU idle, Android battery, video playback and download continuity before deciding on sleeping tabs. Do not claim performance gains without measurements.
 - Sleeping tabs require explicit protections for media, downloads, dirty forms, notes and live sync; deferred until baseline. No 0.7.0 release yet.
+
+## Pass 2 (0.6.18)
+Added local, manually copied performance snapshots in the existing About screen. Windows: summed working-set memory, Electron-reported CPU, startup milestones and tab counts. Android: visible process RSS or clearly labelled UI PSS fallback, UI process CPU only, activity startup, shield readiness and first contentful paint. Android process memory sampling moves off the UI thread. No URLs, page titles, credentials, or telemetry in reports. Metrics differ by platform and must not be directly compared. Actual cold-start, idle and 1/5/20-tab measurements remain open. No automatic sleeping/closing/reloading tabs until dirty form, media, download and sync protection can be validated.

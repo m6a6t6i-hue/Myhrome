@@ -782,5 +782,13 @@
  "Brak aktywnej wymiany danych": "No active data exchange",
  "Synchronizacja niedostępna": "Sync unavailable",
  "Transfer jednorazowy": "One-time transfer",
- "Zarządzanie": "Manage"
+ "Zarządzanie": "Manage",
+ "CPU przeglądarki": "Browser CPU",
+ "CPU procesu interfejsu": "UI process CPU",
+ "Start interfejsu": "UI startup",
+ "Gotowość ochrony": "Protection ready",
+ "Pierwsze załadowanie strony": "First page loaded",
+ "Pierwszy render strony": "First contentful paint",
+ "Kopiuj diagnostykę": "Copy diagnostics",
+ "Skopiowano diagnostykę": "Diagnostics copied"
 }
