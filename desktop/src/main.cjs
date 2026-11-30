@@ -97,7 +97,7 @@ let recorder,
   blendSeq = 0;
 // hosts the user chose to open without encryption this session; favicons fetched through the page session
 const insecureOk = new Set(),
-  faviconCache = new Map(),
+  faviconCache = new (require("./view-budget.cjs").IconCache)(),
   siteCache = new Map();
 function siteOfHost(host) {
   let v = siteCache.get(host);
@@ -320,12 +320,12 @@ function push() {
   if (!pushTimer) pushTimer = setTimeout(emit, 75);
 }
 function trimPreviews(){if(!store||store.memorySaver===false)return;for(const t of previewPolicy.plan(tabs.values(),active)){previewReleased+=previewPolicy.bytes(t);t.shot=null;}}
+const {updateView}=require("./view-budget.cjs");
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
   for (const t of tabs.values()) {
-    t.view.setVisible(t.id === active && !!t.url && !t.error && !blending);
-    t.view.setBounds({ x: 0, y: 80, width: Math.max(1, w - (panel ? 340 : 0)), height: Math.max(1, h - 80) });
+    updateView(t,t.id===active&&!!t.url&&!t.error&&!blending,{x:0,y:80,width:Math.max(1,w-(panel?340:0)),height:Math.max(1,h-80)});
   }
 }
 // Switching tabs blends: the outgoing page (a fresh snapshot) fades into the incoming one (its last snapshot) in the
@@ -488,7 +488,7 @@ function newTab(url, opts = {}) {
     wc.setWebRTCIPHandlingPolicy("default_public_interface_only");
   } catch {}
   win.contentView.addChildView(view);
-  view.setVisible(false);
+  view.setVisible(false);t.lastViewVisible=false;
   wc.setWindowOpenHandler(({ url, referrer }) => {
     // a tap on a video never opens a window (click-jacking layers on players)
     if (Date.now() < (t.tapUntil || 0)) {
@@ -518,6 +518,7 @@ function newTab(url, opts = {}) {
   wc.on("did-start-navigation", (_e, url, inPlace, main) => {
     if (main && !inPlace) {
       t.permissionEpoch=(t.permissionEpoch||0)+1;clearTabPermissions(t.id);
+      t.iconRequest=null;t.favicon="";
       recorder.stop(t.wc);
       t.media.clear();
       t.count = 0;
@@ -543,24 +544,24 @@ function newTab(url, opts = {}) {
       push();
     }
   });
-  wc.on("page-favicon-updated", async (_e, icons) => {
-    const u = (icons || []).find((x) => /^https:\/\//.test(x) && x.length < 2000);
-    if (!u) return;
-    let data = t.priv?undefined:faviconCache.get(u);
-    if (data === undefined) {
-      data = "";
-      try {
-        const r = await wc.session.fetch(u, { headers: { Referer: t.url } });
-        const type = (r.headers.get("content-type") || "").split(";")[0];
-        const buf = Buffer.from(await r.arrayBuffer());
-        if (r.ok && /^image\//.test(type) && buf.length < 200000) data = "data:" + type + ";base64," + buf.toString("base64");
-      } catch {}
-      if(!t.priv){if(faviconCache.size>300)faviconCache.clear();faviconCache.set(u,data);}
-    }
-    if (tabs.has(t.id)) {
-      t.favicon = data;
-      push();
-    }
+  wc.on("page-favicon-updated",async(_e,icons)=>{
+    const u=(icons||[]).find(x=>typeof x==="string"&&x.length<2000&&/^https:\/\//.test(x)&&httpURL(x));
+    if(!u||!httpURL(t.url)||wc.isDestroyed())return;
+    const epoch=t.permissionEpoch||0,page=t.url;
+    // Partition cache by page origin; private contexts never share it.
+    const key=JSON.stringify([new URL(page).origin,u]);
+    if(t.iconRequest?.key===key)return;
+    const request={key};t.iconRequest=request;
+    const current=()=>tabs.get(t.id)===t&&!wc.isDestroyed()&&t.iconRequest===request&&(t.permissionEpoch||0)===epoch&&t.url===page;
+    try{
+      let data=t.priv?undefined:faviconCache.get(key);
+      if(data===undefined){
+        const {type,bytes}=await readImage((url,options)=>wc.session.fetch(url,options),u,{limit:200000,timeout:8000,headers:{Referer:page}});
+        data="data:"+type+";base64,"+bytes.toString("base64");
+        if(current()&&!t.priv)faviconCache.set(key,data);
+      }
+      if(current()&&t.favicon!==data){t.favicon=data;push();}
+    }catch{}finally{if(t.iconRequest===request)t.iconRequest=null;}
   });
   wc.on("page-title-updated", (_e, title) => {
     t.title = String(title).slice(0, 180);
@@ -1415,7 +1416,7 @@ async function checkForUpdate(manual=false){
   }finally{checkingUpdate=false;}
 }
 // --- about: what the browser is and what it uses right now
-let diskCache = { at: 0, bytes: 0 };
+let diskCache = { at: 0, bytes: 0 },diskScan=null;
 async function dirSize(dir) {
   let sum = 0;
   let entries = [];
@@ -1436,7 +1437,7 @@ async function about() {
   const os = require("node:os");
   const metrics = app.getAppMetrics();
   const memory = metrics.reduce((a, m) => a + (m.memory?.workingSetSize || 0), 0) * 1024;
-  if (Date.now() - diskCache.at > 30000) diskCache = { at: Date.now(), bytes: await dirSize(app.getPath("userData")) };
+  if(Date.now()-diskCache.at>30000){if(!diskScan)diskScan=dirSize(app.getPath("userData")).then(bytes=>{diskCache={at:Date.now(),bytes};}).catch(()=>{}).finally(()=>{diskScan=null;});await diskScan;}
   const all = [...tabs.values()];
   return {
     version: (() => {

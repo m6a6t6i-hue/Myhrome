@@ -20,10 +20,15 @@ Every phase must pass APK/EXE build, existing tests and platform smoke tests bef
 - 0.6.6: existing live tab and note sync uses the same paired device identity with mutual proof before any page or note content is sent; explicit per-session receiver consent and legacy one-time links retained; shared discovery coalesced.
 - 0.6.7: unified Sync settings panel and standalone verified device pairing without library transfer, including live-only permission scope.
 - 0.6.8: QR invitation for existing standalone pairing, Android camera scan, expiring single-use invitation and explicit code comparison; coalesced live sync tests use isolated ports and socket cleanup.
-- 0.6.x: edit conflict resolution, password sync after review.
-- 0.7: sleeping tabs, session restoration and memory/battery benchmarks; never suspend active downloads/media or dirty forms.
-- 0.8: profiles, PiP, tab groups/pinning, PDF viewer, PWA support, DNS over HTTPS where platform permits, constrained extension compatibility after security review.
-- 0.9: site compatibility, accessibility, offline/error conditions, long-running tests and signed installers.
+- 0.6.10–0.6.24: bookmark conflicts, device controls, remote tab list, sync recovery, session restoration, lazy loading, preview memory saver, energy saver, encrypted storage hardening, permission isolation and verified release publication. 0.6.24 build and browser E2E passed; physical acceptance still open.
+- 0.6.25: bounded favicon cache, avoid redundant native view layout and encrypted session writes, coalesce diagnostics.
+- 0.7: optimize actual measured startup, RAM/CPU and battery; improve existing ad and consent protection with regression tests. Loaded-page sleeping only if safe state preservation is proven. Keep current media downloader; fix verified defects only. Pass release acceptance.
+- 0.8: contextual pinning, tab groups, tab search, PiP, optional split view, PDF reader, reader mode, offline pages, PWA and translation if feasible. Audit existing functions before implementing duplicates. No new permanent toolbar clutter.
+- 0.9: site compatibility, accessibility, sync stability, backup improvements, security, long-running tests and signed installers. Optional durable notes/group sync and password sync only after explicit security review.
+- 1.0: stable public release, signed distribution, safe upgrades, open-source documentation and no known critical regressions.
+
+## Scope constraints confirmed 2026-11-30
+No browser extensions, no user profiles, no UI redesign, no Media Downloader 2.0. Preserve the current look and interaction patterns; new features must be contextual and compatible. Do not remove existing functions. Group related work and avoid version churn. Test candidate is not a production release.
 
 No forced account, advertising, extra UI clutter or silent weakening of browser security. Not all platform capabilities are identical.
 

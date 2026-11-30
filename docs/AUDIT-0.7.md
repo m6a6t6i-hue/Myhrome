@@ -32,3 +32,6 @@ Build jobs upload artifacts; a separate publisher with explicit write permission
 
 ## Release candidate acceptance
 See [RELEASE-0.7-CHECKLIST.md](RELEASE-0.7-CHECKLIST.md) for evidence and pending hardware scenarios. Recovery workflow can promote existing trusted main-branch artifacts without recompilation. No version bump or repeated compilation for this documentation and recovery-only change.
+
+## Pass 9 (0.6.25) – measured-work preparation, unchanged UI
+Bounded Windows favicon responses (200 KB, 8 s), origin-partitioned 4 MiB estimated LRU cache, no shared cache for private tabs, ignore stale results after navigation. Native view geometry/visibility calls skipped if unchanged. Diagnostics disk scan coalesced and stale renderer panel results ignored. Android avoids repeated identical encrypted session writes only after a successful staged write and while original preference values remain identical; changed notes or ciphertext invalidate the memo. Diagnostic process sampling is single-flight. No media downloader, filtering behavior, active-page lifecycle or visual redesign changes. Actual CPU/RAM gains unmeasured; tests cover LRU, redundant view updates and session memo. Updated roadmap excludes extensions, profiles, redesign and downloader replacement.

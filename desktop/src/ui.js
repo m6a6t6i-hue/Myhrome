@@ -655,7 +655,7 @@ async function renderAbout(body) {
   const tick = async () => {
     if (state?.panel !== "about" || !body.contains(head)) return;
     const a = await cmd("about");
-    if (!a || state?.panel !== "about") return;
+    if (!a || state?.panel !== "about" || !body.contains(head)) return;
     if (!prog.childElementCount) {
       row(prog, tr("Wersja"), null, a.version);
       row(prog, tr("Sprawdź aktualizacje"), null, "›", () => cmd("check-update"));
