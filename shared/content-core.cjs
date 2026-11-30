@@ -17,6 +17,9 @@ const { later } = require('./calm.cjs');
 //   AutoConsent                            (the library class)
 //   armTap?(on)                            (host refuses new windows / cross-site navigation while on)
 // }
+function isComplexVideoSite(host) {
+  return /(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$/i.test(host);
+}
 function startContent(host) {
   if (!/^https?:$/.test(location.protocol)) return;
   let stopped = false,
@@ -29,7 +32,7 @@ function startContent(host) {
     rescan = false;
   const early = [];
   // Desktop: inspect changed subtrees in bounded slices, not the entire page on every mutation.
-  const incremental = host.incrementalCosmetics === true;
+  const incremental = host.incrementalCosmetics === true || isComplexVideoSite(location.hostname);
   const pending = new Map(), jobs = [];
   function enqueue(node, deep) {
     if (node?.nodeType !== 1) return;
@@ -54,7 +57,7 @@ function startContent(host) {
   const seen = { classes: new Set(), ids: new Set(), hrefs: new Set() };
 
   // Video tap protection starts at once (before page scripts add their listeners) and stops if the site is excepted.
-  const conservative = host.conservativePage === true;
+  const conservative = host.conservativePage === true || isComplexVideoSite(location.hostname);
   let videoGuard = conservative ? () => {} : startVideoGuard(document, { armTap: host.armTap });
   // blurred page + favicon spinner until ads, banners and cookie prompts are gone
   const veil = conservative || host.veil === false ? Object.assign(() => {}, { poke() {} }) : startVeil(document);
@@ -163,4 +166,4 @@ function startContent(host) {
   );
 }
 
-module.exports = { startContent };
+module.exports = { startContent, isComplexVideoSite };

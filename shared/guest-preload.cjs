@@ -44,8 +44,6 @@ if (web)
   startContent({
     AutoConsent,
     incrementalCosmetics: true,
-    // Complex first-party player UI: use maintained filter rules, not generic DOM/overlay guesses.
-    conservativePage: /(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$/.test(location.hostname),
     status: () => ipcRenderer.invoke('myhrome:site-protection'),
     cosmetics: (m) => ipcRenderer.invoke('myhrome:cosmetics', m),
     insertCSS: (css) => webFrame.insertCSS(css, { cssOrigin: 'user' }),

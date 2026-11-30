@@ -234,3 +234,16 @@ test('Android shield: native handshake, two engines, collapse notice, cosmetics 
 
  test('blocked URL batch performs one resource query, keeps article content and catches late nodes',async()=>{const dom=new JSDOM('<main><div id="a"><iframe src="https://ads.example/a"></iframe></div><div id="b"><img src="https://ads.example/b"></div><p id="news">Content</p><div id="late"></div></main>',{url:'https://news.example/'});const d=dom.window.document;const stop=startCleanup(d,{ads:true,cookies:false});try{const orig=d.querySelectorAll.bind(d);let scans=0;d.querySelectorAll=(q)=>{if(q.startsWith('iframe[src],frame[src]'))scans++;return orig(q);};stop.collapse(['https://ads.example/a','https://ads.example/b','https://ads.example/late']);assert.equal(scans,1);assert.equal(d.querySelector('#a').style.display,'none');assert.equal(d.querySelector('#b').style.display,'none');assert.notEqual(d.querySelector('#news').style.display,'none');d.querySelector('#late').innerHTML='<iframe src="https://ads.example/late"></iframe>';await wait(300);assert.equal(d.querySelector('#late').style.display,'none');}finally{stop();dom.window.close();}});
  test('disposed cleanup does not hide newly inserted blocked resources',async()=>{const dom=new JSDOM('<main></main>',{url:'https://news.example/'});const d=dom.window.document,stop=startCleanup(d,{ads:true,cookies:false});stop();try{d.querySelector('main').innerHTML='<div id="later"><iframe src="https://ads.example/later"></iframe></div>';stop.collapse(['https://ads.example/later']);await wait(250);assert.notEqual(d.querySelector('#later').style.display,'none');}finally{dom.window.close();}});
+
+test('YouTube compatibility profile is shared across Android and Windows and restricted to actual domains', () => {
+  const {isComplexVideoSite}=require('../../shared/content-core.cjs');
+  for(const h of ['youtube.com','www.youtube.com','m.youtube.com','www.youtube-nocookie.com'])assert.equal(isComplexVideoSite(h),true,h);
+  for(const h of ['notyoutube.com','youtube.com.example.org','wp.pl'])assert.equal(isComplexVideoSite(h),false,h);
+});
+test('Essential YouTube thumbnail requests are not blocked by bundled filters',()=>{
+  const page='https://www.youtube.com/results?search_query=big+buck+bunny';
+  for(const url of ['https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg','https://i.ytimg.com/vi_webp/aqz-KE-bpKQ/mqdefault.webp']){
+    const v=shield.request({url,type:'image',sourceUrl:page},page);
+    assert.ok(!v.cancel&&!v.redirect,JSON.stringify({url,v}));
+  }
+});
