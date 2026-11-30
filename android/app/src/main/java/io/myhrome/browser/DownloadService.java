@@ -281,8 +281,13 @@ public final class DownloadService extends Service {
                 else{task.name=DownloadFilename.resolve(response.uri,response.headers,task.name);if(content==null&&task.kind==null)mime="application/octet-stream";destination=createOutput(task,mime);try(OutputStream output=getContentResolver().openOutputStream(destination)){if(output==null)throw new IOException(L.t("Nie można otworzyć pliku"));copyResuming(task,response,output);}}
             }
             if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));ContentValues done=new ContentValues();done.put(MediaStore.Downloads.IS_PENDING,0);if(getContentResolver().update(destination,done,null,null)!=1)throw new IOException(L.t("Nie można zapisać pliku."));published=true;remember(this,task.name,destination,mime);
-            Notification.Builder completed=notification(task,L.t("Zapisano w Pobrane / Myhrome"),false).setSmallIcon(android.R.drawable.stat_sys_download_done);notifications.notify(task.id,completed.build());
-        }catch(Exception error){if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).build());}
+            // The URI identifies the exact MediaStore item, even with duplicate filenames or a process restart.
+            Intent openFile=new Intent(this,DownloadOpenActivity.class).setAction(DownloadOpenActivity.OPEN).setData(destination);
+            PendingIntent fileIntent=PendingIntent.getActivity(this,task.id,openFile,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification.Builder completed=notification(task,L.t("Zapisano w Pobrane / Myhrome"),false)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentIntent(fileIntent).setAutoCancel(true);
+            notifications.notify("completed:"+destination.toString(),task.id,completed.build());
+        }catch(Exception error){if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).setAutoCancel(true).build());}
         finally{close(task.response);deleteTree(workspace);TASKS.remove(task.id);if(TASKS.isEmpty()){stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}}
     }
     static synchronized void remember(Context context,String name,Uri uri,String mime){try{android.content.SharedPreferences prefs=context.getSharedPreferences("myhrome",MODE_PRIVATE);JSONArray entries=new JSONArray(Vault.read(prefs,"downloads","[]"));JSONObject item=new JSONObject();item.put("name",name);item.put("uri",uri.toString());item.put("mime",mime);JSONArray next=new JSONArray();next.put(item);for(int i=0;i<entries.length()&&next.length()<100;i++)next.put(entries.get(i));Vault.write(prefs,"downloads",next.toString());}catch(Exception ignored){}}

@@ -482,7 +482,7 @@ function newTab(url, opts = {}) {
     wc = view.webContents;
   const t = { id, view, wc, url: "", title: opts.priv ? tr("Karta prywatna") : tr("Nowa karta"), loading: false, media: new Map(), allowed: false, count: 0, error: "", priv: !!opts.priv };
   tabs.set(id,t);tabsByContents.set(wc.id,t);
-  const contentId=wc.id;wc.once("destroyed",()=>{if(tabsByContents.get(contentId)===t)tabsByContents.delete(contentId);});
+  const contentId=wc.id;wc.once("destroyed",()=>{clearBlockedBatch(t);t.iconRequest=null;if(tabsByContents.get(contentId)===t)tabsByContents.delete(contentId);});
   // WebRTC only uses the default route: no local addresses, no address behind a VPN
   try {
     wc.setWebRTCIPHandlingPolicy("default_public_interface_only");
@@ -646,9 +646,11 @@ function newNote(html = "", opts = {}) {
 }
 function reopenClosedTab(){if(!closedTabs.length){status(tr("Brak zamkniętych kart"));return;}if(tabs.size>=32){status(tr("Możesz otworzyć do 32 kart."));return;}newTab(closedTabs.pop());}
 function clearTabPermissions(id){if(permissionsRef)for(const key of permissionsRef){try{if(JSON.parse(key)[0]===id)permissionsRef.delete(key);}catch{}}}
+function clearBlockedBatch(t){if(t.blockedTimer)clearTimeout(t.blockedTimer);t.blockedTimer=null;t.blockedBatch?.clear();}
 function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
+  clearBlockedBatch(t);t.iconRequest=null;
   t.sync?.link.close();
   if (t.note) delete store.notes[t.note];
   if (!t.priv && httpURL(t.url)) {

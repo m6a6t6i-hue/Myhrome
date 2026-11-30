@@ -225,6 +225,9 @@ test('Android shield: native handshake, two engines, collapse notice, cosmetics 
   assert.equal(listeners.request(ad).cancel, undefined);
   assert.ok(sent.some((m) => m.type === 'settings'));
   assert.equal(await listeners.message({ type: 'consent-init' }, { tab: { id: 1 }, frameId: 0, url: 'https://www.onet.pl/' }), null);
+  listeners.request({type:'main_frame',tabId:2,url:'https://example.pl/'});
+  assert.equal(listeners.request({...ad,tabId:2}).cancel,true);
+  const before=tabMessages.length;listeners.removed(2);await wait(180);assert.equal(tabMessages.length,before,'closed tab receives no delayed collapse message');
 });
 
  test('shared shield reuses CSP request but always observes live site exceptions and engine swaps',()=>{let calls=0;const Req={fromRawDetails(x){calls++;return x;}},engine=v=>({match(){return {match:v}},getCSPDirectives(){return v?'a':'b'},getCosmeticsFilters(x){return {styles:x.classes?.join(',')||'',extended:[]}}});const s=createShield({Request:Req,parse:()=>({hostname:'a.test',domain:'a.test'}),ads:engine(false),annoyances:engine(true)}),page='https://a.test/p',details={url:'https://a.test/f',type:'main_frame',sourceUrl:page};assert.equal(s.csp(details,page),'b;a');assert.equal(calls,1);s.manual.add('a.test');assert.equal(s.csp(details,page),'b');s.allow.add('a.test');assert.equal(s.csp(details,page),'');assert.equal(calls,2);s.allow.delete('a.test');s.setEngines({ads:engine(true)});assert.equal(s.request(details,page).cancel,true);assert.equal(s.cosmetics({url:page,classes:['ok',null,'x'.repeat(256)]}).styles,'ok');});

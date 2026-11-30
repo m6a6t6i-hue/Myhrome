@@ -196,7 +196,12 @@ if (browser.webNavigation?.onCommitted)
     injectScriptlets(d.tabId, d.frameId, d.url, d.frameId === 0 ? d.url : pages.get(d.tabId) || d.url);
   });
 
-browser.tabs.onRemoved.addListener((id) => pages.delete(id));
+browser.tabs.onRemoved.addListener((id)=>{
+  pages.delete(id);
+  for(const [key,entry] of pendingBlocked)if(key.startsWith(id+'/')){
+    clearTimeout(entry.timer);entry.urls.clear();pendingBlocked.delete(key);
+  }
+});
 
 browser.runtime.onMessage.addListener(async (m, sender) => {
   if (!m || !sender.tab || !/^https?:/.test(sender.url || '')) return;
