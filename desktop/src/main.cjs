@@ -260,6 +260,7 @@ function emit() {
   win.webContents.send("state", {
     active,
     panel,
+    split:splitPair?splitPair.slice():null,
     groupTarget:panel==="tab-group"&&canGroup(tabs.get(groupTarget))?groupTarget:null,
     remoteTabs:panel==="remote-tabs"?remoteTabView():null,
     syncDevices:panel==="sync-center"?syncDeviceViews():null,
@@ -323,12 +324,21 @@ function push() {
   if (!pushTimer) pushTimer = setTimeout(emit, 75);
 }
 function trimPreviews(){if(!store||store.memorySaver===false)return;for(const t of previewPolicy.plan(tabs.values(),active)){previewReleased+=previewPolicy.bytes(t);t.shot=null;}}
-const {updateView}=require("./view-budget.cjs");
+const {updateView}=require("./view-budget.cjs"),splitPolicy=require("./split-view.cjs");
+let splitPair=null,splitVisible=false;
+function splitEligible(t){return !!t&&tabs.get(t.id)===t&&splitPolicy.eligible(t)&&!t.wc.isDestroyed()&&!!httpURL(t.wc.getURL());}
+function stopSplit(){if(!splitPair)return;splitPair=null;splitVisible=false;++blendSeq;blending=false;layout();push();}
+function startSplit(t){const a=tab();if(!splitEligible(a)||!splitEligible(t)||a===t||!win||win.isDestroyed())return;const [w]=win.getContentSize();if(w<splitPolicy.MIN_WIDTH)return status(tr("Powiększ okno, aby użyć widoku dzielonego."));panel="";splitPair=[a.id,t.id];++blendSeq;blending=false;win.webContents.send("blend-end");layout();push();}
+function focusSplit(t){if(!splitVisible||!splitPair?.includes(t.id)||!splitEligible(t)||active===t.id)return;const from=tab();if(from)from.permissionSelection=(from.permissionSelection||0)+1;t.permissionSelection=(t.permissionSelection||0)+1;active=t.id;push();save();}
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
+  if(splitPair&&(!splitPair.includes(active)||!splitPair.every(id=>splitEligible(tabs.get(id))))){splitPair=null;push();}
+  const width=Math.max(1,w-(panel?340:0)),height=Math.max(1,h-80),pair=splitPair&&!panel&&!blending?splitPolicy.bounds(width,height,80):null;
+  splitVisible=!!pair;
   for (const t of tabs.values()) {
-    updateView(t,t.id===active&&!!t.url&&!t.error&&!blending,{x:0,y:80,width:Math.max(1,w-(panel?340:0)),height:Math.max(1,h-80)});
+    const index=pair?splitPair.indexOf(t.id):-1;
+    updateView(t,index>=0||(t.id===active&&!!t.url&&!t.error&&!blending),index>=0?pair[index]:{x:0,y:80,width,height});
   }
 }
 // Switching tabs blends: the outgoing page (a fresh snapshot) fades into the incoming one (its last snapshot) in the
@@ -338,6 +348,7 @@ async function select(id, opts = {}) {
   const from = tab(),
     to = tabs.get(id);
   active = id;
+  if(splitPair){if(!splitPair.includes(id)){splitPair=null;splitVisible=false;}opts={...opts,instant:true};}
   if(from!==to&&(panel==="tab-search"||panel==="tab-group")){panel="";groupTarget=null;layout();}
   if(from!==to){if(from)from.permissionSelection=(from.permissionSelection||0)+1;to.permissionSelection=(to.permissionSelection||0)+1;}
   if(to.shot)to.previewAt=Date.now();trimPreviews();
@@ -353,7 +364,7 @@ async function select(id, opts = {}) {
     ++blendSeq;blending=false;
     if(win&&!win.isDestroyed())win.webContents.send("blend-end");
     layout();
-    if (from !== to && !opts.instant) keys();
+    if (from !== to && (!opts.instant||splitVisible)) keys();
     return;
   }
   const n = ++blendSeq;
@@ -591,6 +602,7 @@ function newTab(url, opts = {}) {
   });
   wc.on("did-stop-loading", () => {
     t.loading = false;
+    if(splitPair?.includes(t.id))layout();
     push();
   });
   wc.on("did-fail-load", (_e, code, desc, url, main) => {
@@ -647,7 +659,9 @@ function newTab(url, opts = {}) {
     items.push({ label: tr("Kopiuj"), role: "copy" }, { label: tr("Wklej"), role: "paste" }, { label: tr("Odśwież"), click: () => wc.reload() });
     Menu.buildFromTemplate(items).popup({ window: win });
   });
-  wc.on("before-input-event", (e, i) => shortcut(wc, e, i));
+  wc.on("focus",()=>focusSplit(t));
+  wc.on("enter-html-full-screen",()=>{if(splitPair?.includes(t.id))stopSplit();});
+  wc.on("before-input-event", (e, i) => {focusSplit(t);shortcut(wc,e,i);});
   if (opts.background) {
     layout();
     push();
@@ -666,6 +680,7 @@ function clearBlockedBatch(t){if(t.blockedTimer)clearTimeout(t.blockedTimer);t.b
 function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
+  if(splitPair?.includes(id)){splitPair=null;splitVisible=false;}
   clearBlockedBatch(t);t.iconRequest=null;
   t.sync?.link.close();
   if (t.note) delete store.notes[t.note];
@@ -981,12 +996,14 @@ async function command(event, cmd, arg) {
         push();
       };
       const page = !!httpURL(t?.url);
+      const splitChoices=[...tabs.values()].filter(x=>x!==t&&splitEligible(x));
       Menu.buildFromTemplate([
         { label: tr("Nowa karta"), accelerator: "CmdOrCtrl+T", click: () => (newTab(), focusAddress()) },
         { label: tr("Przywróć zamkniętą kartę"), enabled: closedTabs.length>0, click: reopenClosedTab },
         { label: tr("Nowa karta prywatna"), accelerator: "CmdOrCtrl+Shift+N", click: () => (newTab(undefined, { priv: true }), focusAddress()) },
         { label: tr("Nowa notatka"), accelerator: "CmdOrCtrl+Shift+M", click: () => newNote() },
         { label: tr("Szukaj kart"), accelerator: "CmdOrCtrl+Shift+A", click: showTabSearch },
+        ...(splitPair?[{label:tr("Zamknij widok dzielony"),click:stopSplit}]:[{label:tr("Widok dzielony"),enabled:splitEligible(t)&&splitChoices.length>0,submenu:splitChoices.map(x=>({label:(x.title||x.url).slice(0,80).replace(/&/g,"&&"),click:()=>startSplit(x)}))}]),
         { type: "separator" },
         { label: tr("Zakładki"), click: open("bookmarks") },
         { label: tr("Historia"), click: open("history") },
@@ -1025,6 +1042,7 @@ async function command(event, cmd, arg) {
       const names=[...new Set([...tabs.values()].filter(x=>!x.priv&&!x.pinned).map(x=>tabGroups.clean(x.groupName)).filter(Boolean))];
       const items=[{label:tr(target.pinned?"Odepnij kartę":"Przypnij kartę"),enabled:!target.priv&&!target.groupName&&!!tabURL(target.url),click:()=>togglePinned(target)}];
       if(canGroup(target)){items.push({label:tr("Dodaj do grupy"),submenu:[{label:tr("Nowa grupa"),click:()=>openGroupEditor(target)},...names.map(name=>({label:name.replace(/&/g,"&&"),type:"radio",checked:target.groupName===name,click:()=>setTabGroup(target,name)}))]});if(target.groupName)items.push({label:tr("Usuń z grupy"),click:()=>setTabGroup(target,"")});}
+      if(splitPair)items.push({label:tr("Zamknij widok dzielony"),click:stopSplit});else if(target!==t&&splitEligible(target)&&splitEligible(t))items.push({label:tr("Pokaż obok bieżącej karty"),click:()=>startSplit(target)});
       items.push({label:tr("Szukaj kart"),accelerator:"CmdOrCtrl+Shift+A",click:showTabSearch});Menu.buildFromTemplate(items).popup({window:win});break;
     }
     case "new":

@@ -23,7 +23,10 @@ repo="$GITHUB_REPOSITORY"
 retry(){
   local attempt
   for attempt in 1 2 3; do
-    if "$@"; then return 0; fi
+    local code=0
+    "$@" || code=$?
+    if [[ "$code" == 0 ]]; then return 0; fi
+    if [[ "$code" == 77 ]]; then return 77; fi
     if [[ "$attempt" != 3 ]]; then sleep "$((attempt*5))"; fi
   done
   return 1
@@ -31,7 +34,12 @@ retry(){
 ensure_release(){
   local tag="$1"
   if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then return; fi
-  gh release create "$tag" -R "$repo" --prerelease --target "$GITHUB_SHA" --title "Myhrome $tag" --notes "Build $GITHUB_SHA; SHA-256 checksums attached." || gh release view "$tag" -R "$repo" >/dev/null
+  local output
+  if output=$(gh release create "$tag" -R "$repo" --prerelease --target "$GITHUB_SHA" --title "Myhrome $tag" --notes "Build $GITHUB_SHA; SHA-256 checksums attached." 2>&1); then printf '%s\n' "$output"; return 0; fi
+  if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then return 0; fi
+  printf '%s\n' "$output" >&2
+  if [[ "$output" == *"HTTP 403"* ]]; then echo "::error::Release write denied by GitHub; use this run artifacts and review Actions permissions."; return 77; fi
+  return 1
 }
 asset_digest(){
   gh api "repos/$repo/releases/tags/$1" | jq -r --arg name "$2" '.assets[]|select(.name==$name and .state=="uploaded")|.digest // ""'

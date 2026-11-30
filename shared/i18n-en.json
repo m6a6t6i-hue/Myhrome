@@ -831,5 +831,12 @@
   "Zamknij obraz w obrazie": "Close picture-in-picture",
   "Obraz w obrazie": "Picture-in-picture",
   "Ten odtwarzacz nie pozwala na obraz w obrazie.": "This player does not allow picture-in-picture.",
-  "Strona zmieniła się podczas zapisu PDF.": "The page changed while saving the PDF."
+  "Strona zmieniła się podczas zapisu PDF.": "The page changed while saving the PDF.",
+  "Powiększ okno, aby użyć widoku dzielonego.": "Enlarge the window to use split view.",
+  "Zamknij widok dzielony": "Close split view",
+  "Widok dzielony": "Split view",
+  "Pokaż obok bieżącej karty": "Show beside current tab",
+  "Zapisz stronę offline (PDF)": "Save page offline (PDF)",
+  "Zapisano stronę do czytania offline.": "Page saved for offline reading.",
+  "Nie udało się zapisać strony.": "Could not save page."
 }

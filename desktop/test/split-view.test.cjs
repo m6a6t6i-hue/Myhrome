@@ -1,0 +1,3 @@
+const test=require("node:test"),assert=require("node:assert/strict"),p=require("../src/split-view.cjs");
+test("split excludes private, deferred, error and internal tabs",()=>{const t={url:"https://example.test/"};assert.equal(p.eligible(t),true);for(const x of [{priv:true},{note:"abc"},{error:"failed"},{pendingRestore:"https://example.test"},{url:"myhrome://note/#abc"},{url:""}])assert.equal(p.eligible({...t,...x}),false);});
+test("split rectangles cover usable width without overlap",()=>{assert.equal(p.bounds(679,800),null);assert.equal(p.bounds(900,0),null);for(const w of [680,681,1100,1921]){const [a,b]=p.bounds(w,600);assert.equal(a.x+a.width+2,b.x);assert.equal(b.x+b.width,w);assert.equal(a.y,80);assert.equal(b.height,600);}});

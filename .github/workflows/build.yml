@@ -77,10 +77,15 @@ jobs:
       - name: Build
         timeout-minutes: 15
         run: cd android && gradle assembleDebug --no-daemon --stacktrace
+      - name: Android artifact checksums
+        run: cd android/app/build/outputs/apk/debug && for f in *.apk; do sha256sum "$f" > "$f.sha256"; done
       - uses: actions/upload-artifact@v5
         with:
           name: Myhrome-Android-${{ github.sha }}
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/debug/*.apk.sha256
+          if-no-files-found: error
 
   exe:
     runs-on: ubuntu-latest
@@ -123,12 +128,16 @@ jobs:
           SRC=$(ls -d "$MYHROME_OUTPUT"/Myhrome_*_Windows_x64 | head -1)
           v=$(node -p "require('./desktop/package.json').version")
           makensis -V2 -DSRC="$SRC" -DOUT="$PWD/Myhrome-$v-Setup.exe" -DICON="$PWD/assets/Myhrome.ico" -DVERSION="$v" tools/installer.nsi
+      - name: Windows artifact checksums
+        run: for f in Myhrome-*-Setup.exe Myhrome-*-Windows-x64.zip; do sha256sum "$f" > "$f.sha256"; done
       - uses: actions/upload-artifact@v5
         with:
           name: Myhrome-Windows-${{ github.sha }}
           path: |
             Myhrome-*-Setup.exe
             Myhrome-*-Windows-x64.zip
+            Myhrome-*-Setup.exe.sha256
+            Myhrome-*-Windows-x64.zip.sha256
           if-no-files-found: error
   publish:
     needs: [apk, exe]
@@ -148,6 +157,7 @@ jobs:
           name: Myhrome-Android-${{ github.sha }}
           path: out/android
       - name: Publish Android
+        id: publish_android
         if: needs.apk.result == 'success'
         run: |
           set -euo pipefail
@@ -163,9 +173,21 @@ jobs:
           name: Myhrome-Windows-${{ github.sha }}
           path: out/windows
       - name: Publish Windows
+        id: publish_windows
         if: ${{ !cancelled() && needs.exe.result == 'success' }}
         run: |
           set -euo pipefail
           v=$(node -p "require('./desktop/package.json').version")
           cp "out/windows/Myhrome-$v-Setup.exe" "out/windows/Myhrome-$v-Windows-x64.zip" .
           bash tools/publish-build.sh windows "$v" "Myhrome-$v-Setup.exe" "Myhrome-$v-Windows-x64.zip"
+
+      - name: Publication summary
+        if: ${{ always() }}
+        run: |
+          {
+            echo "## Myhrome build and publication"
+            echo "- APK build: ${{ needs.apk.result }}; Releases: ${{ steps.publish_android.outcome }}"
+            echo "- Windows build: ${{ needs.exe.result }}; Releases: ${{ steps.publish_windows.outcome }}"
+            echo "- [Download built artifacts and SHA-256 files]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            echo "- If Releases returns HTTP 403, check repository Actions workflow permissions and organization policies. A successful artifact is not a published release."
+          } >> "$GITHUB_STEP_SUMMARY"

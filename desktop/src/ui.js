@@ -167,6 +167,7 @@ function renderTabs(s) {
     seen.add(a.id);
     el.classList.toggle("active", a.id === s.active);
     el.classList.toggle("priv", !!a.priv);
+    el.classList.toggle("split-member", !!s.split?.includes(a.id));
     const main = el.firstChild,
       key = [a.loading, a.favicon, a.priv, !!a.url].join("|");
     const title = (a.pinned?"📌 ":"")+(a.title || (a.url ? a.url : tr("Nowa karta")));
