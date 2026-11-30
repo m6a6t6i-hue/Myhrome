@@ -663,5 +663,14 @@
  "Kod jest zgodny": "Codes match",
  "Synchronizacja zakończona. Dodano: ": "Sync complete. Added: ",
  "Nie udało się zsynchronizować danych.": "Could not sync data.",
- "Wybierz urządzenie": "Choose a device"
+ "Wybierz urządzenie": "Choose a device",
+ "Sparowane urządzenia": "Paired devices",
+ "Brak sparowanych urządzeń": "No paired devices",
+ "Wybierz urządzenie, aby cofnąć zaufanie.": "Choose a device to revoke trust.",
+ "Usunięto parowanie": "Pairing removed",
+ "Nie udało się odczytać parowania.": "Could not read pairing.",
+ "Zapamiętać urządzenie?": "Remember this device?",
+ "Zapamiętaj urządzenie i zezwól na kolejne transfery tych danych.": "Remember this device and allow future transfers of these data categories.",
+ "Tylko raz": "Just once",
+ "Sparuj": "Pair"
 }

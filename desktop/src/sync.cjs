@@ -57,6 +57,8 @@ class Link extends EventEmitter {
     this.closed = false;
   }
   verificationCode(){return require('./library-sync.cjs').code(this.key,this.id);}
+  pairSecret(){return require('./pairing.cjs').derive(this.key,this.id);}
+  pairProof(secret,role,c){return require('./pairing.cjs').proof(secret,this.key,this.id,role,c);}
   send(msg) {
     if (this.closed) return;
     try {

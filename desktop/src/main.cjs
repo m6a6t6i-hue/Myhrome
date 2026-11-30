@@ -41,6 +41,7 @@ const boundaries=require("./security-boundaries.cjs");
 const webAuthnPolicy=require("./webauthn-policy.cjs");
 const {lifecycle:privateLifecycle}=require("./private-context.cjs");
 const librarySync=require("./library-sync.cjs");
+const pairing=require("./pairing.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
 const passwordImport = require("./password-import.cjs");
@@ -1047,6 +1048,8 @@ async function command(event, cmd, arg) {
       break;
     case "library-sync":
       return sendLibrary();
+    case "library-pairs":
+      return managePairs();
     case "sync-scan":
       return (await syncHub().scan()).map(({ id, name, platform }) => ({ id, name, platform }));
     case "sync-offer": {
@@ -1856,10 +1859,12 @@ function status(text) {
   } catch {}
 }
 let libraryBusy=false;
+const pairStore=()=>pairing.create(path.join(app.getPath("userData"),"sync-pairs.bin"),safeStorage);
+async function managePairs(){if(libraryBusy)return;try{const rows=pairStore().read();if(!rows.length){status(tr("Brak sparowanych urządzeń"));return;}const r=await dialog.showMessageBox(win,{type:"question",title:tr("Sparowane urządzenia"),message:tr("Wybierz urządzenie, aby cofnąć zaufanie."),buttons:[tr("Anuluj"),...rows.map(p=>p.name+" · "+libraryDescription(p))],defaultId:0,cancelId:0,noLink:true});if(r.response>0&&!libraryBusy){pairStore().remove(rows[r.response-1].id);status(tr("Usunięto parowanie"));}}catch{status(tr("Nie udało się odczytać parowania."));}}
 function libraryDescription(c){return [c.bookmarks?tr("Zakładki"):"",c.history?tr("Historia"):""].filter(Boolean).join(" + ");}
 async function verifyLibrary(peer,code,c,receive){
  if(!win||win.isDestroyed())return false;
- const r=await dialog.showMessageBox(win,{type:"question",title:tr("Myhrome Sync"),message:code,detail:(receive?tr("Odbierz dane od "):tr("Wyślij dane do "))+String(peer.name||"Myhrome").slice(0,60)+"\n"+libraryDescription(c)+"\n"+tr("Porównaj kod na obu urządzeniach. Potwierdź tylko, jeśli jest identyczny."),buttons:[tr("Anuluj"),tr("Kod jest zgodny")],defaultId:0,cancelId:0,noLink:true});
+ const r=await dialog.showMessageBox(win,{type:"question",title:tr("Myhrome Sync"),message:code,detail:(receive?tr("Odbierz dane od "):tr("Wyślij dane do "))+String(peer.name||"Myhrome").slice(0,60)+"\n"+libraryDescription(c)+(c.kind===pairing.PAIR?"\n"+tr("Zapamiętaj urządzenie i zezwól na kolejne transfery tych danych."):"")+"\n"+tr("Porównaj kod na obu urządzeniach. Potwierdź tylko, jeśli jest identyczny."),buttons:[tr("Anuluj"),tr("Kod jest zgodny")],defaultId:0,cancelId:0,noLink:true});
  return r.response===1;
 }
 async function sendLibrary(){
@@ -1873,21 +1878,30 @@ async function sendLibrary(){
   if(!devices.length){status(tr("Nie znaleziono. Otwórz Myhrome na drugim urządzeniu w tej samej sieci Wi-Fi."));return;}
   const choice=await dialog.showMessageBox(win,{type:"question",title:tr("Myhrome Sync"),message:tr("Wybierz urządzenie"),buttons:[tr("Anuluj"),...devices.map(d=>String(d.name).slice(0,60)+" · "+d.platform)],defaultId:0,cancelId:0,noLink:true});
   if(!choice.response)return;
-  link=await syncHub().offer(devices[choice.response-1],{kind:librarySync.KIND,...cat},l=>verifyLibrary(l.peer,l.verificationCode(),cat,false));
+  const device=devices[choice.response-1],saved=pairStore().get(device.id);let kind=librarySync.KIND;
+  if(pairing.allows(saved,cat))kind=pairing.TRUSTED;else{const r=await dialog.showMessageBox(win,{type:"question",title:tr("Myhrome Sync"),message:tr("Zapamiętać urządzenie?"),detail:tr("Zapamiętaj urządzenie i zezwól na kolejne transfery tych danych."),buttons:[tr("Anuluj"),tr("Tylko raz"),tr("Sparuj")],defaultId:0,cancelId:0});if(!r.response)return;if(r.response===2)kind=pairing.PAIR;}
+  const offer={kind,...cat};
+  link=await syncHub().offer(device,offer,l=>l.peer.id===device.id&&(kind===pairing.TRUSTED||verifyLibrary(l.peer,l.verificationCode(),offer,false)));
   const data=librarySync.payload(store,cat);
-  const added=await new Promise((resolve,reject)=>{let done=false;const finish=(error,count)=>{if(done)return;done=true;clearTimeout(timer);error?reject(error):resolve(count);};const timer=setTimeout(()=>finish(Error("timeout")),30000);link.on("message",msg=>{if(msg.link===link.id&&msg.t==="library-ack"&&Number.isInteger(msg.added)&&msg.added>=0&&msg.added<=1300)finish(null,msg.added);else if(msg.t==="library-error")finish(Error("rejected"));});link.once("close",()=>finish(Error("closed")));if(link.closed)finish(Error("closed"));else link.send(data);});
+  const added=await new Promise((resolve,reject)=>{let done=false,authorized=kind!==pairing.TRUSTED;const finish=(error,count)=>{if(done)return;done=true;clearTimeout(timer);error?reject(error):resolve(count);};const timer=setTimeout(()=>finish(Error("timeout")),30000);link.on("message",msg=>{if(done||msg.link!==link.id)return;
+    try{if(msg.t==="library-auth-ok"&&!authorized&&kind===pairing.TRUSTED){if(!pairing.verify(msg.proof,link.pairProof(saved.secret,"receiver",cat)))return finish(Error("authentication"));authorized=true;link.send(data);}
+    else if(msg.t==="library-ack"&&authorized&&Number.isInteger(msg.added)&&msg.added>=0&&msg.added<=1300){if(kind===pairing.PAIR){if(msg.paired!==true)throw Error("pairing");pairStore().put(link.peer,link.pairSecret(),cat);}finish(null,msg.added);}
+    else if(msg.t==="library-error")finish(Error("rejected"));}catch(e){finish(e);}});
+    link.once("close",()=>finish(Error("closed")));if(link.closed)finish(Error("closed"));else if(authorized)link.send(data);else link.send({t:"library-auth",proof:link.pairProof(saved.secret,"sender",cat)});});
   status(tr("Synchronizacja zakończona. Dodano: ")+added);
  }catch{status(tr("Nie udało się zsynchronizować danych."));}
  finally{link?.close();libraryBusy=false;}
 }
 function receiveLibrary(link,offer){
  const c=librarySync.categories(offer);if(!c||vaultReadFailed||!safeStorage.isEncryptionAvailable()||link.closed){link.close();libraryBusy=false;return;}
- let done=false;const timer=setTimeout(()=>link.close(),30000);
+ let done=false,authorized=offer.kind!==pairing.TRUSTED;const timer=setTimeout(()=>link.close(),30000);
  link.once("close",()=>{clearTimeout(timer);libraryBusy=false;});
  link.on("message",msg=>{
-  if(done||msg.t!=="library-data"||msg.link!==link.id)return;done=true;
+  if(done||msg.link!==link.id)return;
+  if(!authorized){try{const p=pairStore().get(link.peer.id);if(msg.t!=="library-auth"||!pairing.allows(p,c)||!pairing.verify(msg.proof,link.pairProof(p.secret,"sender",c)))throw Error();authorized=true;link.send({t:"library-auth-ok",proof:link.pairProof(p.secret,"receiver",c)});}catch{done=true;link.send({t:"library-error"});link.close();}return;}
+  if(msg.t!=="library-data")return;done=true;
   const oldB=store.bookmarks,oldH=store.history;
-  try{const merged=librarySync.merge(store,msg,c);if(!safeStorage.isEncryptionAvailable())throw Error();store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error();}push();link.send({t:"library-ack",added:merged.added});status(tr("Synchronizacja zakończona. Dodano: ")+merged.added);}catch{link.send({t:"library-error"});}finally{clearTimeout(timer);link.close();}
+  try{const merged=librarySync.merge(store,msg,c);if(!safeStorage.isEncryptionAvailable())throw Error();store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error();}push();if(offer.kind===pairing.PAIR)pairStore().put(link.peer,link.pairSecret(),c);link.send({t:"library-ack",added:merged.added,paired:offer.kind===pairing.PAIR});status(tr("Synchronizacja zakończona. Dodano: ")+merged.added);}catch{link.send({t:"library-error"});}finally{clearTimeout(timer);link.close();}
  });
 }
 function syncHub() {
@@ -1899,7 +1913,7 @@ function syncHub() {
     log: (...a) => console.warn(...a),
     onOffer: async (offer, peer, link) => {
       if (!win || win.isDestroyed()) return false;
-      if(offer.kind===librarySync.KIND){const c=librarySync.categories(offer);if(!c||libraryBusy||vaultReadFailed||!safeStorage.isEncryptionAvailable())return false;libraryBusy=true;let ok=false;try{ok=await verifyLibrary(peer,link.verificationCode(),c,true);return ok&&!link.closed;}finally{if(!ok||link.closed)libraryBusy=false;}}
+      if(librarySync.isLibrary(offer.kind)){const c=librarySync.categories(offer);if(!c||!pairing.validId(peer.id)||libraryBusy||vaultReadFailed||!safeStorage.isEncryptionAvailable())return false;libraryBusy=true;let ok=false;try{ok=offer.kind===pairing.TRUSTED?pairing.allows(pairStore().get(peer.id),c):await verifyLibrary(peer,link.verificationCode(),{...c,kind:offer.kind},true);return ok&&!link.closed;}finally{if(!ok||link.closed)libraryBusy=false;}}
       if(offer.kind!=="web"&&offer.kind!=="note")return false;
       if (tabs.size >= 32) return false;
       const what = offer.kind === "note" ? tr("notatkę") : String(offer.url || "").slice(0, 200);
@@ -1918,7 +1932,7 @@ function syncHub() {
       return r.response === 0;
     },
     onLink: (link, offer) => {
-      if(offer.kind===librarySync.KIND){receiveLibrary(link,offer);return;}
+      if(librarySync.isLibrary(offer.kind)){receiveLibrary(link,offer);return;}
       let t;
       if (offer.kind === "note") t = newNote(String(offer.note || ""));
       else {

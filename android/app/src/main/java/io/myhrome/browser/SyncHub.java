@@ -299,6 +299,8 @@ final class SyncHub {
         private final java.util.concurrent.ExecutorService sender = java.util.concurrent.Executors.newSingleThreadExecutor();
         Link(Socket socket, Session session, String id) { this.socket = socket; this.session = session; this.id = id; this.peer = session.peer; }
         String verificationCode()throws Exception{return LibrarySync.code(session.key.getEncoded(),id);}
+        String pairSecret()throws Exception{return Pairing.derive(session.key.getEncoded(),id);}
+        String pairProof(String secret,String role,JSONObject c)throws Exception{return Pairing.proof(secret,session.key.getEncoded(),id,role,c);}
         JSONObject read() throws Exception { return session.open(readFrame(session.in)); }
         void send(JSONObject m) {
             if (closed) return;
