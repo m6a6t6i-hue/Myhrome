@@ -12,6 +12,11 @@ if [[ -z "$signer" ]]; then
 fi
 if [[ -z "$signer" || ! -x "$signer" ]]; then echo "::error::apksigner not available"; exit 1; fi
 report=$("$signer" verify --print-certs "$apk")
-actual=$(printf '%s\n' "$report" | awk '/^Signer #[0-9]+ certificate SHA-256 digest: /{print tolower($NF)}')
-if [[ "$actual" != "$expected" ]]; then echo "::error::APK certificate mismatch; refusing to distribute an incompatible update"; exit 1; fi
+actual=$(printf '%s\n' "$report" | awk '/^[[:space:]]*Signer #[0-9]+ certificate SHA-256 digest:[[:space:]]*/{sub(/^[^:]*:[[:space:]]*/, "");gsub(/[:[:space:]]/, "");print tolower($0)}')
+if [[ "$actual" != "$expected" ]]; then
+  echo "Expected public certificate SHA-256: $expected"
+  printf 'Actual public signer digest(s): %s\n' "${actual:-not found}"
+  echo "::error::APK certificate mismatch; refusing to distribute an incompatible update"
+  exit 1
+fi
 echo "APK verified against established signing certificate: $actual"

@@ -15,7 +15,7 @@ android {
     signingConfigs {
         debug {
             def localKey = rootProject.file('.signing/myhrome-debug.keystore')
-            if (localKey.exists()) {
+            if (localKey.exists() && !project.hasProperty('myhromeCiUnsigned')) {
                 def password = System.getenv('MYHROME_ANDROID_KEYSTORE_PASSWORD')
                 if (!password) throw new GradleException('Persistent signing keystore requires MYHROME_ANDROID_KEYSTORE_PASSWORD')
                 storeFile localKey
@@ -26,7 +26,12 @@ android {
             }
         }
     }
-    buildTypes { release { minifyEnabled false } }
+    buildTypes {
+        debug {
+            if (project.hasProperty('myhromeCiUnsigned')) signingConfig null
+        }
+        release { minifyEnabled false }
+    }
     packaging {
         jniLibs { keepDebugSymbols += ['**/*.so']; useLegacyPackaging = true }
         resources { excludes += ['META-INF/DEPENDENCIES','META-INF/LICENSE','META-INF/LICENSE.txt','META-INF/NOTICE','META-INF/NOTICE.txt','META-INF/versions/9/OSGI-INF/MANIFEST.MF','META-INF/*.kotlin_module'] }
