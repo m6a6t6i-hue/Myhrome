@@ -24,12 +24,13 @@ public final class DownloadService extends Service {
     private NotificationManager notifications;
     private GeckoWebExecutor network;
     private static final class Task {
-        int id;String url,referer,kind,mode;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;volatile long received,total;long notified;volatile int percent=-1;
+        int id;String url,referer,kind,mode,variant;long expectedDurationUs=-1;boolean expectedAudio;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;volatile long received,total;long notified;volatile int percent=-1;
     }
-    public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response){
+    public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response){enqueue(context,url,referer,name,kind,mode,response,null);}
+    public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant){
         if(!MediaRules.http(url)){close(response);return;}
         if(TASKS.size()>=8){close(response);android.widget.Toast.makeText(context,L.t("Kolejka pobierania jest pełna"),android.widget.Toast.LENGTH_SHORT).show();return;}
-        Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;
+        Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;task.variant=variant;
         if(!"original".equals(mode)||"stream".equals(kind)||"extract".equals(kind))name=MediaRules.filename("https://download.invalid/"+Uri.encode(name));
         else name=DownloadFilename.resolve(url,response==null?null:response.headers,name);
         if("audio".equals(mode))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".m4a";
@@ -91,20 +92,21 @@ public final class DownloadService extends Service {
     private File localHls(Task task,String url,String text,File dir)throws Exception{
         LinkedHashMap<String,String> files=new LinkedHashMap<>();File top;
         if(text.contains("#EXT-X-STREAM-INF")){
-            String[] lines=text.split("\\r?\\n");String inf=null,uri=null;long best=-1;
-            for(int i=0;i<lines.length;i++){String l=lines[i].trim();if(!l.startsWith("#EXT-X-STREAM-INF:"))continue;String u=null;for(int k=i+1;k<lines.length;k++){String n=lines[k].trim();if(n.isEmpty()||n.startsWith("#"))continue;u=n;break;}if(u==null)continue;long bw=0;try{bw=Long.parseLong(attr(l,"BANDWIDTH"));}catch(Exception ignored){}if(bw>best){best=bw;inf=l;uri=u;}}
-            if(uri==null)throw new IOException(L.t("Pusty manifest"));
+            String[] lines=text.split("\\r?\\n");HlsCatalog.Variant chosen=HlsCatalog.select(HlsCatalog.parse(url,text),task.variant,"audio".equals(task.mode));
+            if(chosen==null)throw new IOException(L.t("Wybrana jakość nie jest już dostępna."));
+            String inf=chosen.inf,uri=chosen.url;task.expectedAudio=chosen.hasAudioCodec();
             String group=attr(inf,"AUDIO"),audio=null;
             if(group!=null)for(String raw:lines){String l=raw.trim();if(l.startsWith("#EXT-X-MEDIA:")&&"AUDIO".equals(attr(l,"TYPE"))&&group.equals(attr(l,"GROUP-ID"))&&attr(l,"URI")!=null&&(audio==null||"YES".equals(attr(l,"DEFAULT"))))audio=attr(l,"URI");}
-            String video=resolve(url,uri);localMedia(task,video,manifest(task,video),"v",dir,files);
+            String video=resolve(url,uri);LoadedManifest videoManifest=readManifest(task,video);localMedia(task,videoManifest.url,videoManifest.text,"v",dir,files);
             StringBuilder master=new StringBuilder("#EXTM3U\n#EXT-X-VERSION:6\n");String stream=inf.replaceAll(",?(SUBTITLES|CLOSED-CAPTIONS|AUDIO)=(\"[^\"]*\"|[^,]*)","").replace("#EXT-X-STREAM-INF:,","#EXT-X-STREAM-INF:");
-            if(audio!=null){String a=resolve(url,audio);localMedia(task,a,manifest(task,a),"a",dir,files);master.append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"a.m3u8\"\n");stream+=",AUDIO=\"aud\"";}
+            if(audio!=null){task.expectedAudio=true;String a=resolve(url,audio);LoadedManifest audioManifest=readManifest(task,a);localMedia(task,audioManifest.url,audioManifest.text,"a",dir,files);master.append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"a.m3u8\"\n");stream+=",AUDIO=\"aud\"";}
             master.append(stream).append("\nv.m3u8\n");top=new File(dir,"master.m3u8");try(Writer w=new OutputStreamWriter(new FileOutputStream(top),"UTF-8")){w.write(master.toString());}
         }else{localMedia(task,url,text,"v",dir,files);top=new File(dir,"v.m3u8");}
         fetchAll(task,files,dir);return top;
     }
     private void localMedia(Task task,String url,String text,String prefix,File dir,LinkedHashMap<String,String> files)throws Exception{
         if(!text.contains("#EXT-X-ENDLIST"))throw new IOException(L.t("Transmisję na żywo można nagrać."));
+        HlsCatalog.Manifest parsed=HlsCatalog.parse(url,text);if(parsed.master)throw new IOException(L.t("Zbyt rozbudowany strumień"));if("v".equals(prefix))task.expectedDurationUs=parsed.durationUs;
         StringBuilder out=new StringBuilder();
         for(String raw:text.split("\\r?\\n")){String t=raw.trim();
             if(t.startsWith("#EXT-X-KEY")||t.startsWith("#EXT-X-MAP")){String u=attr(t,"URI");if(u!=null&&!u.startsWith("data:")){if(t.contains("SAMPLE-AES")||!MediaRules.http(resolve(url,u)))throw new IOException(L.t("Materiał chroniony."));String abs=resolve(url,u);String name=files.get(abs);if(name==null){name=prefix+"_"+files.size()+(t.startsWith("#EXT-X-KEY")?".key":ext(abs));files.put(abs,name);}t=t.replace("URI=\""+u+"\"","URI=\""+name+"\"");}}
@@ -115,6 +117,7 @@ public final class DownloadService extends Service {
     // --- segments to one file, then to MP4 ----------------------------------------------------
     // Follows the local playlist: init section, byte ranges, AES-128 keys (IV given or from the sequence number).
     private File joinSegments(Task task,File dir,String playlist,File out)throws Exception{File list=new File(dir,playlist);String text=new String(java.nio.file.Files.readAllBytes(list.toPath()),"UTF-8");
+        if(!HlsCatalog.joinSafe(text))throw new IOException("Complex HLS timeline; use Media3");
         int segments=0;for(String raw:text.split("\\r?\\n")){String t=raw.trim();if(!t.isEmpty()&&!t.startsWith("#"))segments++;}
         long seq=0;int index=0;String method="NONE";byte[] key=null,iv=null;boolean mapDone=false;long len=-1,off=-1,next=0;String lastFile=null;
         try(OutputStream o=new BufferedOutputStream(new FileOutputStream(out),1<<20)){
@@ -131,8 +134,8 @@ public final class DownloadService extends Service {
         if(index==0)throw new IOException(L.t("Pusta lista segmentów"));return out;}
     static byte[] hex(String v){String h=v.startsWith("0x")||v.startsWith("0X")?v.substring(2):v;while(h.length()<32)h="0"+h;byte[] b=new byte[16];for(int i=0;i<16;i++)b[i]=(byte)Integer.parseInt(h.substring(i*2,i*2+2),16);return b;}
     static byte[] sequenceIv(long n){byte[] b=new byte[16];for(int i=15;i>=8;i--){b[i]=(byte)(n&0xff);n>>=8;}return b;}
-    // Repackages video (+ separate audio) into MP4 with the platform muxer: no decoding, timestamps kept increasing
-    // across discontinuities (inserted ads, joins).
+    // Repackage without decoding. Preserve original presentation timestamps, including B-frame reordering.
+    // Complex HLS timelines are handled by the playlist-aware Media3 path instead.
     private void remux(Task task,File video,File audio,File out,boolean audioOnly)throws Exception{remux(task,video,audio,out,audioOnly,false);}
     private void remux(Task task,File video,File audio,File out,boolean audioOnly,boolean webm)throws Exception{MediaExtractor ve=new MediaExtractor(),ae=null;MediaMuxer mux=null;
         try{ve.setDataSource(video.getPath());if(audio!=null){ae=new MediaExtractor();ae.setDataSource(audio.getPath());}
@@ -140,14 +143,30 @@ public final class DownloadService extends Service {
             for(int k=0;k<all.length;k++){MediaExtractor e=all[k];map[k]=new int[e.getTrackCount()];Arrays.fill(map[k],-1);for(int i=0;i<e.getTrackCount();i++){MediaFormat f=e.getTrackFormat(i);String m=f.getString(MediaFormat.KEY_MIME);if(m==null)continue;
                 if(m.startsWith("video/")&&!audioOnly&&!hasV&&k==0){e.selectTrack(i);map[k][i]=mux.addTrack(f);hasV=true;tracks++;}
                 else if(m.startsWith("audio/")&&!hasA&&(ae==null||k==1)){e.selectTrack(i);map[k][i]=mux.addTrack(f);hasA=true;tracks++;}}}
-            if(tracks==0)throw new IOException(L.t("Nie znaleziono obrazu ani dźwięku"));
-            mux.start();java.nio.ByteBuffer buf=java.nio.ByteBuffer.allocateDirect(8<<20);MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();long total=Math.max(1,video.length()+(audio!=null?audio.length():0));int shown=-1;long[] last=new long[tracks],shift=new long[tracks];Arrays.fill(last,Long.MIN_VALUE);boolean[] done=new boolean[all.length];long written=0;
+            if(tracks==0||(!audioOnly&&!hasV)||(audioOnly&&!hasA)||(audio!=null&&!hasA))throw new IOException(L.t("Nie znaleziono obrazu ani dźwięku"));
+            mux.start();java.nio.ByteBuffer buf=java.nio.ByteBuffer.allocateDirect(8<<20);MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();long total=Math.max(1,video.length()+(audio!=null?audio.length():0));int shown=-1;MediaTimeline[] sourceTimes=new MediaTimeline[tracks];for(int i=0;i<tracks;i++)sourceTimes[i]=new MediaTimeline();boolean[] done=new boolean[all.length];long written=0;
             while(true){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));int pick=-1;long best=Long.MAX_VALUE;for(int k=0;k<all.length;k++){if(done[k])continue;long t=all[k].getSampleTime();if(t<0){done[k]=true;continue;}if(t<best){best=t;pick=k;}}if(pick<0)break;
-                MediaExtractor e=all[pick];int ti=e.getSampleTrackIndex();int dst=ti>=0&&ti<map[pick].length?map[pick][ti]:-1;int size=e.readSampleData(buf,0);
-                if(dst>=0&&size>0){long t=e.getSampleTime()+shift[dst];if(last[dst]!=Long.MIN_VALUE&&t<=last[dst]){shift[dst]+=last[dst]-t+1000;t=last[dst]+1000;}last[dst]=t;info.set(0,size,t,(e.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_SYNC)!=0?MediaCodec.BUFFER_FLAG_KEY_FRAME:0);mux.writeSampleData(dst,buf,info);written+=size;int pct=94+(int)Math.min(5,written*6/total);if(pct!=shown){shown=pct;update(task,L.t("Zapis strumienia · ")+pct+"%");}}
+                MediaExtractor e=all[pick];int ti=e.getSampleTrackIndex();int dst=ti>=0&&ti<map[pick].length?map[pick][ti]:-1;buf.clear();if(e.getSampleSize()>buf.capacity())throw new IOException("Oversized media sample");int size=e.readSampleData(buf,0);
+                if(dst>=0&&size>0){int flags=e.getSampleFlags();if((flags&(MediaExtractor.SAMPLE_FLAG_ENCRYPTED|MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME))!=0)throw new IOException("Unsupported media sample");long t=e.getSampleTime();sourceTimes[dst].sample(t);info.set(0,size,t,(flags&MediaExtractor.SAMPLE_FLAG_SYNC)!=0?MediaCodec.BUFFER_FLAG_KEY_FRAME:0);mux.writeSampleData(dst,buf,info);written+=size;int pct=94+(int)Math.min(5,written*6/total);if(pct!=shown){shown=pct;update(task,L.t("Zapis strumienia · ")+pct+"%");}}
                 e.advance();}
-            mux.stop();}
+            mux.stop();mux.release();mux=null;verifyRemux(task,out,sourceTimes,hasV,hasA);}
         finally{try{if(mux!=null)mux.release();}catch(Exception ignored){}ve.release();if(ae!=null)ae.release();}}
+    private void verifyRemux(Task task,File out,MediaTimeline[] expected,boolean video,boolean audio)throws Exception{
+        MediaExtractor e=new MediaExtractor();try{e.setDataSource(out.getPath());if(e.getTrackCount()!=expected.length)throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
+            MediaTimeline[] actual=new MediaTimeline[expected.length];for(int i=0;i<actual.length;i++){actual[i]=new MediaTimeline();e.selectTrack(i);}
+            while(e.getSampleTrackIndex()>=0){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));actual[e.getSampleTrackIndex()].sample(e.getSampleTime());e.advance();}
+            for(int i=0;i<actual.length;i++)if(!MediaTimeline.equivalent(expected[i],actual[i]))throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
+        }finally{e.release();}
+        validateExport(task,out,!video,audio,-1);
+    }
+    private void validateExport(Task task,File out,boolean audioOnly,boolean expectedAudio,long expectedDuration)throws Exception{
+        if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));MediaExtractor e=new MediaExtractor();boolean video=false,audio=false;long duration=-1;
+        try{e.setDataSource(out.getPath());for(int i=0;i<e.getTrackCount();i++){MediaFormat f=e.getTrackFormat(i);String mime=f.getString(MediaFormat.KEY_MIME);if(mime==null)continue;boolean v=mime.startsWith("video/"),a=mime.startsWith("audio/");video|=v;audio|=a;if((audioOnly?a:v)&&f.containsKey(MediaFormat.KEY_DURATION))duration=Math.max(duration,f.getLong(MediaFormat.KEY_DURATION));if(audioOnly?a:v)e.selectTrack(i);}
+            if((audioOnly?!audio:!video)||expectedAudio&&!audio||e.getSampleTrackIndex()<0)throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
+        }finally{e.release();}
+        if(duration<=0){MediaMetadataRetriever r=new MediaMetadataRetriever();try{r.setDataSource(out.getPath());String ms=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(ms!=null)duration=Long.parseLong(ms)*1000;}finally{r.release();}}
+        if(!MediaTimeline.durationMatches(expectedDuration,duration))throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
+    }
     private void fetchAll(Task task,LinkedHashMap<String,String> files,File dir)throws Exception{
         java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(4);java.util.concurrent.atomic.AtomicInteger done=new java.util.concurrent.atomic.AtomicInteger();int total=files.size();ArrayList<java.util.concurrent.Future<?>> jobs=new ArrayList<>();
         try{for(Map.Entry<String,String> e:files.entrySet())jobs.add(pool.submit(()->{fetchOne(task,e.getKey(),new File(dir,e.getValue()));int n=done.incrementAndGet();if(n%4==0||n==total)update(task,"Pobieranie strumienia · "+(n*90/Math.max(1,total))+"%");return null;}));
@@ -191,7 +210,9 @@ public final class DownloadService extends Service {
     private void copy(Task task,InputStream input,OutputStream output)throws Exception{
         task.input=input;byte[] buffer=new byte[128*1024];try(input){int count;while((count=input.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));output.write(buffer,0,count);task.received+=count;update(task,task.finalCopy?L.t("Zapisywanie pliku…")+" 99%":String.format(Locale.ROOT,"%.1f MB",task.received/1048576.0));}}finally{task.input=null;}
     }
-    private String manifest(Task task,String url)throws Exception{WebResponse response=fetch(task,url);try(InputStream in=response.body;ByteArrayOutputStream bytes=new ByteArrayOutputStream()){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));bytes.write(buffer,0,n);if(bytes.size()>2*1024*1024)throw new IOException(L.t("Manifest jest zbyt duży"));}return bytes.toString("UTF-8");}}
+    private static final class LoadedManifest {final String url,text;LoadedManifest(String u,String t){url=u;text=t;}}
+    private String manifest(Task task,String url)throws Exception{return readManifest(task,url).text;}
+    private LoadedManifest readManifest(Task task,String url)throws Exception{WebResponse response=fetch(task,url);try(InputStream in=response.body;ByteArrayOutputStream bytes=new ByteArrayOutputStream()){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));bytes.write(buffer,0,n);if(bytes.size()>2*1024*1024)throw new IOException(L.t("Manifest jest zbyt duży"));}return new LoadedManifest(MediaRules.http(response.uri)?response.uri:url,bytes.toString("UTF-8"));}}
     private void hls(Task task,OutputStream output)throws Exception {
         String url=task.url;MediaRules.Playlist playlist=null;
         for(int level=0;level<4;level++){playlist=MediaRules.playlist(manifest(task,url),url);if(playlist.variant==null)break;url=playlist.variant;}
@@ -231,7 +252,8 @@ public final class DownloadService extends Service {
                 }finally{if(v!=null)v.delete();if(a!=null)a.delete();}
                 mime=audio?"audio/mp4":webm?"video/webm":"video/mp4";task.total=temporary.length();task.received=0;task.finalCopy=true;update(task,L.t("Zapisywanie pliku…")+" 99%");destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
             }else if("stream".equals(task.kind)){
-                String manifestText=manifest(task,task.url).trim();boolean hls=manifestText.startsWith("#EXTM3U");
+                LoadedManifest root=readManifest(task,task.url);String manifestText=root.text.trim();boolean hls=manifestText.startsWith("#EXTM3U");
+                if(hls){HlsCatalog.Manifest parsed=HlsCatalog.parse(root.url,manifestText);task.expectedDurationUs=parsed.durationUs;if(task.variant!=null&&!parsed.master)throw new IOException(L.t("Wybrana jakość nie jest już dostępna."));}
                 if(!hls&&!manifestText.contains("<MPD"))throw new IOException(L.t("Nie rozpoznano manifestu."));
                 if(manifestText.contains("ContentProtection")||manifestText.contains("METHOD=SAMPLE-AES"))throw new IOException(L.t("Materiał chroniony."));
                 if(hls&&!manifestText.contains("#EXT-X-ENDLIST")&&!manifestText.contains("#EXT-X-STREAM-INF")||manifestText.matches("(?is).*type\\s*=\\s*['\"]dynamic['\"].*"))throw new IOException(L.t("Transmisję na żywo można nagrać."));
@@ -241,14 +263,14 @@ public final class DownloadService extends Service {
                     // HLS: fetch every segment to disk first (parallel, with retries), then build the MP4 from disk.
                     // Assembling straight from the network stalls on slow or separate audio tracks (MUXING_TIMEOUT).
                     parts=new File(workspace,"hls");if(!parts.mkdirs())throw new IOException(L.t("Nie można utworzyć pliku"));
-                    try{local=localHls(task,task.url,manifestText,parts);}catch(InterruptedIOException e){deleteTree(parts);throw e;}catch(IOException e){if(e.getMessage()!=null&&(e.getMessage().contains(L.t("chroniony"))||e.getMessage().contains(L.t("żywo"))))throw e;android.util.Log.w("MyhromeDownload","local HLS failed, streaming directly",e);deleteTree(parts);parts=null;local=null;}
+                    try{local=localHls(task,root.url,manifestText,parts);}catch(InterruptedIOException e){deleteTree(parts);throw e;}catch(IOException e){if(task.variant!=null||e.getMessage()!=null&&(e.getMessage().contains(L.t("chroniony"))||e.getMessage().contains(L.t("żywo"))))throw e;android.util.Log.w("MyhromeDownload","local HLS failed, streaming directly",e);deleteTree(parts);parts=null;local=null;}
                 }
                 final boolean fromDisk=local!=null;boolean built=false;
                 try{
                     // segments on disk: join them and repackage to MP4 without re-encoding (fast, cannot stall)
-                    if(fromDisk)try{update(task,L.t(L.t("Zapis strumienia · "))+"90%");File v=joinSegments(task,parts,"v.m3u8",new File(parts,"video.join"));File a=new File(parts,"a.m3u8").exists()?joinSegments(task,parts,"a.m3u8",new File(parts,"audio.join")):null;remux(task,v,a,temporary,audio);built=true;}
+                    if(fromDisk)try{update(task,L.t(L.t("Zapis strumienia · "))+"90%");File v=joinSegments(task,parts,"v.m3u8",new File(parts,"video.join"));File a=new File(parts,"a.m3u8").exists()?joinSegments(task,parts,"a.m3u8",new File(parts,"audio.join")):null;remux(task,v,a,temporary,audio);validateExport(task,temporary,audio,task.expectedAudio,task.expectedDurationUs);built=true;}
                         catch(InterruptedIOException e){throw e;}catch(Exception e){android.util.Log.w("MyhromeDownload","remux failed, using Media3",e);}
-                    if(!built)StreamExport.run(this,fromDisk?Uri.fromFile(local).toString():task.url,task.referer,hls?"application/x-mpegURL":"application/dash+xml",temporary,audio,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,L.t("Zapis strumienia · ")+(fromDisk?90+p/10:p)+"%");}});}
+                    if(!built){if(temporary.exists()&&!temporary.delete())throw new IOException(L.t("Nie można zapisać pliku."));StreamExport.run(this,fromDisk?Uri.fromFile(local).toString():task.url,task.referer,hls?"application/x-mpegURL":"application/dash+xml",temporary,audio,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,L.t("Zapis strumienia · ")+(fromDisk?90+p/10:p)+"%");}});validateExport(task,temporary,audio,task.expectedAudio,task.expectedDurationUs);}}
                 finally{if(parts!=null)deleteTree(parts);}
                 mime=audio?"audio/mp4":"video/mp4";task.total=temporary.length();task.received=0;task.finalCopy=true;update(task,L.t("Zapisywanie pliku…")+" 99%");destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
             }else{

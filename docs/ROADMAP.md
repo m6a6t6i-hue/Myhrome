@@ -26,3 +26,5 @@ Every phase must pass APK/EXE build, existing tests and platform smoke tests bef
 - 0.9: site compatibility, accessibility, offline/error conditions, long-running tests and signed installers.
 
 No forced account, advertising, extra UI clutter or silent weakening of browser security. Not all platform capabilities are identical.
+
+- 0.6.9 media hotfix: preserve sample PTS including B-frames, verify remux sample counts/spans and HLS duration; group confirmed HLS master/children and allow explicit quality selection on Android. Next sync conflict work deferred until verification.

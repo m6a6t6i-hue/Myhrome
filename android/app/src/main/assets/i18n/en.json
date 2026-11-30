@@ -728,5 +728,15 @@
  "Kod wygasł. Wygeneruj nowy.": "Code expired. Generate a new one.",
  "Wygeneruj nowy kod": "Generate new code",
  "Nie udało się uruchomić skanera.": "Could not start scanner.",
- "Wróć": "Back"
+ "Wróć": "Back",
+ "Wybrana jakość nie jest już dostępna.": "Selected quality is no longer available.",
+ "Nieprawidłowa długość lub liczba klatek w pliku.": "Invalid duration or frame count in the file.",
+ "Nie można sprawdzić strumieni w tej karcie.": "Cannot inspect streams in this tab.",
+ "Sprawdzam dostępne jakości…": "Checking available qualities…",
+ "Wybierz materiał": "Choose media",
+ "wariantów": "variants",
+ "Transmisja na żywo": "Live stream",
+ "Rozdzielczość nieznana": "Unknown resolution",
+ "Najlepsza dostępna jakość": "Best available quality",
+ "Strumień": "Stream"
 }

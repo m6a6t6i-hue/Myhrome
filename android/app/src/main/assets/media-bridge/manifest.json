@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Myhrome Media",
-  "version": "0.4.3",
+  "version": "0.6.9",
   "browser_specific_settings": {
     "gecko": {
       "id": "media@myhrome.local"
