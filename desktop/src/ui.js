@@ -265,10 +265,13 @@ function render(s) {
     void dl.offsetWidth;
     dl.classList.add("done");
   }
-  $("blend").style.right = s.panel ? "340px" : "0";
+  const panelVisible=!!s.panel||!!s.panelClosing;
+  $("blend").style.right = panelVisible ? "340px" : "0";
   $("dcount").textContent = s.downloads.filter((d) => ["progress", "progressing", "queued", "paused"].includes(d.status)).length || "";
-  $("side").hidden = !s.panel;
-  $("homeview").style.right = s.panel ? "340px" : "0";
+  $("side").hidden = !panelVisible;
+  $("side").classList.toggle("closing",!!s.panelClosing);
+  $("side").inert=!!s.panelClosing;
+  $("homeview").style.right = panelVisible ? "340px" : "0";
   $("homeview").classList.toggle("error", !!t?.error);
   $("homeview").hidden = !!t?.url && !t?.error;
   $("home-message").textContent = t?.error || "";
@@ -285,7 +288,7 @@ function render(s) {
     clearTimeout(scanTimer);
     scanTimer = setTimeout(refreshMedia, 50);
   }
-  renderPanel();
+  if(!s.panelClosing)renderPanel();
   if(s.panel&&previous?.panel!==s.panel&&!s.reducedEffects){const b=$('sidebody');b.classList.remove('panel-change');void b.offsetWidth;b.classList.add('panel-change');}
 }
 async function refreshMedia() {

@@ -83,6 +83,7 @@ let recorder,
   active = null,
   seq = 0,
   panel = "",
+  panelExitTimer = null,
   tabs = new Map(),
   tabsByContents=new Map(),
   downloads = new Map(),
@@ -270,6 +271,7 @@ function emit() {
   win.webContents.send("state", {
     active,
     panel,
+    panelClosing:!panel&&!!panelExitTimer,
     split:splitPair?splitPair.slice():null,
     groupTarget:panel==="tab-group"&&canGroup(tabs.get(groupTarget))?groupTarget:null,
     remoteTabs:panel==="remote-tabs"?remoteTabView():null,
@@ -347,7 +349,8 @@ function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
   if(splitPair&&(!splitPair.includes(active)||!splitPair.every(id=>splitEligible(tabs.get(id))))){splitPair=null;push();}
-  const width=Math.max(1,w-(panel?340:0)),height=Math.max(1,h-80),pair=splitPair&&!panel&&!blending?splitPolicy.bounds(width,height,80):null;
+  const hasPanel=!!panel||!!panelExitTimer;
+  const width=Math.max(1,w-(hasPanel?340:0)),height=Math.max(1,h-80),pair=splitPair&&!hasPanel&&!blending?splitPolicy.bounds(width,height,80):null;
   splitVisible=!!pair;
   for (const t of tabs.values()) {
     const index=pair?splitPair.indexOf(t.id):-1;
@@ -1294,14 +1297,19 @@ async function command(event, cmd, arg) {
       newTab();
       focusAddress();
       break;
-    case "panel":
+    case "panel": {
+      const previousPanel=panel;
       if (arg === "passwords" && panel !== "passwords" && !(await unlock(tr("Pokaż zapisane hasła")))) throw Error(tr("Nie potwierdzono tożsamości."));
       panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about", "sync", "form-profile","backup","sync-center","sync-qr"].includes(arg) ? arg : "";
       if(panel!=="sync-qr")qrInvitation=null;
       if(panel!=="remote-tabs")remoteTabSnapshot=null;
-      layout();
-      push();
+      if(panelExitTimer){clearTimeout(panelExitTimer);panelExitTimer=null;}
+      if(previousPanel&&!panel&&!store.lowMotion&&!store.batterySaver){
+        panelExitTimer=setTimeout(()=>{panelExitTimer=null;layout();push();},165);
+        if(pushTimer)clearTimeout(pushTimer);emit();layout();
+      }else{layout();push();}
       break;
+    }
     case "scan":
       return scan();
     case "variants": {

@@ -631,7 +631,7 @@ public class MainActivity extends Activity {
     }
     View groupCard(String group,ArrayList<Tab> members,Dialog overview){
         LinearLayout card=vertical();GradientDrawable bg=background(PANEL,18);bg.setStroke(dp(members.contains(current)?3:1),ACCENT);card.setBackground(bg);card.setClipToOutline(true);card.setPadding(dp(9),dp(9),dp(9),dp(9));card.setElevation(dp(members.contains(current)?6:2));
-        int columns=members.size()<=4?2:3,capacity=columns*columns;
+        int columns=TabGroups.previewColumns(members.size()),capacity=columns*columns;
         for(int r=0;r<columns;r++){LinearLayout row=horizontal();card.addView(row,new LinearLayout.LayoutParams(-1,0,1));
             for(int c=0;c<columns;c++){
                 int i=r*columns+c;View tile;
