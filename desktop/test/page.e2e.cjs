@@ -138,7 +138,7 @@ function makeClip() {
 async function open(browser, url, extra = '', shield = defaultShield, beforeGuard = '') {
   const context = await browser.newContext({ locale: process.env.E2E_LOCALE || 'pl-PL' });
   const scripts = scriptletBundle(shield.scripts(url, url));
-  await context.addInitScript({ content: beforeGuard + '\n' + pageGuardSource + '\n' + scripts + '\n' + extra + '\n' + bundle });
+  await context.addInitScript({ content: beforeGuard + ';\n' + pageGuardSource + '\n' + scripts + '\n' + extra + '\n' + bundle });
   await context.exposeFunction('__myh_status', (u) => shield.status(u));
   await context.exposeFunction('__myh_cosmetics', (u, m) => shield.cosmetics({ url: u, pageUrl: u, ...m }));
   await context.exposeFunction('__myh_consent', (u, top) => initResponse(filterCompactRules, rules, { url: u, mainFrame: top, mode: 'accept' }));
@@ -361,7 +361,7 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await context.close();
       for(const mode of ['reject','throw']){
         const pre='Element.prototype.requestFullscreen=function(){window.__fsAttempts=(window.__fsAttempts||0)+1;'+
-          (mode==='reject'?'return Promise.reject(new Error("fixture denied"));':'throw new Error("fixture denied");')+'}';
+          (mode==='reject'?'return Promise.reject(new Error("fixture denied"));':'throw new Error("fixture denied");')+'};';
         const {page:p,context:c}=await open(browser,SITE+'video','',defaultShield,pre);
         try{
           await p.waitForFunction(()=>document.getElementById('v').readyState>=1);

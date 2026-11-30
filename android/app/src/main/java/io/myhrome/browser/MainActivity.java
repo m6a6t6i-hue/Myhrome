@@ -608,8 +608,8 @@ public class MainActivity extends Activity {
     // Menu like Chrome's: page navigation as an icon row on top, then the rest.
     // The menu: navigation icons on top, then what you do with tabs, with this page, with your own things, settings.
     void showMenu(){if(CaptureService.active){new AlertDialog.Builder(this,dialogTheme()).setItems(new String[]{L.t("Zakończ nagrywanie")},(d,i)->stopCapture()).show();return;}
-        LinearLayout box=vertical();box.setPadding(0,dp(6),0,dp(8));ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);scroll.setBackground(background(PANEL,20));scroll.setClipToOutline(true);scroll.addView(box);
-        PopupWindow pop=new PopupWindow(scroll,dp(284),-2,true);pop.setElevation(dp(16));pop.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));pop.setAnimationStyle(android.R.style.Animation_Dialog);
+        LinearLayout box=vertical();box.setPadding(0,dp(6),0,dp(8));ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(true);scroll.setScrollbarFadingEnabled(true);scroll.setFillViewport(false);scroll.setBackground(background(PANEL,20));scroll.setClipToOutline(true);scroll.addView(box,new ScrollView.LayoutParams(-1,-2));
+        PopupWindow pop=new PopupWindow(scroll,dp(284),-2,true);pop.setElevation(dp(16));pop.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));pop.setAnimationStyle(android.R.style.Animation_Dialog);pop.setClippingEnabled(true);pop.setIsClippedToScreen(true);pop.setIsLaidOutInScreen(true);pop.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
         Tab t=current;boolean page=t!=null&&MediaRules.http(t.url);
         LinearLayout icons=horizontal();icons.setPadding(dp(6),0,dp(6),dp(2));
         icons.addView(menuIcon(pop,"back",L.t("Wstecz"),t!=null&&t.canBack,()->current.session.goBack()),new LinearLayout.LayoutParams(0,dp(52),1));
@@ -640,9 +640,24 @@ public class MainActivity extends Activity {
         menuRow(box,pop,"key",L.t("Hasła"),null,false,this::showPasswords);
         menuDivider(box);
         menuRow(box,pop,"settings",L.t("Ustawienia"),null,false,this::showSettings);
-        // never taller than the screen: the list scrolls instead
-        box.measure(View.MeasureSpec.makeMeasureSpec(dp(284),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));int room=root.getHeight()-dp(16);if(room>0&&box.getMeasuredHeight()>room)pop.setHeight(room);
-        pop.showAsDropDown(menuButton,0,-menuButton.getHeight(),Gravity.END);}
+        // Screen coordinates throughout: intersect the visible window with the root's
+        // inset-adjusted content area. A popup anchored via showAsDropDown can be
+        // flipped above the anchor by Android and clip its first or last rows.
+        Rect visible=new Rect();root.getWindowVisibleDisplayFrame(visible);
+        int[] rootAt=new int[2],anchorAt=new int[2];root.getLocationOnScreen(rootAt);menuButton.getLocationOnScreen(anchorAt);
+        Rect safe=new Rect(rootAt[0]+root.getPaddingLeft(),rootAt[1]+root.getPaddingTop(),
+            rootAt[0]+root.getWidth()-root.getPaddingRight(),rootAt[1]+root.getHeight()-root.getPaddingBottom());
+        if(!safe.intersect(visible)||safe.width()<=0||safe.height()<=0)return;
+        int width=MenuBounds.width(safe.left,safe.right,dp(284),dp(8));
+        if(width<=0)return;
+        box.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        int[] bounds=MenuBounds.place(safe.left,safe.top,safe.right,safe.bottom,anchorAt[0]+menuButton.getWidth(),anchorAt[1],width,box.getMeasuredHeight(),dp(8));
+        if(bounds==null)return;
+        pop.setWidth(bounds[2]);pop.setHeight(bounds[3]);
+        View.OnLayoutChangeListener changed=(view,l,tt,rr,bb,ol,ot,orr,ob)->{if(l!=ol||tt!=ot||rr!=orr||bb!=ob)pop.dismiss();};
+        root.addOnLayoutChangeListener(changed);pop.setOnDismissListener(()->root.removeOnLayoutChangeListener(changed));
+        try{pop.showAtLocation(root,Gravity.TOP|Gravity.LEFT,bounds[0],bounds[1]);}catch(RuntimeException e){root.removeOnLayoutChangeListener(changed);}
+    }
     void strictFormAuth(String reason,Runnable run){
         if(!secureDevice()||authenticating){toast(L.t("Nie potwierdzono tożsamości."));return;}authenticating=true;
         try{android.hardware.biometrics.BiometricPrompt.Builder b=new android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Myhrome").setSubtitle(reason);
@@ -750,12 +765,12 @@ public class MainActivity extends Activity {
     View menuIcon(PopupWindow pop,String glyph,String description,boolean enabled,Runnable run){ImageView v=new ImageView(this);v.setImageDrawable(new Glyph(glyph,TEXT,dp(22)));v.setScaleType(ImageView.ScaleType.CENTER);v.setContentDescription(description);v.setAlpha(enabled?1:.28f);v.setEnabled(enabled);
         android.graphics.drawable.RippleDrawable r=new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RAISED),null,background(0xff000000,24));v.setBackground(r);v.setOnClickListener(x->{pop.dismiss();if(current!=null)run.run();});return v;}
     void menuDivider(LinearLayout box){View line=new View(this);line.setBackgroundColor(RAISED);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.setMargins(0,dp(5),0,dp(5));box.addView(line,lp);}
-    void menuRow(LinearLayout box,PopupWindow pop,String glyph,String text,String detail,boolean checked,Runnable run){LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(18),0,dp(16),0);ripple(row);
+    void menuRow(LinearLayout box,PopupWindow pop,String glyph,String text,String detail,boolean checked,Runnable run){LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(18),dp(6),dp(16),dp(6));row.setMinimumHeight(dp(46));ripple(row);
         ImageView icon=new ImageView(this);icon.setImageDrawable(new Glyph(glyph,MUTED,dp(20)));row.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(20)));
-        TextView v=label(text,15,TEXT);v.setSingleLine(true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMarginStart(dp(18));row.addView(v,lp);
-        if(detail!=null){TextView d=label(detail,13,MUTED);row.addView(d);}
+        TextView v=label(text,15,TEXT);v.setSingleLine(false);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMarginStart(dp(18));row.addView(v,lp);
+        if(detail!=null){TextView d=label(detail,13,MUTED);d.setMaxWidth(dp(88));d.setGravity(Gravity.END);LinearLayout.LayoutParams detailLp=new LinearLayout.LayoutParams(-2,-2);detailLp.setMarginStart(dp(8));row.addView(d,detailLp);}
         if(checked){ImageView c=new ImageView(this);c.setImageDrawable(new Glyph("check",ACCENT,dp(20)));row.addView(c,new LinearLayout.LayoutParams(dp(20),dp(20)));}
-        row.setOnClickListener(x->{pop.dismiss();run.run();});box.addView(row,new LinearLayout.LayoutParams(-1,dp(46)));}
+        row.setOnClickListener(x->{pop.dismiss();run.run();});box.addView(row,new LinearLayout.LayoutParams(-1,-2));}
     void ripple(View v){android.util.TypedValue tv=new android.util.TypedValue();if(getTheme().resolveAttribute(android.R.attr.selectableItemBackground,tv,true))v.setBackgroundResource(tv.resourceId);}
 
     // --- day / night, following the system -------------------------------------------------
