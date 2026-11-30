@@ -738,5 +738,14 @@
  "Transmisja na żywo": "Live stream",
  "Rozdzielczość nieznana": "Unknown resolution",
  "Najlepsza dostępna jakość": "Best available quality",
- "Strumień": "Stream"
+ "Strumień": "Stream",
+ "Konflikty zakładek": "Bookmark conflicts",
+ "Brak konfliktów zakładek": "No bookmark conflicts",
+ "Wybierz zakładkę do porównania": "Choose a bookmark to compare",
+ "Na tym urządzeniu": "On this device",
+ "Bez folderu": "No folder",
+ "Zachowaj lokalną": "Keep local",
+ "Użyj wersji z urządzenia": "Use other device's version",
+ "Zakładka zmieniła się. Porównaj ponownie.": "Bookmark changed. Compare again.",
+ "Historia i hasła nie są wysyłane. Usunięcia pozostają lokalne. Różnice nazw i folderów możesz rozwiązać w Myhrome Sync.": "History and passwords are not shared. Deletions stay local. Review title and folder differences in Myhrome Sync."
 }

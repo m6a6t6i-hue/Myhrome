@@ -768,6 +768,7 @@ function renderSyncCenter(body){
  if(active()&&!active().priv)row(transfers,tr("Synchronizuj kartę"),null,"›",()=>cmd("panel","sync"));
  row(transfers,tr("Wyślij zakładki lub historię"),null,"›",()=>cmd("library-sync"));
  row(transfers,tr("Przenieś ustawienia"),null,"›",()=>cmd("settings-transfer"));
+ if(state.bookmarkConflicts>0)row(transfers,tr("Konflikty zakładek"),null,String(state.bookmarkConflicts)+"  ›",()=>cmd("bookmark-conflicts"));
  toggle(transfers,tr("Automatyczna synchronizacja zakładek"),null,!!state.autoSync,on=>cmd("library-auto",on));
  toggle(transfers,tr("Automatyczna synchronizacja historii"),null,!!state.autoHistory,on=>cmd("library-auto-history",on));
 }
