@@ -440,7 +440,9 @@ function renderPanel() {
     };
     for (const d of [...state.downloads].reverse()) {
       const status = labels[d.status] || d.status;
-      const e = entry(d.name, d.detail && !["completed", "cancelled", "interrupted"].includes(d.status) ? d.detail : status + " · " + formatBytes(d.received));
+      let detail=d.detail && !["completed", "cancelled", "interrupted"].includes(d.status) ? d.detail : status + " · " + formatBytes(d.received)+(d.total>0?" / "+formatBytes(d.total):"");
+      if(Number.isFinite(d.speed)&&["progress","progressing"].includes(d.status))detail+=" · "+(d.speed/1000000).toLocaleString(document.documentElement.lang||undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+" MB/s";
+      const e = entry(d.name,detail);
       const bar = node("progress");
       bar.setAttribute("aria-label", tr("Postęp pobierania"));
       if (d.total > 0) {
@@ -762,32 +764,29 @@ for (const [name, url, letter] of [
   $("shortcuts").append(b);
 }
 api.subscribe(render);
-// tab switch: the snapshots cross-fade, the live page then takes over above this layer
+// Decode snapshots first, then let the main process hide the native page views.
+let blendGeneration=0,blendCurrent=null,blendTimer=0;
 api.blend(
-  (m) => {
-    const b = $("blend"),
-      from = b.querySelector(".from"),
-      to = b.querySelector(".to");
-    b.classList.remove("go");
-    b.classList.toggle("page", !!m.page);
-    from.hidden = !m.from;
-    to.hidden = !m.to;
-    if (m.from) from.src = m.from;
-    if (m.to) to.src = m.to;
-    b.classList.add("on");
-    void b.offsetWidth;
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        b.classList.add("go");
-        cmd("blend-ready", m.n);
-      }),
-    );
+  async (m) => {
+    const b=$("blend"),from=b.querySelector(".from"),to=b.querySelector(".to");
+    if(m.phase==="go"){
+      if(blendCurrent!==m.n)return;
+      b.classList.add("go");
+      clearTimeout(blendTimer);blendTimer=setTimeout(()=>{if(blendCurrent===m.n)cmd("blend-done",m.n);},225);
+      return;
+    }
+    const generation=++blendGeneration;blendCurrent=m.n;clearTimeout(blendTimer);
+    b.classList.remove("go","on");b.classList.toggle("page",!!m.page);
+    const load=async(img,src)=>{img.hidden=!src;if(!src){img.removeAttribute("src");return;}img.src=src;await img.decode();};
+    try{await Promise.all([load(from,m.from),load(to,m.to)]);}catch{if(generation===blendGeneration)cmd("blend-abort",m.n);return;}
+    if(generation!==blendGeneration)return;
+    b.classList.add("on");void b.offsetWidth;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{if(generation===blendGeneration)cmd("blend-ready",m.n);}));
   },
   () => {
-    const b = $("blend");
-    b.classList.remove("on", "go");
-    b.querySelector(".from").removeAttribute("src");
-    b.querySelector(".to").removeAttribute("src");
+    ++blendGeneration;blendCurrent=null;clearTimeout(blendTimer);
+    const b=$("blend");b.classList.remove("on","go");
+    b.querySelector(".from").removeAttribute("src");b.querySelector(".to").removeAttribute("src");
   },
 );
 api.focus(() => {
