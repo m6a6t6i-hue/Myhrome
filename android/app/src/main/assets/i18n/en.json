@@ -677,5 +677,8 @@
  "Automatyczna synchronizacja niedostępna.": "Automatic sync unavailable.",
  "Wymieniaj zakładki z zaufanymi urządzeniami, gdy Myhrome jest aktywne. Włącz na obu urządzeniach.": "Exchange bookmarks with trusted devices when Myhrome is active. Enable on both devices.",
  "Historia i hasła nie są wysyłane. Usunięcia i zmiany nazw nie są synchronizowane.": "History and passwords are not sent. Deletions and renames are not synced.",
- "Włącz": "Enable"
+ "Włącz": "Enable",
+ "Automatyczna synchronizacja historii": "Automatic history sync",
+ "Udostępniaj nowe wizyty zaufanym urządzeniom. Włącz na obu urządzeniach.": "Share new visits with trusted devices. Enable on both devices.",
+ "Tylko wizyty od momentu włączenia. Wyczyszczenie historii wyłącza synchronizację. Hasła nie są wysyłane.": "Only visits since enabling. Clearing history disables sync. Passwords are not sent."
 }

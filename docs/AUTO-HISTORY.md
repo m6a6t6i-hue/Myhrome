@@ -1,0 +1,7 @@
+# Automatic history sync 0.6.3
+
+Independent opt-in on each paired device. Existing manual history transfer remains available and intentionally can import older history. Both devices must grant history scope during pairing and enable automatic history. Foreground-only, non-private tab; exchanges alternate with bookmarks when both are enabled. Separate HMAC domain and scope; bookmarks, passwords and other data are not included in the history exchange.
+
+Only timestamped visits at or after the local activation time, not in the future, qualify for sending or receiving. Device clocks should be correct; differences may cause omissions. Local explicit deletion suppresses that URL for automatic transfers even after a later local revisit; a normal visit still appears locally. Explicit clearing disables automatic history sync; turning it on again establishes a new cutoff. Clearing is local and does not erase the peer's history. Manual imports are unaffected. Remote edits, deletion propagation and settings synchronization remain deferred. Existing per-platform history caps and additive local precedence apply.
+
+Tests: cutoff, deletion, future timestamps, scoped payload and distinct proof. Real-device cross-platform test required, including clear while exchange is in flight, restart, re-enable, local visit, wrong scope, revoked peer, private tabs and concurrent bookmark sync. This is not a full security audit.

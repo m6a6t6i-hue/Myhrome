@@ -43,6 +43,7 @@ const {lifecycle:privateLifecycle}=require("./private-context.cjs");
 const librarySync=require("./library-sync.cjs");
 const pairing=require("./pairing.cjs");
 const autoSync=require("./auto-sync.cjs");
+const autoHistory=require("./auto-history.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
 const passwordImport = require("./password-import.cjs");
@@ -133,6 +134,7 @@ function load() {
       bookmarks: Array.isArray(s.bookmarks) ? s.bookmarks.slice(0, 1000) : [],
       autoSync: s.autoSync===true,autoSyncUnsafe:s.autoSyncUnsafe===true||(s.autoSyncDeleted!==undefined&&(!Array.isArray(s.autoSyncDeleted)||s.autoSyncDeleted.length>5000||s.autoSyncDeleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))),autoSyncDeleted:Array.isArray(s.autoSyncDeleted)?s.autoSyncDeleted.slice(0,5000):[],
       history: Array.isArray(s.history) ? s.history.slice(0, 300) : [],
+      autoHistory:s.autoHistory===true&&Number.isSafeInteger(s.autoHistorySince)&&s.autoHistorySince>0,autoHistorySince:Number.isSafeInteger(s.autoHistorySince)?s.autoHistorySince:0,autoHistoryDeleted:Array.isArray(s.autoHistoryDeleted)?s.autoHistoryDeleted.slice(0,5000):[],autoHistoryUnsafe:s.autoHistoryUnsafe===true||(s.autoHistoryDeleted!==undefined&&(!Array.isArray(s.autoHistoryDeleted)||s.autoHistoryDeleted.length>5000||s.autoHistoryDeleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))),
       allow: Array.isArray(s.allow) ? s.allow.filter((x) => typeof x === "string").slice(0, 1000) : [],
       session: Array.isArray(s.session) ? s.session.filter(httpURL).slice(0, 20) : [],
       active: Number(s.active) || 0,
@@ -160,7 +162,7 @@ function syncFilters() {
   for (const h of store.manual) filters.manual.add(h);
   filters.consentMode = store.consentMode;
 }
-const VAULT = ["history", "bookmarks", "autoSyncDeleted", "session", "active", "allow", "manual", "logins", "neverSave", "notes"];
+const VAULT = ["history", "bookmarks", "autoSyncDeleted","autoHistoryDeleted", "session", "active", "allow", "manual", "logins", "neverSave", "notes"];
 // --- Windows Hello: passwords (and optionally the browser itself) open only after PIN, fingerprint or face
 let unlockedUntil = 0,
   helloState = "";
@@ -282,6 +284,7 @@ function emit() {
     bookmarks: store.bookmarks,
     history: store.history,
     autoSync:store.autoSync===true&&!store.autoSyncUnsafe,
+    autoHistory:store.autoHistory===true&&!store.autoHistoryUnsafe,
     downloads: [...downloads.values()].map((d) => ({
       id: d.id,
       name: d.name,
@@ -1053,6 +1056,12 @@ async function command(event, cmd, arg) {
       return sendLibrary();
     case "library-pairs":
       return managePairs();
+    case "library-auto-history": {
+      if(arg!==true){store.autoHistory=false;saveNow();push();break;}
+      if(vaultReadFailed||store.autoHistoryUnsafe||!safeStorage.isEncryptionAvailable())throw Error(tr("Automatyczna synchronizacja niedostępna."));
+      const r=await dialog.showMessageBox(win,{type:"question",title:tr("Automatyczna synchronizacja historii"),message:tr("Udostępniaj nowe wizyty zaufanym urządzeniom. Włącz na obu urządzeniach."),detail:tr("Tylko wizyty od momentu włączenia. Wyczyszczenie historii wyłącza synchronizację. Hasła nie są wysyłane."),buttons:[tr("Anuluj"),tr("Włącz")],defaultId:0,cancelId:0});
+      if(r.response===1&&!store.autoHistory){store.autoHistorySince=Date.now();store.autoHistory=true;if(!saveNow()){store.autoHistory=false;throw Error(tr("Automatyczna synchronizacja niedostępna."));}push();}break;
+    }
     case "library-auto": {
       if(arg!==true){store.autoSync=false;saveNow();push();break;}
       if(vaultReadFailed||store.autoSyncUnsafe||!safeStorage.isEncryptionAvailable())throw Error(tr("Automatyczna synchronizacja niedostępna."));
@@ -1170,8 +1179,9 @@ async function command(event, cmd, arg) {
       if(!picked.canceled&&picked.filePath){try{await fs.promises.writeFile(picked.filePath,historyIO.serialize(store.history),"utf8");status(tr("Historia zapisana"));}catch{throw Error(tr("Nie udało się odczytać lub zapisać historii."));}}break;
     }
     case "clear-history":
+      store.autoHistory=false;store.autoHistorySince=Date.now();store.autoHistoryDeleted=[];
       store.history = [];closedTabs.length=0;
-      save();
+      saveNow();
       push();
       break;
     case "toggle-site":
@@ -1217,8 +1227,9 @@ async function command(event, cmd, arg) {
       break;
     }
     case "forget-history":
+      if(store.history.some(x=>x.url===arg)){try{store.autoHistoryDeleted=autoSync.suppress(store.autoHistoryDeleted||[],arg);}catch{store.autoHistory=false;store.autoHistoryUnsafe=true;}}
       store.history = store.history.filter((x) => x.url !== arg);
-      save();
+      saveNow();
       push();
       break;
     case "forget-bookmark":
@@ -1871,20 +1882,22 @@ function status(text) {
 }
 let libraryBusy=false,autoOffset=0;
 function rememberAutoDeletion(url){try{store.autoSyncDeleted=autoSync.suppress(store.autoSyncDeleted||[],url);}catch{store.autoSync=false;store.autoSyncUnsafe=true;}}
-function autoReady(){return !!win&&!win.isDestroyed()&&win.isVisible()&&!win.isMinimized()&&win.isFocused()&&!tab()?.priv&&!vaultReadFailed&&!store.autoSyncUnsafe&&safeStorage.isEncryptionAvailable();}
-function autoAllowed(peer,offer){try{return autoSync.allowed(store.autoSync,autoReady(),pairStore().get(peer.id),offer);}catch{return false;}}
-function applyAuto(payload){const old=store.bookmarks,merged=autoSync.merge(store,payload,store.autoSyncDeleted||[]);if(merged.added){store.bookmarks=merged.bookmarks;if(!saveNow()){store.bookmarks=old;throw Error("Save failed");}push();}return merged.added;}
-async function autoExchange(){if(libraryBusy||!store.autoSync||!autoReady()||panel==="sync")return;libraryBusy=true;let link;try{
- const pairs=pairStore().read();if(!pairs.some(p=>pairing.allows(p,autoSync.scope)&&store.deviceId<p.id))return;
- const device=autoSync.choose(await syncHub().scan(),pairs,store.deviceId,autoOffset++);if(!device||!autoAllowed(device,autoSync.scope))return;
- const saved=pairStore().get(device.id),scope=autoSync.scope;
+function autoReady(){return !!win&&!win.isDestroyed()&&win.isVisible()&&!win.isMinimized()&&win.isFocused()&&!tab()?.priv&&!vaultReadFailed&&safeStorage.isEncryptionAvailable();}
+function autoEnabled(c){return autoHistory.valid(c)?store.autoHistory===true&&!store.autoHistoryUnsafe&&store.autoHistorySince>0&&store.autoHistorySince<=Date.now():autoSync.valid(c)&&store.autoSync===true&&!store.autoSyncUnsafe;}
+function autoAllowed(peer,offer){try{return autoEnabled(offer)&&autoReady()&&pairing.allows(pairStore().get(peer.id),offer);}catch{return false;}}
+function autoPayload(c){return autoHistory.valid(c)?autoHistory.payload(store):librarySync.payload(store,c);}
+function applyAuto(payload,c){const oldB=store.bookmarks,oldH=store.history,merged=autoHistory.valid(c)?autoHistory.merge(store,payload):autoSync.merge(store,payload,store.autoSyncDeleted||[]);if(merged.added){store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error("Save failed");}push();}return merged.added;}
+async function autoExchange(){if(libraryBusy||!autoReady()||panel==="sync")return;libraryBusy=true;let link;try{
+ const pairs=pairStore().read(),scopes=[autoSync.scope,autoHistory.scope].filter(c=>autoEnabled(c)&&pairs.some(p=>pairing.allows(p,c)&&store.deviceId<p.id));if(!scopes.length)return;
+ const devices=await syncHub().scan(),candidates=devices.flatMap(d=>scopes.filter(c=>store.deviceId<d.id&&autoAllowed(d,c)).map(scope=>({device:d,scope}))).sort((a,b)=>(a.device.id+a.scope.kind).localeCompare(b.device.id+b.scope.kind));if(!candidates.length)return;
+ const {device,scope}=candidates[(autoOffset++>>>0)%candidates.length],saved=pairStore().get(device.id);
  link=await syncHub().offer(device,scope,l=>l.peer.id===device.id&&autoAllowed(l.peer,scope));
  await new Promise((resolve,reject)=>{let done=false,authorized=false;const finish=e=>{if(done)return;done=true;clearTimeout(timer);e?reject(e):resolve();};const timer=setTimeout(()=>finish(Error("timeout")),30000);
- link.on("message",msg=>{if(done||msg.link!==link.id)return;try{if(!autoAllowed(link.peer,scope))throw Error();if(!authorized){if(msg.t!=="library-auth-ok"||!pairing.verify(msg.proof,link.pairProof(saved.secret,"receiver",scope)))throw Error();authorized=true;link.send(librarySync.payload(store,scope));return;}if(msg.t!=="library-auto-return")throw Error();applyAuto(msg.data);finish();}catch(e){finish(e);}});
+ link.on("message",msg=>{if(done||msg.link!==link.id)return;try{if(!autoAllowed(link.peer,scope))throw Error();if(!authorized){if(msg.t!=="library-auth-ok"||!pairing.verify(msg.proof,link.pairProof(saved.secret,"receiver",scope)))throw Error();authorized=true;link.send(autoPayload(scope));return;}if(msg.t!=="library-auto-return")throw Error();applyAuto(msg.data,scope);finish();}catch(e){finish(e);}});
  link.once("close",()=>finish(Error("closed")));if(link.closed||!autoAllowed(link.peer,scope))finish(Error("closed"));else link.send({t:"library-auth",proof:link.pairProof(saved.secret,"sender",scope)});
  });
  }catch{}finally{link?.close();libraryBusy=false;}}
-function receiveAuto(link,offer){if(!autoAllowed(link.peer,offer)||link.closed){link.close();libraryBusy=false;return;}let authorized=false,done=false;const timer=setTimeout(()=>link.close(),30000);link.once("close",()=>{clearTimeout(timer);libraryBusy=false;});link.on("message",msg=>{if(done||msg.link!==link.id)return;try{if(!autoAllowed(link.peer,offer))throw Error();const saved=pairStore().get(link.peer.id);if(!authorized){if(msg.t!=="library-auth"||!pairing.verify(msg.proof,link.pairProof(saved.secret,"sender",offer)))throw Error();authorized=true;link.send({t:"library-auth-ok",proof:link.pairProof(saved.secret,"receiver",offer)});return;}if(msg.t!=="library-data")throw Error();done=true;applyAuto(msg);link.send({t:"library-auto-return",data:librarySync.payload(store,autoSync.scope)});link.close();}catch{done=true;link.close();}});}
+function receiveAuto(link,offer){if(!autoAllowed(link.peer,offer)||link.closed){link.close();libraryBusy=false;return;}let authorized=false,done=false;const timer=setTimeout(()=>link.close(),30000);link.once("close",()=>{clearTimeout(timer);libraryBusy=false;});link.on("message",msg=>{if(done||msg.link!==link.id)return;try{if(!autoAllowed(link.peer,offer))throw Error();const saved=pairStore().get(link.peer.id);if(!authorized){if(msg.t!=="library-auth"||!pairing.verify(msg.proof,link.pairProof(saved.secret,"sender",offer)))throw Error();authorized=true;link.send({t:"library-auth-ok",proof:link.pairProof(saved.secret,"receiver",offer)});return;}if(msg.t!=="library-data")throw Error();done=true;applyAuto(msg,offer);link.send({t:"library-auto-return",data:autoPayload(offer)});link.close();}catch{done=true;link.close();}});}
 
 const pairStore=()=>pairing.create(path.join(app.getPath("userData"),"sync-pairs.bin"),safeStorage);
 async function managePairs(){if(libraryBusy)return;try{const rows=pairStore().read();if(!rows.length){status(tr("Brak sparowanych urządzeń"));return;}const r=await dialog.showMessageBox(win,{type:"question",title:tr("Sparowane urządzenia"),message:tr("Wybierz urządzenie, aby cofnąć zaufanie."),buttons:[tr("Anuluj"),...rows.map(p=>p.name+" · "+libraryDescription(p))],defaultId:0,cancelId:0,noLink:true});if(r.response>0&&!libraryBusy){pairStore().remove(rows[r.response-1].id);status(tr("Usunięto parowanie"));}}catch{status(tr("Nie udało się odczytać parowania."));}}
@@ -1940,7 +1953,7 @@ function syncHub() {
     log: (...a) => console.warn(...a),
     onOffer: async (offer, peer, link) => {
       if (!win || win.isDestroyed()) return false;
-      if(offer.kind===autoSync.KIND){if(libraryBusy||!autoAllowed(peer,offer))return false;libraryBusy=true;return true;}
+      if(autoSync.valid(offer)||autoHistory.valid(offer)){if(libraryBusy||!autoAllowed(peer,offer))return false;libraryBusy=true;return true;}
       if(librarySync.isLibrary(offer.kind)){const c=librarySync.categories(offer);if(!c||!pairing.validId(peer.id)||libraryBusy||vaultReadFailed||!safeStorage.isEncryptionAvailable())return false;libraryBusy=true;let ok=false;try{ok=offer.kind===pairing.TRUSTED?pairing.allows(pairStore().get(peer.id),c):await verifyLibrary(peer,link.verificationCode(),{...c,kind:offer.kind},true);return ok&&!link.closed;}finally{if(!ok||link.closed)libraryBusy=false;}}
       if(offer.kind!=="web"&&offer.kind!=="note")return false;
       if (tabs.size >= 32) return false;
@@ -1960,7 +1973,7 @@ function syncHub() {
       return r.response === 0;
     },
     onLink: (link, offer) => {
-      if(offer.kind===autoSync.KIND){receiveAuto(link,offer);return;}
+      if(autoSync.valid(offer)||autoHistory.valid(offer)){receiveAuto(link,offer);return;}
       if(librarySync.isLibrary(offer.kind)){receiveLibrary(link,offer);return;}
       let t;
       if (offer.kind === "note") t = newNote(String(offer.note || ""));
