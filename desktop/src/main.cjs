@@ -2078,7 +2078,7 @@ let remoteTabSnapshot=null;
 function remotePair(peer){try{const p=pairStore().get(peer.id);return remoteTabs.allowed(p,remoteTabs.scope)?p:null;}catch{return null;}}
 function remoteTabView(){const s=remoteTabSnapshot;if(!s||!settingsReady()||Date.now()>s.expires||remotePair({id:s.peer})?.secret!==s.secret){remoteTabSnapshot=null;return null;}return {name:s.name,rows:s.rows};}
 function openRemoteTab(index){const s=remoteTabView();if(panel!=="remote-tabs"||!s||!Number.isInteger(index)||index<0||index>=s.rows.length)return;newTab(s.rows[index].url);}
-async function requestRemoteTabs(peerId=null){if(libraryBusy||!settingsReady())return;libraryBusy=true;push();let link;try{
+async function requestRemoteTabs(peerId=null){if(libraryBusy||!settingsReady()){status(tr("Synchronizacja niedostępna lub trwa już wymiana."));return;}libraryBusy=true;push();let link;try{
  const devices=(await syncHub().scan()).filter(d=>remotePair(d)&&(!peerId||d.id===peerId)).slice(0,30);
  if(!settingsReady())return;if(!devices.length){status(tr("Nie znaleziono dostępnego sparowanego urządzenia."));return;}
  const r=peerId?{response:1}:await dialog.showMessageBox(win,{type:"question",title:tr("Karty z innych urządzeń"),message:tr("Wybierz urządzenie. Na nim pojawi się pytanie o zgodę."),buttons:[tr("Anuluj"),...devices.map(d=>remotePair(d)?.name||d.name)],defaultId:0,cancelId:0,noLink:true});

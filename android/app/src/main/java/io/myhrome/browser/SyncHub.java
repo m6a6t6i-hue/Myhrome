@@ -71,6 +71,10 @@ final class SyncHub {
     private WifiManager.MulticastLock lock;
     private final Map<String, Device> found = Collections.synchronizedMap(new LinkedHashMap<>());
     private volatile boolean scanning, running;
+    private volatile long generation;
+    private final java.util.Set<Socket> sockets=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private synchronized boolean track(Socket socket,long epoch){if(!running||generation!=epoch){try{socket.close();}catch(Exception ignored){}return false;}sockets.add(socket);return true;}
+    private void closeSocket(Socket socket){sockets.remove(socket);try{socket.close();}catch(Exception ignored){}}
     private final SecureRandom random = new SecureRandom();
 
     SyncHub(Context context, String id, String name, Host host) {
@@ -82,7 +86,7 @@ final class SyncHub {
 
     synchronized void start() {
         if (running) return;
-        running = true;
+        running = true;final long epoch=++generation;
         try {
             WifiManager wifi = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
             if (wifi != null) { lock = wifi.createMulticastLock("myhrome-sync"); lock.setReferenceCounted(false); lock.acquire(); }
@@ -93,23 +97,23 @@ final class SyncHub {
                 s.setReuseAddress(true);
                 s.setBroadcast(true);
                 s.bind(new InetSocketAddress(DISCOVERY));
-                udp = s;
+                synchronized(SyncHub.this){if(!running||generation!=epoch){s.close();return;}udp=s;}
                 byte[] buf = new byte[2048];
-                while (running) {
+                while (running && generation==epoch) {
                     DatagramPacket p = new DatagramPacket(buf, buf.length);
                     s.receive(p);
                     JSONObject m;
                     try { m = new JSONObject(new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8)); } catch (Exception e) { continue; }
-                    if (m.optInt("myhrome") != 1 || id.equals(m.optString("id"))) continue;
+                    if (m.optInt("myhrome") != 1 || id.equals(m.optString("id")) || !Pairing.validId(m.optString("id"))) continue;
                     if ("who".equals(m.optString("t")) && port > 0) {
                         JSONObject r = new JSONObject();
                         r.put("myhrome", 1); r.put("t", "here"); r.put("id", id); r.put("name", name); r.put("platform", "android"); r.put("port", port);
                         byte[] out = r.toString().getBytes(StandardCharsets.UTF_8);
                         s.send(new DatagramPacket(out, out.length, p.getAddress(), p.getPort()));
-                    } else if ("here".equals(m.optString("t")) && scanning && m.optInt("port") > 0) {
+                    } else if ("here".equals(m.optString("t")) && scanning && m.optInt("port") > 0 && m.optInt("port")<=65535) {
                         Device d = new Device();
                         d.id = m.optString("id"); d.name = cut(m.optString("name", "Myhrome"), 60); d.platform = m.optString("platform"); d.host = p.getAddress().getHostAddress(); d.port = m.optInt("port");
-                        found.put(d.id, d);
+                        synchronized(found){if(found.containsKey(d.id)||found.size()<128)found.put(d.id,d);}
                     }
                 }
             } catch (Exception e) { android.util.Log.w("MyhromeSync", "udp", e); }
@@ -118,42 +122,44 @@ final class SyncHub {
             try {
                 ServerSocket s = new ServerSocket();
                 s.setReuseAddress(true);
-                try { s.bind(new InetSocketAddress(PORT)); } catch (IOException busy) { s = new ServerSocket(0); }
-                server = s;
-                port = s.getLocalPort();
+                try { s.bind(new InetSocketAddress(PORT)); } catch (IOException busy) { s.close();s = new ServerSocket(0); }
+                synchronized(SyncHub.this){if(!running||generation!=epoch){s.close();return;}server=s;port=s.getLocalPort();}
                 while (running) {
                     Socket c = s.accept();
-                    thread("sync-in", () -> incoming(c));
+                    if(track(c,epoch))thread("sync-in", () -> incoming(c));
                 }
             } catch (Exception e) { android.util.Log.w("MyhromeSync", "tcp", e); }
         });
     }
 
     synchronized void stop() {
-        running = false;
+        running = false;generation++;
+        for(Socket socket:sockets)closeSocket(socket);
+        scanning=false;found.clear();List<Result<List<Device>>> cancelled=new ArrayList<>(scanWaiters);scanWaiters.clear();
         try { if (udp != null) udp.close(); } catch (Exception ignored) {}
         try { if (server != null) server.close(); } catch (Exception ignored) {}
         try { if (lock != null && lock.isHeld()) lock.release(); } catch (Exception ignored) {}
         udp = null; server = null; port = 0;
+        for(Result<List<Device>> waiter:cancelled)try{waiter.done(new ArrayList<>(),"stopped");}catch(Exception ignored){}
     }
 
     /** Looks for other Myhrome apps for about 1.6 s. */
     private final List<Result<List<Device>>> scanWaiters=new ArrayList<>();
     synchronized void scan(Result<List<Device>> result) {
-        start();scanWaiters.add(result);if(scanning)return;scanning=true;found.clear();
+        start();scanWaiters.add(result);if(scanning)return;scanning=true;found.clear();final long epoch=generation;
         thread("sync-scan", () -> {
             try {
                 JSONObject ask = new JSONObject();
                 ask.put("myhrome", 1); ask.put("t", "who"); ask.put("id", id);
                 byte[] out = ask.toString().getBytes(StandardCharsets.UTF_8);
                 for (int round = 0; round < 3; round++) {
-                    DatagramSocket s = udp;
+                    if(!running||generation!=epoch)return;DatagramSocket s = udp;
                     if (s != null) for (InetAddress a : broadcasts()) try { s.send(new DatagramPacket(out, out.length, a, DISCOVERY)); } catch (Exception ignored) {}
                     Thread.sleep(round == 2 ? 700 : 450);
                 }
             } catch (Exception ignored) {}
             List<Result<List<Device>>> waiters;List<Device> snapshot;
-            synchronized(SyncHub.this){scanning=false;snapshot=new ArrayList<>(found.values());waiters=new ArrayList<>(scanWaiters);scanWaiters.clear();}
+            synchronized(SyncHub.this){if(generation!=epoch||!running)return;scanning=false;synchronized(found){snapshot=new ArrayList<>(found.values());}waiters=new ArrayList<>(scanWaiters);scanWaiters.clear();}
             for(Result<List<Device>> waiter:waiters)try{waiter.done(new ArrayList<>(snapshot),null);}catch(Exception ignored){}
         });
     }
@@ -174,13 +180,13 @@ final class SyncHub {
     void offer(Device d, JSONObject payload, Result<Link> result){offer(d,payload,null,result);}
     void offer(Device d, JSONObject payload, Verify verify, Result<Link> result){offer(d,payload,verify,null,result);}
     void offer(Device d, JSONObject payload, Verify verify,String pairedSecret,Result<Link> result) {
-        start();
+        final long epoch;synchronized(this){start();epoch=generation;}
         thread("sync-out", () -> {
-            Socket s = new Socket();Link allocated=null;
+            Socket s = new Socket();Link allocated=null;if(!track(s,epoch)){result.done(null,"stopped");return;}
             try {
                 s.connect(new InetSocketAddress(d.host, d.port), 8000);
-                s.setTcpNoDelay(true);
-                Session session = handshake(s, true);
+                s.setTcpNoDelay(true);s.setSoTimeout(10000);
+                Session session = handshake(s, true);if(!d.id.equals(session.peer.id))throw new IOException("Authentication");s.setSoTimeout(0);
                 Link link = new Link(s, session, UUID.randomUUID().toString());allocated=link;
                 if(pairedSecret!=null){
                     if(!d.id.equals(session.peer.id)||!Pairing.validSecret(pairedSecret)||!("web".equals(payload.optString("kind"))||"note".equals(payload.optString("kind"))))throw new IOException("Authentication");
@@ -194,7 +200,7 @@ final class SyncHub {
                 s.setSoTimeout(60000);
                 JSONObject answer = link.read();
                 s.setSoTimeout(0);
-                if (answer == null || !"accept".equals(answer.optString("t"))||(link.authenticatedLive&&!link.id.equals(answer.optString("link")))) {
+                if (answer == null || !"accept".equals(answer.optString("t"))||!link.id.equals(answer.optString("link"))) {
                     link.close(false);
                     result.done(null, answer != null && "reject".equals(answer.optString("t")) ? "rejected" : "closed");
                     return;
@@ -202,7 +208,7 @@ final class SyncHub {
                 result.done(link, null);
             } catch (Exception e) {
                 if(allocated!=null)allocated.close(false);
-                try { s.close(); } catch (Exception ignored) {}
+                closeSocket(s);
                 result.done(null, "connect");
             }
         });
@@ -214,7 +220,7 @@ final class SyncHub {
             s.setTcpNoDelay(true);
             s.setSoTimeout(15000);
             Session session = handshake(s, false);
-            JSONObject offer=session.open(readFrame(session.in));String id=cut(offer.optString("link"),64);
+            JSONObject offer=session.open(readFrame(session.in));String id=offer.optString("link");if(!id.matches("[A-Za-z0-9_-]{1,64}"))throw new IOException("bad link");
             Link link=new Link(s,session,id);allocated=link;String pairedSecret=null;
             if("live-auth".equals(offer.optString("t"))){
                 if(!id.matches("[A-Za-z0-9_-]{1,64}")||!id.equals(offer.optString("link")))throw new IOException("Authentication");
@@ -227,7 +233,7 @@ final class SyncHub {
             CountDownLatch wait = new CountDownLatch(1);
             AtomicBoolean yes = new AtomicBoolean();
             host.offered(offer, session.peer, link.verificationCode(),link.authenticatedLive, ok -> { yes.set(ok); wait.countDown(); });
-            if (!wait.await(60, TimeUnit.SECONDS) || !yes.get()||(pairedSecret!=null&&!pairedSecret.equals(host.liveSecret(session.peer)))) {
+            if (!wait.await(60, TimeUnit.SECONDS) || s.isClosed() || !yes.get()||(pairedSecret!=null&&!pairedSecret.equals(host.liveSecret(session.peer)))) {
                 JSONObject r = new JSONObject(); r.put("t", "reject"); link.send(r);
                 link.close(false);
                 return;
@@ -236,7 +242,7 @@ final class SyncHub {
             host.linked(link, offer);
         } catch (Exception e) {
             if(allocated!=null)allocated.close(false);
-            try { s.close(); } catch (Exception ignored) {}
+            closeSocket(s);
         }
     }
 
@@ -272,7 +278,7 @@ final class SyncHub {
         hello.put("pub", Base64.getEncoder().encodeToString(mine));
         if (initiator) writeFrame(session.out, hello.toString().getBytes(StandardCharsets.UTF_8));
         JSONObject theirsHello = new JSONObject(new String(readFrame(session.in), StandardCharsets.UTF_8));
-        if (!"hello".equals(theirsHello.optString("t"))) throw new IOException("bad hello");
+        if (!"hello".equals(theirsHello.optString("t"))||theirsHello.optInt("v")!=1||!Pairing.validId(theirsHello.optString("id"))||theirsHello.optString("pub").length()>1024) throw new IOException("bad hello");
         byte[] theirs = Base64.getDecoder().decode(theirsHello.getString("pub"));
         session.peer.id = theirsHello.optString("id");
         session.peer.name = cut(theirsHello.optString("name", "Myhrome"), 60);
@@ -330,12 +336,12 @@ final class SyncHub {
         }
         /** Starts delivering messages; closed() comes once, when either side ends the link. */
         void listen(Listener l) {
-            listener = l;
+            synchronized(this){if(closed){l.closed();return;}if(listener!=null)throw new IllegalStateException("Listener already attached");listener=l;}
             thread("sync-link", () -> {
                 try {
                     while (!closed) {
                         JSONObject m = read();
-                        if(authenticatedLive&&!id.equals(m.optString("link")))break;
+                        if(!id.equals(m.optString("link")))break;
                         if ("end".equals(m.optString("t"))) break;
                         l.message(m);
                     }
@@ -345,16 +351,15 @@ final class SyncHub {
             });
         }
         void close(boolean notify) {
-            synchronized (this) { if (closed) return; closed = true; }
-            Listener l = listener;
+            Listener l; synchronized (this) { if (closed) return; closed = true;l=listener; }
             if (l != null) l.closed();
             try {
                 sender.execute(() -> {
                     if (notify) try { JSONObject m = new JSONObject(); m.put("t", "end"); m.put("link", id); writeFrame(session.out, session.seal(m)); } catch (Exception ignored) {}
-                    try { socket.close(); } catch (Exception ignored) {}
+                    closeSocket(socket);
                 });
                 sender.shutdown();
-            } catch (Exception e) { try { socket.close(); } catch (Exception ignored) {} }
+            } catch (Exception e) { closeSocket(socket); }
         }
         boolean closed() { return closed; }
     }
