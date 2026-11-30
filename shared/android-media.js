@@ -38,37 +38,10 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       set: (kind, value) => port.postMessage({ type: 'level', kind, value }),
     },
   });
-  let pip=null;
-  function finishPip(token){
-    if(!pip||pip.token!==token)return;
-    const state=pip;pip=null;clearTimeout(state.timer);
-    fullscreenControls.finishPip();
-    if(document.fullscreenElement===state.frame)document.exitFullscreen().catch(()=>{});
-  }
-  async function preparePip(v){
-    if(pip||window.top!==window||document.fullscreenElement||!v.isConnected||!v.videoWidth||!v.videoHeight||v.readyState<2)
-      throw Error(tr('Uruchom obraz w obrazie z filmu na stronie, poza pełnym ekranem.'));
-    const token=Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join('');
-    const state={token,frame:null,timer:0};pip=state;
-    try{
-      const fullscreen=enterFullscreen(v);
-      const playing=v.paused?v.play():Promise.resolve();
-      await Promise.all([fullscreen,playing]);
-      state.frame=document.fullscreenElement;
-      if(pip!==state||!fullscreenControls.preparePip(v))throw Error(tr('Ten odtwarzacz nie pozwala na obraz w obrazie.'));
-      // Allow the dedicated video surface to be painted before Android shrinks it.
-      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      if(pip!==state||document.fullscreenElement!==state.frame||v.parentElement!==state.frame||v.paused||!v.isConnected)throw Error(tr('Ten odtwarzacz nie pozwala na obraz w obrazie.'));
-      state.timer=setTimeout(()=>finishPip(token),4500);
-      port.postMessage({type:'explicit-pip',token,width:v.videoWidth,height:v.videoHeight});
-    }catch(e){if(!state.frame&&document.fullscreenElement?.tagName==='MYHROME-FS'&&v.parentElement===document.fullscreenElement)state.frame=document.fullscreenElement;finishPip(token);throw e;}
-  }
-  document.addEventListener('fullscreenchange',()=>{if(pip?.frame&&document.fullscreenElement!==pip.frame){const token=pip.token;finishPip(token);try{port.postMessage({type:'pip-ended',token});}catch{}}});
   installPlayer({
     // players without a file (YouTube, SoundCloud, Bandcamp): the app finds the streams itself
     resolve: /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|soundcloud\.com|bandcamp\.com)$/.test(location.hostname),
     audioFormat: 'M4A',
-    enterPip: preparePip,
     save: async (m) => {
       if (m.resolve) {
         port.postMessage({ type: 'save-player', resolve: true, page: window.top === window ? location.href : m.page, audio: !!(m.audio || m.only) });
@@ -155,10 +128,6 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
     }
     if (message?.type === 'scan') scan();
     if (message?.type === 'fullscreen-layout') fullscreenControls.refresh();
-    if(message?.type==='pip-state'&&pip?.token===message.token){
-      if(message.active){clearTimeout(pip.timer);pip.timer=0;}
-      else finishPip(message.token);
-    }
     if (message?.type === 'reader' && window.top === window) {
       reader ||= startReader(document);
       const text = reader.toggle();
@@ -167,7 +136,6 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
   });
   const observer = new MutationObserver(schedule);
   port.onDisconnect.addListener(() => {
-    if(pip)finishPip(pip.token);
     closed = true;
     clearTimeout(timer);
     observer.disconnect();

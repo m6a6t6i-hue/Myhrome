@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
         main.postDelayed(()->checkUpdates(false,null),2500);
     }
     void buildUi(){root=vertical();root.setFocusableInTouchMode(true);root.setBackgroundColor(BG);setContentView(root);if(perfUi<0)root.post(()->{if(perfUi<0)perfUi=SystemClock.elapsedRealtime()-perfStart;});
-        root.setOnApplyWindowInsetsListener((view,insets)->{if(isInPictureInPictureMode()){view.setPadding(0,0,0,0);return insets;}if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());view.setPadding(bars.left,bars.top,bars.right,bars.bottom);}else view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;});
+        root.setOnApplyWindowInsetsListener((view,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());view.setPadding(bars.left,bars.top,bars.right,bars.bottom);}else view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;});
         top=horizontal();top.setBackgroundColor(PANEL);root.addView(top);
         content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));under=makeUnder();content.addView(under,new FrameLayout.LayoutParams(-1,-1));web=new SwipeGeckoView(this);web.listener=swipes;content.setBackgroundColor(BG);content.addView(web,new FrameLayout.LayoutParams(-1,-1));home=makeHome();content.addView(home,new FrameLayout.LayoutParams(-1,-1));
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));progress.setVisibility(View.GONE);root.addView(progress,new LinearLayout.LayoutParams(-1,dp(2)));
@@ -155,13 +155,11 @@ public class MainActivity extends Activity {
     final WebExtension.MessageDelegate messages=new WebExtension.MessageDelegate(){
         @Override public void onConnect(WebExtension.Port port){Tab owner=null;for(Tab t:tabs)if(port.sender.session!=null&&t.session==port.sender.session)owner=t;if(owner==null&&port.sender.url!=null&&port.sender.url.contains("/note/note.html#"))for(Tab t:tabs)if(t.note!=null&&port.sender.url.endsWith("#"+t.note))owner=t;if(owner==null||owner.ports.size()>=12){port.disconnect();return;}final Tab t=owner;t.ports.add(port);if(t.sync!=null)main.post(()->{try{JSONObject on=new JSONObject();on.put("type","sync");on.put("on",true);port.postMessage(on);if(t.syncApply!=null){JSONObject a=new JSONObject(t.syncApply.toString());a.put("type","sync-apply");port.postMessage(a);}}catch(Exception ignored){}});port.setDelegate(new WebExtension.PortDelegate(){
             @Override public void onPortMessage(Object message,WebExtension.Port p){if(!(message instanceof JSONObject)||!tabs.contains(t))return;JSONObject data=(JSONObject)message;if("form-filled".equals(data.optString("type"))){if(t==current&&!t.priv&&p.sender.session==t.session&&p.sender.isTopLevel()&&t.url.equals(p.sender.url)&&pendingFormToken!=null&&pendingFormToken.equals(data.optString("token"))){pendingFormToken=null;int n=data.optInt("count",0);toast(n>0?L.t("Uzupełniono pola: ")+n:L.t("Nie znaleziono odpowiednich pustych pól formularza."));}return;}if(handleSync(t,data,p))return;if("levels".equals(data.optString("type"))){try{JSONObject r=new JSONObject();r.put("type","levels");r.put("volume",volumeLevel());r.put("brightness",brightnessLevel());p.postMessage(r);}catch(Exception ignored){}return;}
-                if("explicit-pip".equals(data.optString("type"))){if(p.sender.session==t.session&&p.sender.isTopLevel()&&MediaRules.http(p.sender.url))requestExplicitPip(t,p,data.optString("token"),data.optInt("width"),data.optInt("height"));return;}
-                if("pip-ended".equals(data.optString("type"))){if(pipOwner==t&&pipPort==p&&Objects.equals(pipToken,data.optString("token")))finishNativePip(true);return;}
                 if("level".equals(data.optString("type"))&&t==current){setLevel(data.optString("kind"),data.optDouble("value",0));return;}
                 if("open-tab".equals(data.optString("type"))){String u=data.optString("url");if(MediaRules.http(u)&&tabs.size()<24){Tab n=createTab(true,t.priv);navigate(n,u);toast(L.t("Otwarto w nowej karcie"));}return;}if("toast".equals(data.optString("type"))){if(t==current)toast(data.optString("text"));return;}if("capture".equals(data.optString("type"))&&t==current){requestCapture(t,data.optBoolean("audio"));return;}if("save-player".equals(data.optString("type"))&&current==t&&data.optBoolean("resolve")){String page=data.optString("page");if(MediaRules.http(page)&&Extract.supported(page))download(page,page,t.title!=null&&!t.title.isEmpty()?t.title:L.t("wideo"),"extract",data.optBoolean("audio")?"audio":"original",null);else toast(L.t("Ta strona nie udostępnia pliku. Możesz go nagrać podczas odtwarzania."));return;}
                 if("choose-streams".equals(data.optString("type"))&&current==t){showStreamChoices(t,p.sender.url,data);return;}
                 if("save-player".equals(data.optString("type"))&&current==t){String u=data.optString("url");if(MediaRules.http(u)){String k=data.optBoolean("image")?"image":data.optBoolean("stream")?"stream":MediaRules.kind(u,"");download(u,p.sender.url,MediaRules.filename(u),k!=null?k:data.optBoolean("audio")?"audio":"video",data.optBoolean("only")?"audio":"original",null);}return;}if(!"media".equals(data.optString("type")))return;JSONArray items=data.optJSONArray("items");if(items==null)return;for(int i=0;i<items.length()&&i<150&&t.media.size()<150;i++){JSONObject item=items.optJSONObject(i);if(item==null)continue;String url=item.optString("url"),kind=MediaRules.kind(url,item.optString("type"));if(kind==null&&MediaRules.http(url)){String tag=item.optString("tag");if("VIDEO".equals(tag)||"AUDIO".equals(tag))kind=tag.toLowerCase(Locale.ROOT);}if(kind!=null&&MediaRules.http(url))t.media.put(url,kind);}if(t==current)update();}
-            @Override public void onDisconnect(WebExtension.Port p){t.ports.remove(p);if(pipPort==p)finishNativePip(true);}
+            @Override public void onDisconnect(WebExtension.Port p){t.ports.remove(p);}
         });}
     };
     Tab createTab(boolean open){return createTab(open,false);}
@@ -179,7 +177,7 @@ public class MainActivity extends Activity {
                 if(request.target==TARGET_WINDOW_NEW&&MediaRules.http(url)){if(request.hasUserGesture&&tabs.size()<24){Tab n=createTab(true,t.priv);n.url=url;select(n);navigate(n,url);}return GeckoResult.fromValue(AllowOrDeny.DENY);}return GeckoResult.fromValue(AllowOrDeny.ALLOW);}
         @Override public GeckoResult<String> onLoadError(GeckoSession session,String url,WebRequestError error){return GeckoResult.fromValue(errorPage(url,error));}
     });t.session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
-        @Override public void onPageStart(GeckoSession session,String url){t.permissionEpoch++;if(t==current){if(pipOwner==t)finishNativePip(true);pipRequest++;pageFullscreen=false;videoFullscreen=false;top.setVisibility(isInPictureInPictureMode()?View.GONE:View.VISIBLE);bottom.setVisibility(View.GONE);}t.loading=true;t.media.clear();if(t==current)beginTransition(url);if(t==current){progress.setVisibility(View.VISIBLE);progress.setProgress(5);}}
+        @Override public void onPageStart(GeckoSession session,String url){t.permissionEpoch++;if(t==current){pageFullscreen=false;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.GONE);}t.loading=true;t.media.clear();if(t==current)beginTransition(url);if(t==current){progress.setVisibility(View.VISIBLE);progress.setProgress(5);}}
         @Override public void onProgressChange(GeckoSession session,int value){if(t==current)progress.setProgress(value);}
         @Override public void onPageStop(GeckoSession session,boolean success){t.loading=false;if(t==current)main.postDelayed(this_::endTransition,300);if(MediaRules.http(t.url))remember(t,"history");if(t==current){progress.setVisibility(View.GONE);update();main.postDelayed(()->captureThumb(t),1200);}}
     });t.session.setContentDelegate(new GeckoSession.ContentDelegate(){
@@ -188,7 +186,7 @@ public class MainActivity extends Activity {
         @Override public void onFirstContentfulPaint(GeckoSession session){if(t==current){if(perfPage<0&&!t.priv&&MediaRules.http(t.url))perfPage=SystemClock.elapsedRealtime()-perfStart;main.postDelayed(this_::endTransition,60);}}
         @Override public void onCrash(GeckoSession session){main.post(()->revive(t));}
         @Override public void onKill(GeckoSession session){main.post(()->revive(t));}
-        @Override public void onFullScreen(GeckoSession session,boolean full){if(t!=current||t.session!=session)return;pageFullscreen=full;if(!full){pipRequest++;setLevel("brightness",-1);if(pipOwner==t)finishNativePip(true);}boolean hide=full||isInPictureInPictureMode();top.setVisibility(hide?View.GONE:View.VISIBLE);bottom.setVisibility(View.GONE);refreshFullscreenLayout(t,session,full);}
+        @Override public void onFullScreen(GeckoSession session,boolean full){if(t!=current||t.session!=session)return;pageFullscreen=full;if(!full)setLevel("brightness",-1);boolean hide=full;top.setVisibility(hide?View.GONE:View.VISIBLE);bottom.setVisibility(View.GONE);refreshFullscreenLayout(t,session,full);}
         @Override public void onExternalResponse(GeckoSession session,WebResponse response){String url=response.uri;if(!MediaRules.http(url)){try{if(response.body!=null)response.body.close();}catch(Exception ignored){}toast(L.t("Ten rodzaj pobierania nie jest obsługiwany"));return;}String kind=MediaRules.kind(url,DownloadFilename.header(response.headers,"Content-Type"));String name="stream".equals(kind)?MediaRules.filename(url):DownloadFilename.resolve(url,response.headers,null);confirmDownload(t,url,name,kind,response);}
         @Override public void onContextMenu(GeckoSession session,int x,int y,ContextElement element){if(MediaRules.http(element.linkUri)){new AlertDialog.Builder(MainActivity.this,dialogTheme()).setItems(new String[]{L.t("Otwórz w nowej karcie"),L.t("Kopiuj adres")},(d,index)->{if(index==0)newTab(element.linkUri);else{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText(L.t("Adres"),element.linkUri));toast(L.t("Skopiowano adres"));}}).show();}}
     });t.session.setPromptDelegate(prompts);
@@ -198,8 +196,8 @@ public class MainActivity extends Activity {
     static String siteOf(String url){try{String h=Uri.parse(url).getHost();if(h==null)return "";String[] p=h.toLowerCase(Locale.ROOT).split("\\.");if(p.length<=2)return h.toLowerCase(Locale.ROOT);boolean shortSecond=p[p.length-2].matches("com|net|org|gov|edu|ac|co|or|ne|go|mil|biz|info|waw|wroc|krakow|gda|poznan|lodz|art|med|pc|sklep");int n=shortSecond?3:2;StringBuilder b=new StringBuilder();for(int i=p.length-n;i<p.length;i++){if(b.length()>0)b.append('.');b.append(p[i]);}return b.toString();}catch(Exception e){return "";}}
     static boolean sameSite(String a,String b){String x=siteOf(a);return !x.isEmpty()&&x.equals(siteOf(b));}
     void tapRefused(){blockedTotal++;long now=SystemClock.uptimeMillis();if(now-tapToastAt>8000){tapToastAt=now;main.post(()->toast(L.t("Zablokowano przejście z filmu na inną stronę")));}}
-    // --- media: keeps playing with the screen off, lock-screen controls, picture in picture -----
-    Tab mediaTab;boolean videoFullscreen,pageFullscreen;long pipRequest;android.util.Rational videoAspect=new android.util.Rational(16,9);
+    // --- media: keeps playing with the screen off, lock-screen controls -----
+    Tab mediaTab;boolean pageFullscreen;
     MediaSession.Delegate media(Tab t){return new MediaSession.Delegate(){
         @Override public void onActivated(GeckoSession s,MediaSession ms){t.mediaSession=ms;}
         @Override public void onDeactivated(GeckoSession s,MediaSession ms){if(t.mediaSession==ms)t.mediaSession=null;t.playing=false;if(mediaTab==t){mediaTab=null;MediaService.end(MainActivity.this);}}
@@ -207,7 +205,6 @@ public class MainActivity extends Activity {
         @Override public void onPlay(GeckoSession s,MediaSession ms){t.mediaSession=ms;t.playing=true;mediaTab=t;reportMedia(t);}
         @Override public void onPause(GeckoSession s,MediaSession ms){t.playing=false;if(mediaTab==t)reportMedia(t);}
         @Override public void onStop(GeckoSession s,MediaSession ms){t.playing=false;if(mediaTab==t){mediaTab=null;MediaService.end(MainActivity.this);}}
-        @Override public void onFullscreen(GeckoSession s,MediaSession ms,boolean enabled,MediaSession.ElementMetadata meta){if(t!=current)return;videoFullscreen=enabled;if(meta!=null&&meta.width>0&&meta.height>0){double r=Math.max(1/2.3,Math.min(2.3,(double)meta.width/meta.height));videoAspect=new android.util.Rational((int)Math.round(r*1000),1000);}}
     };}
     void reportMedia(Tab t){String title=t.mediaTitle!=null&&!t.mediaTitle.isEmpty()?t.mediaTitle:t.title;String site=MediaRules.http(t.url)?Uri.parse(t.url).getHost():"";MediaService.report(this,title,site,t.playing);}
     final MediaService.Controls mediaControls=new MediaService.Controls(){
@@ -225,66 +222,6 @@ public class MainActivity extends Activity {
         Runnable refresh=()->{if(seq!=fullscreenLayoutGeneration||isDestroyed()||current!=t||t.session!=session||web!=view||pageFullscreen!=full)return;view.invalidate();if(full)for(WebExtension.Port port:new ArrayList<>(t.ports))try{port.postMessage(new JSONObject().put("type","fullscreen-layout"));}catch(Exception ignored){}};
         view.postOnAnimation(refresh);main.postDelayed(refresh,120);main.postDelayed(refresh,350);
     }
-    // PiP is an activity window, not a Gecko video surface. Admit only the
-    // isolated fullscreen video prepared by the top-level bundled media script.
-    Tab pipOwner;WebExtension.Port pipPort;String pipToken;long pipEpoch;
-    void sendPipState(WebExtension.Port port,String token,boolean active){
-        if(port==null||token==null)return;
-        try{port.postMessage(new JSONObject().put("type","pip-state").put("token",token).put("active",active));}catch(Exception ignored){}
-    }
-    void finishNativePip(boolean invalid){
-        Tab owner=pipOwner;WebExtension.Port port=pipPort;String token=pipToken;
-        long epoch=pipEpoch;pipOwner=null;pipPort=null;pipToken=null;pipRequest++;
-        sendPipState(port,token,false);
-        if(owner!=null&&owner==current&&owner.permissionEpoch==epoch&&owner.session.isOpen()){
-            final GeckoSession session=owner.session;
-            if(pageFullscreen)try{session.exitFullScreen();}catch(Exception ignored){}
-            if(updateResumed&&!isInPictureInPictureMode())session.setActive(true);
-        }
-        // Never show a normal web page in an invalidated floating window.
-        if(web!=null&&isInPictureInPictureMode()&&invalid)web.setVisibility(View.INVISIBLE);
-        if(!isInPictureInPictureMode()&&root!=null){root.requestApplyInsets();if(web!=null&&current!=null)update();}
-    }
-    void requestExplicitPip(Tab t,WebExtension.Port port,String token,int width,int height){
-        if(token==null||!token.matches("[0-9a-f]{32}"))return;
-        if(t!=current||t.priv||!tabs.contains(t)||pipOwner!=null||isInPictureInPictureMode()||lockCover!=null||authenticating||"start".equals(lockMode())||isFinishing()||isDestroyed()||!updateResumed||fading||turning||swipeAnimating||CaptureService.active||width<=0||height<=0||!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
-            sendPipState(port,token,false);toast(L.t("Ten odtwarzacz nie pozwala na obraz w obrazie."));return;
-        }
-        final long request=++pipRequest,epoch=t.permissionEpoch;final GeckoSession session=t.session;
-        final double ratio=Math.max(1/2.3,Math.min(2.3,(double)width/height));
-        final android.util.Rational aspect=new android.util.Rational((int)Math.round(ratio*1000),1000);
-        final long deadline=SystemClock.uptimeMillis()+1500;
-        Runnable attempt=new Runnable(){public void run(){
-            if(request!=pipRequest||isFinishing()||isDestroyed()||!updateResumed||current!=t||t.session!=session||t.permissionEpoch!=epoch||t.priv||lockCover!=null||authenticating||!t.ports.contains(port)){sendPipState(port,token,false);return;}
-            if(pageFullscreen&&t.playing&&mediaTab==t&&web.getWidth()>0&&web.getHeight()>0){
-                pipOwner=t;pipPort=port;pipToken=token;pipEpoch=epoch;pipRequest++;
-                try{
-                    Rect source=new Rect();web.getGlobalVisibleRect(source);
-                    PictureInPictureParams.Builder params=new PictureInPictureParams.Builder().setAspectRatio(aspect);
-                    if(!source.isEmpty())params.setSourceRectHint(source);
-                    if(Build.VERSION.SDK_INT>=31)params.setAutoEnterEnabled(false);
-                    if(!enterPictureInPictureMode(params.build())){finishNativePip(false);toast(L.t("Ten odtwarzacz nie pozwala na obraz w obrazie."));}
-                    else {sendPipState(port,token,true);main.postDelayed(()->{if(pipOwner==t&&Objects.equals(pipToken,token)&&!isInPictureInPictureMode())finishNativePip(false);},2000);}
-                }catch(Exception e){finishNativePip(false);toast(L.t("Ten odtwarzacz nie pozwala na obraz w obrazie."));}
-                return;
-            }
-            if(SystemClock.uptimeMillis()<deadline)main.postDelayed(this,60);else{pipRequest++;sendPipState(port,token,false);toast(L.t("Ten odtwarzacz nie pozwala na obraz w obrazie."));}
-        }};
-        main.post(attempt);
-    }
-    @Override public void onPictureInPictureModeChanged(boolean pip,android.content.res.Configuration c){
-        super.onPictureInPictureModeChanged(pip,c);
-        if(root==null)return;
-        if(pip){
-            top.setVisibility(View.GONE);bottom.setVisibility(View.GONE);progress.setVisibility(View.GONE);root.setPadding(0,0,0,0);
-            if(pipOwner==null||!pageFullscreen){web.setVisibility(View.INVISIBLE);}
-            else if(pipOwner.session.isOpen()){pipOwner.session.setActive(true);refreshFullscreenLayout(pipOwner,pipOwner.session,true);}
-        }else{
-            finishNativePip(false);top.setVisibility(pageFullscreen?View.GONE:View.VISIBLE);bottom.setVisibility(View.GONE);
-            root.requestApplyInsets();root.requestLayout();if(current!=null){update();if(updateResumed&&current.session.isOpen())current.session.setActive(true);}
-        }
-    }
-
     // --- saved logins (Passwords.java keeps them encrypted) ---------------------------------
     static String hostOf(String url){try{String h=Uri.parse(url).getHost();return h==null?"":h;}catch(Exception e){return "";}}
     boolean privateSession(GeckoSession s){for(Tab t:tabs)if(t.session==s)return t.priv;return true;}
@@ -502,8 +439,8 @@ public class MainActivity extends Activity {
         // Clear transient bitmaps before releasing the protected window state.
         if(t.priv)getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if(current!=t&&SnapshotPolicy.privateBoundary(current!=null&&current.priv,t.priv)){fadeSeq++;fading=false;if(fade!=null){fade.animate().cancel();fade.setVisibility(View.GONE);fade.setImageDrawable(null);}slideId++;slideShown=false;swipeAnimating=false;clearSlideImages();turnShot=null;turnTab=null;if(stageShot!=null)stageShot.setImageDrawable(null);if(stageBlur!=null)stageBlur.setImageDrawable(null);}
-        if(current!=t){if(pipOwner!=null)finishNativePip(true);pipRequest++;pageFullscreen=false;videoFullscreen=false;top.setVisibility(isInPictureInPictureMode()?View.GONE:View.VISIBLE);bottom.setVisibility(View.GONE);videoAspect=new android.util.Rational(16,9);permissionSelection++;stopCapture();}address.clearFocus();if(web.getSession()!=null)web.releaseSession();current=t;if(t.thumb!=null)t.previewAt=SystemClock.elapsedRealtime();trimPreviews(false);activateRestoredTab(t);for(Tab a:tabs){if(a.session.isOpen()){a.session.setActive(a==t);runtime.getWebExtensionController().setTabActive(a.session,a==t);}}if(t.session.isOpen())web.setSession(t.session);else main.post(()->{if(current==t&&t.session.isOpen())web.setSession(t.session);});if(!t.priv)getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);update();}
-    void update(){if(isDestroyed()||current==null)return;if(!address.hasFocus())address.setText("about:blank".equals(current.url)?"":current.url);boolean start=current.url.isEmpty()||current.url.equals("about:blank")||!extensionsSettled;home.setVisibility(start?View.VISIBLE:View.GONE);web.setVisibility(start?View.GONE:isInPictureInPictureMode()&&(pipOwner!=current||!pageFullscreen)?View.INVISIBLE:View.VISIBLE);tabsButton.setText(tabs.size()>99?":D":String.valueOf(tabs.size()));tabsButton.setContentDescription(L.t("Karty: ")+tabs.size());tabsButton.setTextSize(tabs.size()>9?10:12);tabsButton.setTypeface(null,Typeface.BOLD);GradientDrawable sq=new GradientDrawable();sq.setStroke(dp(2),TEXT);sq.setCornerRadius(dp(4));android.graphics.drawable.RippleDrawable rp=new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RAISED),new android.graphics.drawable.InsetDrawable(sq,dp(11)),background(0xff000000,24));tabsButton.setBackground(rp);boolean page=MediaRules.http(current.url);boolean marked=page&&bookmarked(current.url);star.setVisibility(page&&!address.hasFocus()?View.VISIBLE:View.GONE);star.setImageDrawable(new Glyph(marked?"star-on":"star",marked?ACCENT:MUTED,dp(20)));star.setContentDescription(marked?L.t("Usuń z zakładek"):L.t("Dodaj do zakładek"));back.setAlpha(current.canBack?1:.3f);forward.setAlpha(current.canForward?1:.3f);media.setText(current.media.isEmpty()?"↓":"↓ "+current.media.size());media.setTextSize(16);address.setBackground(background(current.priv?(dark?0xff3b2f5c:0xffe6defa):RAISED,23));address.setHint(current.priv?L.t("Karta prywatna: wyszukaj lub wpisz adres"):L.t("Wyszukaj lub wpisz adres"));
+        if(current!=t){pageFullscreen=false;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.GONE);permissionSelection++;stopCapture();}address.clearFocus();if(web.getSession()!=null)web.releaseSession();current=t;if(t.thumb!=null)t.previewAt=SystemClock.elapsedRealtime();trimPreviews(false);activateRestoredTab(t);for(Tab a:tabs){if(a.session.isOpen()){a.session.setActive(a==t);runtime.getWebExtensionController().setTabActive(a.session,a==t);}}if(t.session.isOpen())web.setSession(t.session);else main.post(()->{if(current==t&&t.session.isOpen())web.setSession(t.session);});if(!t.priv)getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);update();}
+    void update(){if(isDestroyed()||current==null)return;if(!address.hasFocus())address.setText("about:blank".equals(current.url)?"":current.url);boolean start=current.url.isEmpty()||current.url.equals("about:blank")||!extensionsSettled;home.setVisibility(start?View.VISIBLE:View.GONE);web.setVisibility(start?View.GONE:View.VISIBLE);tabsButton.setText(tabs.size()>99?":D":String.valueOf(tabs.size()));tabsButton.setContentDescription(L.t("Karty: ")+tabs.size());tabsButton.setTextSize(tabs.size()>9?10:12);tabsButton.setTypeface(null,Typeface.BOLD);GradientDrawable sq=new GradientDrawable();sq.setStroke(dp(2),TEXT);sq.setCornerRadius(dp(4));android.graphics.drawable.RippleDrawable rp=new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RAISED),new android.graphics.drawable.InsetDrawable(sq,dp(11)),background(0xff000000,24));tabsButton.setBackground(rp);boolean page=MediaRules.http(current.url);boolean marked=page&&bookmarked(current.url);star.setVisibility(page&&!address.hasFocus()?View.VISIBLE:View.GONE);star.setImageDrawable(new Glyph(marked?"star-on":"star",marked?ACCENT:MUTED,dp(20)));star.setContentDescription(marked?L.t("Usuń z zakładek"):L.t("Dodaj do zakładek"));back.setAlpha(current.canBack?1:.3f);forward.setAlpha(current.canForward?1:.3f);media.setText(current.media.isEmpty()?"↓":"↓ "+current.media.size());media.setTextSize(16);address.setBackground(background(current.priv?(dark?0xff3b2f5c:0xffe6defa):RAISED,23));address.setHint(current.priv?L.t("Karta prywatna: wyszukaj lub wpisz adres"):L.t("Wyszukaj lub wpisz adres"));
         if(current.note!=null){if(!address.hasFocus())address.setText("");address.setHint(L.t("Notatka"));}
         boolean syncable=(page||current.note!=null)&&!current.priv;syncIcon.setVisibility(syncable&&!address.hasFocus()?View.VISIBLE:View.GONE);syncIcon.setImageDrawable(new Glyph("sync",current.sync!=null?ACCENT:MUTED,dp(20)));syncIcon.setContentDescription(current.sync!=null?L.t("Zsynchronizowano z ")+current.sync.peer.name:L.t("Synchronizuj kartę"));
         star.setVisibility(page&&!address.hasFocus()?View.VISIBLE:View.GONE);addressIcons();}
@@ -771,7 +708,7 @@ public class MainActivity extends Activity {
         },"Myhrome update check").start();
     }
     void showPendingUpdate(){
-        if(isInPictureInPictureMode()||pipOwner!=null||pendingUpdate==null||!updateResumed||lockCover!=null||authenticating||isFinishing()||isDestroyed()||(updateDialog!=null&&updateDialog.isShowing()))return;
+        if(pendingUpdate==null||!updateResumed||lockCover!=null||authenticating||isFinishing()||isDestroyed()||(updateDialog!=null&&updateDialog.isShowing()))return;
         UpdateCheck.Result r=pendingUpdate;Dialog parent=pendingUpdateParent;
         if(!hasWindowFocus()&&(parent==null||!parent.isShowing()))return;
         pendingUpdate=null;pendingUpdateParent=null;
@@ -957,7 +894,7 @@ public class MainActivity extends Activity {
     void projectionConsent(){if(current!=captureTab){pendingCapture=false;return;}startActivityForResult(getSystemService(android.media.projection.MediaProjectionManager.class).createScreenCaptureIntent(),94);}
     void stopCapture(){if(CaptureService.active)startService(new Intent(this,CaptureService.class).setAction(CaptureService.STOP));}
     @Override public void onRequestPermissionsResult(int id,String[] p,int[] v){super.onRequestPermissionsResult(id,p,v);if(id==96&&androidPermissions!=null){GeckoSession.PermissionDelegate.Callback cb=androidPermissions;Tab t=androidPermissionTab;boolean ok=!isDestroyed()&&t!=null&&current==t&&tabs.contains(t)&&Objects.equals(androidPermissionPage,t.url)&&androidPermissionEpoch==t.permissionEpoch&&androidPermissionSelection==permissionSelection&&Arrays.equals(p,androidPermissionNames)&&v.length==p.length&&v.length>0;androidPermissions=null;androidPermissionTab=null;androidPermissionPage=null;androidPermissionNames=null;for(int r:v)if(r!=PackageManager.PERMISSION_GRANTED)ok=false;if(ok)cb.grant();else cb.reject();return;}if(id==93){if(v.length>0&&v[0]==PackageManager.PERMISSION_GRANTED)projectionConsent();else{pendingCapture=false;toast(L.t("Brak uprawnienia do nagrania dźwięku."));}}}
-    @Override protected void onStop(){super.onStop();stopCapture();if(!isInPictureInPictureMode()){if(pipOwner!=null)finishNativePip(false);if(current!=null&&current.session.isOpen())current.session.setActive(false);}}
+    @Override protected void onStop(){super.onStop();stopCapture();}
     // Find in page: a bar above the keyboard with a live count and previous / next.
     EditText findInput;TextView findCount;
     void find(){if(current==null)return;bottom.removeAllViews();LinearLayout row=horizontal();row.setPadding(dp(8),dp(6),dp(6),dp(6));findInput=new EditText(this);findInput.setSingleLine(true);findInput.setHint(L.t("Znajdź na stronie"));findInput.setTextColor(TEXT);findInput.setHintTextColor(MUTED);findInput.setTextSize(15);findInput.setPadding(dp(14),0,dp(14),0);findInput.setBackground(background(RAISED,22));findInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -1292,7 +1229,7 @@ public class MainActivity extends Activity {
         boolean valid=result==RESULT_OK&&data!=null&&current==webAuthnTab&&current!=null&&current.session==webAuthnSession&&Objects.equals(current.url,webAuthnPage)&&!isDestroyed()&&!isFinishing();
         clearWebAuthn();try{if(valid)pending.complete(data);else pending.completeExceptionally(new IllegalStateException("WebAuthn cancelled"));}catch(Exception ignored){}
     }
-    @Override protected void onPause(){qrInvitation=null;updateResumed=false;super.onPause();main.removeCallbacks(previewTick);main.removeCallbacks(autoTick);if(!authenticating)backgroundAt=SystemClock.elapsedRealtime();saveTabs();if(current!=null&&current.session.isOpen()&&pipOwner!=current&&!isInPictureInPictureMode())current.session.setActive(false);}
+    @Override protected void onPause(){qrInvitation=null;updateResumed=false;super.onPause();main.removeCallbacks(previewTick);main.removeCallbacks(autoTick);if(!authenticating)backgroundAt=SystemClock.elapsedRealtime();saveTabs();if(current!=null&&current.session.isOpen())current.session.setActive(false);}
     @Override protected void onResume(){super.onResume();main.removeCallbacks(previewTick);main.postDelayed(previewTick,60000);updateResumed=true;if(Vault.hasFailure())warnStorage();systemRefresh();scheduleAutoSync();lockStart();if(current!=null&&current.session.isOpen())current.session.setActive(true);main.post(this::showPendingUpdate);if(pendingQRScan!=null)main.post(this::finishQRScan);}
     @Override protected void onDestroy(){if(androidPermissions!=null){androidPermissions.reject();androidPermissions=null;androidPermissionTab=null;androidPermissionPage=null;androidPermissionNames=null;}cancelWebAuthn();if(runtime!=null&&runtime.getActivityDelegate()==webAuthnDelegate)runtime.setActivityDelegate(null);if(updateDialog!=null)updateDialog.dismiss();if(tabSearchDialog!=null)tabSearchDialog.dismiss();if(downloadsDialog!=null)downloadsDialog.dismiss();if(syncHub!=null)syncHub.stop();MediaService.controls=null;MediaService.end(this);unregisterReceiver(captureState);stopCapture();saveTabs();if(fileResult!=null&&filePrompt!=null)fileResult.complete(filePrompt.dismiss());if(web.getSession()!=null)web.releaseSession();for(Tab t:tabs)if(t.session.isOpen())t.session.close();tabs.clear();retirePrivateContext();if(ublock!=null)ublock.setMessageDelegate(null,"myhrome_shield");if(shieldPort!=null)shieldPort.disconnect();main.removeCallbacksAndMessages(null);super.onDestroy();}
 }

@@ -180,18 +180,18 @@ function pageGuard() {
       HTMLVideoElement.prototype.webkitEnterFullscreen = new Proxy(HTMLVideoElement.prototype.webkitEnterFullscreen, { apply: (target, el, args) => enter(el, [], target) });
   } catch {}
   // Page scripts must not start native floating playback on ordinary play/scroll/blur.
-  // The trusted isolated-world Myhrome context menu owns explicit PiP on desktop.
+  // Floating video is deliberately disabled in Myhrome.
   try {
     const pip = HTMLVideoElement.prototype.requestPictureInPicture;
     if (typeof pip === 'function') HTMLVideoElement.prototype.requestPictureInPicture = new Proxy(pip, {
-      apply() { return Promise.reject(new DOMException('Use Myhrome picture-in-picture menu', 'NotAllowedError')); },
+      apply() { return Promise.reject(new DOMException('Picture-in-picture is disabled in Myhrome', 'NotAllowedError')); },
     });
     const documentPip = window.documentPictureInPicture;
     if (documentPip && typeof documentPip.requestWindow === 'function') {
       const proto = Object.getPrototypeOf(documentPip);
       const requestWindow = proto.requestWindow;
       if (typeof requestWindow === 'function') proto.requestWindow = new Proxy(requestWindow, {
-        apply() { return Promise.reject(new DOMException('Use Myhrome picture-in-picture menu', 'NotAllowedError')); },
+        apply() { return Promise.reject(new DOMException('Picture-in-picture is disabled in Myhrome', 'NotAllowedError')); },
       });
     }
   } catch {}
