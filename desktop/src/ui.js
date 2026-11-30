@@ -727,11 +727,11 @@ async function renderAbout(body) {
   logo.src = "icon.png";
   logo.alt = "";
   const name = node("div");
-  name.append(node("b", "Myhrome"), node("small", tr("Przeglądarka bez reklam")));
+  name.append(node("b", "Myhrome"), node("small", tr("Twój internet. Bez zbędnych reklam, z większą kontrolą.")));
   head.append(logo, name);
   body.append(head);
   const prog = group(body, tr("Program")),
-    live = group(body, tr("Teraz")),
+    live = group(body, tr("Diagnostyka")),
     mine = group(body, tr("Twoje dane"));
   const foot = node("div", "© " + new Date().getFullYear() + " Mateusz Kanik · kanik.dev", "foot");
   body.append(foot);

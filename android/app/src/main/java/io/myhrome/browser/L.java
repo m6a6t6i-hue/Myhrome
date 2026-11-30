@@ -12,13 +12,13 @@ import org.json.JSONObject;
 
 /** Interface language. Polish strings are the keys; English comes from assets/i18n/en.json. */
 final class L {
-    private static Map<String,String> en = new HashMap<>();
-    private static boolean english;
+    private static volatile Map<String,String> en = new HashMap<>();
+    private static volatile boolean english;
 
     static void init(Context c){
         String pick=c.getSharedPreferences("myhrome",Context.MODE_PRIVATE).getString("lang","system");
         english="en".equals(pick)||(!"pl".equals(pick)&&!"pl".equals(Locale.getDefault().getLanguage()));
-        if(!english)return;
+        if(!english||!en.isEmpty())return;
         try(InputStream in=c.getAssets().open("i18n/en.json")){
             ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[16384];int n;while((n=in.read(b))>0)out.write(b,0,n);
             JSONObject o=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));Map<String,String> m=new HashMap<>();

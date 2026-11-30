@@ -45,17 +45,38 @@ public class MainActivity extends Activity {
     float brightnessLevel(){float b=getWindow().getAttributes().screenBrightness;if(b>=0)return Math.min(1,b);try{return Math.min(1,android.provider.Settings.System.getInt(getContentResolver(),android.provider.Settings.System.SCREEN_BRIGHTNESS)/255f);}catch(Exception e){return .5f;}}
     void setLevel(String kind,double value){if("volume".equals(kind)){android.media.AudioManager am=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);int max=am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,(int)Math.round(Math.max(0,Math.min(1,value))*max),0);return;}
         WindowManager.LayoutParams lp=getWindow().getAttributes();lp.screenBrightness=value<0?WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE:(float)Math.max(.01,Math.min(1,value));getWindow().setAttributes(lp);}
-    final List<View> addrSide=new ArrayList<>();LinearLayout addrTools;View addressHome,addressCancel;
+    final List<View> addrSide=new ArrayList<>();final Map<View,Integer> addrWidths=new LinkedHashMap<>();
+    LinearLayout addrTools;View addressHome,addressCancel;
+    ValueAnimator addressMotion;boolean addressExpanded,addressWide;
+    void stopAddressMotion(){if(addressMotion!=null){ValueAnimator old=addressMotion;addressMotion=null;old.cancel();}}
     void expandAddress(boolean on){if(addrTools==null)return;
-        // leaving the field: wait a moment, a focus that flickers while the bar re-lays out must not undo it
-        if(!on){main.postDelayed(()->{if(!address.hasFocus())applyAddressWidth(false);},120);return;}applyAddressWidth(true);
-        // the bar re-lays out on the first tap and the system drops its keyboard request: ask again once it settled
-        address.post(()->{if(address.hasFocus())((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);});}
-    void applyAddressWidth(boolean on){boolean wide=on&&getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT;
-        // Cancel is deliberately outside addrSide: it must survive the expanded edit layout.
-        for(View v:addrSide)v.setVisibility(wide||(on&&v==addressHome)?View.GONE:View.VISIBLE);
-        addressCancel.setVisibility(on?View.VISIBLE:View.GONE);
-        addrTools.setVisibility(on?View.VISIBLE:View.GONE);if(on)address.setPadding(dp(16),0,dp(86),0);else addressIcons();}
+        applyAddressWidth(on);
+        if(on){final EditText field=address;field.post(()->{if(field==address&&field.hasFocus())((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(field,InputMethodManager.SHOW_IMPLICIT);});}
+    }
+    void applyAddressWidth(boolean on){
+        if(addrTools==null||addressCancel==null)return;
+        boolean wide=on&&getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        if(addressExpanded==on&&addressWide==wide)return;
+        addressExpanded=on;addressWide=wide;stopAddressMotion();
+        ArrayList<View> controls=new ArrayList<>(addrSide);controls.add(addressCancel);
+        int n=controls.size();int[] from=new int[n],to=new int[n];float[] alpha=new float[n];
+        for(int i=0;i<n;i++){
+            View v=controls.get(i);boolean show=v==addressCancel?on:!(wide||on&&v==addressHome);
+            int full=addrWidths.getOrDefault(v,dp(44));from[i]=v.getVisibility()==View.GONE?0:Math.max(0,v.getLayoutParams().width);to[i]=show?full:0;alpha[i]=v.getVisibility()==View.GONE?0:v.getAlpha();
+            v.setVisibility(View.VISIBLE);v.setClickable(show);v.setImportantForAccessibility(show?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+        final LinearLayout tools=addrTools;float toolsFrom=tools.getVisibility()==View.GONE?0:tools.getAlpha();tools.setVisibility(View.VISIBLE);
+        if(on)address.setPadding(dp(16),0,dp(86),0);else addressIcons();
+        boolean animate=UiMotion.enabled(this)&&top.isLaidOut();
+        java.util.function.Consumer<Float> frame=p->{
+            for(int i=0;i<n;i++){View v=controls.get(i);ViewGroup.LayoutParams lp=v.getLayoutParams();int width=Math.round(from[i]+(to[i]-from[i])*p);if(lp.width!=width){lp.width=width;v.setLayoutParams(lp);}v.setAlpha(alpha[i]+((to[i]>0?1:0)-alpha[i])*p);}
+            tools.setAlpha(toolsFrom+((on?1:0)-toolsFrom)*p);tools.setTranslationX(dp(6)*(1-tools.getAlpha()));
+        };
+        Runnable finish=()->{for(int i=0;i<n;i++){View v=controls.get(i);v.setVisibility(to[i]>0?View.VISIBLE:View.GONE);v.setAlpha(1);}tools.setVisibility(on?View.VISIBLE:View.GONE);tools.setAlpha(1);tools.setTranslationX(0);};
+        if(!animate){frame.accept(1f);finish.run();return;}
+        frame.accept(0f);ValueAnimator motion=ValueAnimator.ofFloat(0,1);addressMotion=motion;motion.setDuration(190);motion.setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f));
+        motion.addUpdateListener(v->frame.accept((Float)v.getAnimatedValue()));motion.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator animation){if(addressMotion==motion){addressMotion=null;finish.run();}}});motion.start();
+    }
     void cancelAddressEdit(){
         if(suggest!=null)suggest.dismiss();
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);
@@ -106,6 +127,10 @@ public class MainActivity extends Activity {
         top=horizontal();top.setBackgroundColor(PANEL);root.addView(top);
         content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));under=makeUnder();content.addView(under,new FrameLayout.LayoutParams(-1,-1));web=new SwipeGeckoView(this);web.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW);web.setBackgroundColor(BG);web.listener=swipes;content.setBackgroundColor(BG);content.addView(web,new FrameLayout.LayoutParams(-1,-1));home=makeHome();content.addView(home,new FrameLayout.LayoutParams(-1,-1));
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));progress.setVisibility(View.GONE);content.addView(progress,new FrameLayout.LayoutParams(-1,dp(2),Gravity.TOP));
+        buildAddressChrome();
+    }
+    void buildAddressChrome(){
+        stopAddressMotion();addressExpanded=false;addressWide=false;addrWidths.clear();
         // address bar: every control 44 dp high and centred on one line; one icon family
         bottom=vertical();bottom.setBackgroundColor(PANEL);LinearLayout addressRow=horizontal();addressRow.setGravity(Gravity.CENTER_VERTICAL);addressRow.setPadding(dp(4),0,dp(4),0);
         addressHome=barIcon("home",L.t("Start"),()->newTab(null));addressRow.addView(addressHome,new LinearLayout.LayoutParams(dp(44),dp(44)));
@@ -116,10 +141,10 @@ public class MainActivity extends Activity {
         LinearLayout navigation=horizontal();navigation.setPadding(dp(6),0,dp(6),dp(4));back=action("‹",L.t("Wstecz"),()->{if(current!=null&&current.canBack)current.session.goBack();});forward=action("›",L.t("Dalej"),()->{if(current!=null&&current.canForward)current.session.goForward();});TextView reload=action("↻",L.t("Odśwież"),()->{reloadTab(current);});tabsButton=action("▢",L.t("Otwarte karty"),this::showTabs);
         tabsButton.setGravity(Gravity.CENTER);tabsButton.setIncludeFontPadding(false);UiMotion.press(tabsButton,.92f);tabsButton.setOnLongClickListener(v->{showTabSearch();return true;});addressRow.addView(tabsButton,new LinearLayout.LayoutParams(dp(44),dp(44)));menuButton=barIcon("more",L.t("Menu"),this::showMenu);addressRow.addView(menuButton,new LinearLayout.LayoutParams(dp(40),dp(44)));top.addView(addressRow,new LinearLayout.LayoutParams(-1,dp(56)));
         // While typing, replace Home with Cancel; keep clear and copy at the field's end.
-        addrSide.clear();for(int i=0;i<addressRow.getChildCount();i++){View c=addressRow.getChildAt(i);if(c!=field)addrSide.add(c);}
+        addrSide.clear();for(int i=0;i<addressRow.getChildCount();i++){View c=addressRow.getChildAt(i);if(c!=field){addrSide.add(c);addrWidths.put(c,c.getLayoutParams().width);}}
         addressCancel=barIcon("close",L.t("Anuluj wpisywanie adresu"),this::cancelAddressEdit);
         addressCancel.setFocusable(false);addressCancel.setVisibility(View.GONE);
-        addressRow.addView(addressCancel,0,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        addressRow.addView(addressCancel,0,new LinearLayout.LayoutParams(dp(44),dp(44)));addrWidths.put(addressCancel,dp(44));
         addrTools=horizontal();addrTools.setGravity(Gravity.CENTER_VERTICAL);addrTools.setVisibility(View.GONE);
         ImageView clear=new ImageView(this);clear.setImageDrawable(new Glyph("close",MUTED,dp(18)));clear.setScaleType(ImageView.ScaleType.CENTER);clear.setContentDescription(L.t("Wyczyść adres"));clear.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RAISED),null,null));clear.setOnClickListener(v->{address.setText("");address.requestFocus();});
         ImageView copy=new ImageView(this);copy.setImageDrawable(new Glyph("copy",MUTED,dp(18)));copy.setScaleType(ImageView.ScaleType.CENTER);copy.setContentDescription(L.t("Kopiuj adres"));copy.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RAISED),null,null));copy.setOnClickListener(v->{String text=address.getText().toString().trim();if(text.isEmpty()&&current!=null)text=current.url;if(text.isEmpty())return;((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText(L.t("adres"),text));toast(L.t("Skopiowano adres"));});
@@ -308,7 +333,7 @@ public class MainActivity extends Activity {
 
     // --- address bar suggestions: search first, then bookmarks and history ------------------
     void setupSuggestions(){address.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence a,int b,int c,int d){}public void onTextChanged(CharSequence a,int b,int c,int d){}public void afterTextChanged(android.text.Editable e){if(address.hasFocus())showSuggestions(e.toString());}});
-        address.setOnFocusChangeListener((v,f)->{if(!f&&suggest!=null)suggest.dismiss();expandAddress(f);update();});}
+        address.setOnFocusChangeListener((v,f)->{if(v!=address)return;if(!f&&suggest!=null)suggest.dismiss();expandAddress(f);update();});}
     void showSuggestions(String text){String q=text.trim();if(q.isEmpty()||(current!=null&&q.equals(current.url))){if(suggest!=null)suggest.dismiss();return;}
         if(suggest==null){suggestBox=vertical();suggestBox.setBackground(background(PANEL,0));suggestBox.setPadding(0,dp(4),0,dp(6));suggest=new PopupWindow(suggestBox,-1,-2,false);suggest.setElevation(dp(8));suggest.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);suggest.setOutsideTouchable(true);}
         suggestBox.removeAllViews();String ql=q.toLowerCase(Locale.ROOT);suggestRow("⌕   "+q,MediaRules.http(q)||q.contains(".")&&!q.contains(" ")?L.t("Otwórz"):L.t("Szukaj"),q);
@@ -331,9 +356,9 @@ public class MainActivity extends Activity {
     void leaveSettings(){if(syncCenterDialog!=null)syncCenterDialog.dismiss();if(settingsDialog!=null)settingsDialog.dismiss();}
     void populateSettings(LinearLayout list,Dialog dialog){Runnable again=()->{list.removeAllViews();populateSettings(list,dialog);};
         LinearLayout look=section(list,L.t("Wygląd"));
-        choiceRow(look,L.t("Motyw"),THEMES,Math.max(0,Math.min(2,prefs.getInt("theme",0))),i->{prefs.edit().putInt("theme",i).apply();dialog.dismiss();applyTheme();main.postDelayed(this::showSettings,250);});
+        choiceRow(look,L.t("Motyw"),themeNames(),Math.max(0,Math.min(2,prefs.getInt("theme",0))),i->{prefs.edit().putInt("theme",i).apply();dialog.dismiss();applyTheme();main.postDelayed(this::showSettings,250);});
         String[] langKeys={"system","pl","en"},langNames={L.t("Jak w systemie"),"Polski","English"};int langAt=Math.max(0,Arrays.asList(langKeys).indexOf(prefs.getString("lang","system")));
-        choiceRow(look,L.t("Język"),langNames,langAt,i->{prefs.edit().putString("lang",langKeys[i]).commit();dialog.dismiss();restartApp();});
+        choiceRow(look,L.t("Język"),langNames,langAt,i->{if(!langKeys[i].equals(prefs.getString("lang","system"))){prefs.edit().putString("lang",langKeys[i]).apply();changeUiLanguage(dialog);}});
         String[] sizes=new String[TEXT_SIZES.length];int at=2;for(int i=0;i<sizes.length;i++){sizes[i]=TEXT_SIZES[i]+"%";if(TEXT_SIZES[i]==prefs.getInt("textSize",100))at=i;}
         choiceRow(look,L.t("Rozmiar tekstu"),sizes,at,i->{prefs.edit().putInt("textSize",TEXT_SIZES[i]).apply();applyBrowsingPrefs();again.run();});
         switchRow(look,L.t("Animacje"),null,!lowMotion,on->{if(on==lowMotion)toggleEffects();});
@@ -1035,7 +1060,7 @@ public class MainActivity extends Activity {
     boolean memorySampleRunning;
     void showAbout(){LinearLayout list=vertical();Dialog dialog=sheet(L.t("O aplikacji"),list,0);
         LinearLayout top=horizontal();top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(dp(4),0,0,dp(14));ImageView logo=new ImageView(this);logo.setImageResource(getApplicationInfo().icon);top.addView(logo,new LinearLayout.LayoutParams(dp(56),dp(56)));
-        LinearLayout name=vertical();name.setPadding(dp(16),0,0,0);TextView n=label("Myhrome",24,TEXT);n.setTypeface(null,Typeface.BOLD);name.addView(n);name.addView(label(L.t("Przeglądarka bez reklam"),14,MUTED));top.addView(name);list.addView(top);
+        LinearLayout name=vertical();name.setPadding(dp(16),0,0,0);TextView n=label("Myhrome",24,TEXT);n.setTypeface(null,Typeface.BOLD);name.addView(n);name.addView(label(L.t("Twój internet. Bez zbędnych reklam, z większą kontrolą."),14,MUTED));top.addView(name,new LinearLayout.LayoutParams(0,-2,1));list.addView(top);
         String ver="0.3";long build=0;try{android.content.pm.PackageInfo pi=getPackageManager().getPackageInfo(getPackageName(),0);ver=pi.versionName;build=pi.getLongVersionCode();}catch(Exception ignored){}
         LinearLayout prog=section(list,L.t("Program"));
         infoRow(prog,L.t("Wersja"),ver+" (build "+build+")");
@@ -1046,7 +1071,7 @@ public class MainActivity extends Activity {
         infoRow(prog,L.t("Silnik"),"GeckoView "+gecko);
         infoRow(prog,L.t("Ochrona"),blockerReady?L.t("Myhrome Shield, filtry z ")+(listsDate>0?android.text.format.DateFormat.getMediumDateFormat(this).format(new Date(listsDate)):"wbudowanych list"):L.t("uruchamia się"));
         infoRow(prog,L.t("Urządzenie"),Build.MANUFACTURER+" "+Build.MODEL+", Android "+Build.VERSION.RELEASE);
-        LinearLayout live=section(list,L.t("Teraz"));
+        LinearLayout live=section(list,L.t("Diagnostyka"));
         TextView tabsV=infoRow(live,L.t("Otwarte karty"),""),memV=infoRow(live,L.t("Pamięć aplikacji"),""),heapV=infoRow(live,L.t("Pamięć interfejsu"),""),devV=infoRow(live,L.t("Pamięć urządzenia"),""),diskV=infoRow(live,L.t("Dane na dysku"),L.t("liczę…")),upV=infoRow(live,L.t("Działa od"),""),cpuV=infoRow(live,L.t("CPU procesu interfejsu"),"—"),uiV=infoRow(live,L.t("Start interfejsu"),"—"),shieldV=infoRow(live,L.t("Gotowość ochrony"),"—"),pageV=infoRow(live,L.t("Pierwszy render strony"),"—");
         final long[] lastWall={SystemClock.elapsedRealtime()},lastCpu={android.os.Process.getElapsedCpuTime()};final JSONObject[] report={null};valueRow(live,L.t("Kopiuj diagnostykę"),null,null,()->{if(report[0]!=null){((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Myhrome diagnostics",report[0].toString()));toast(L.t("Skopiowano diagnostykę"));}});
         LinearLayout mine=section(list,L.t("Twoje dane"));
@@ -1082,7 +1107,7 @@ public class MainActivity extends Activity {
     // --- day / night, following the system -------------------------------------------------
     static boolean night(android.content.res.Configuration c){return (c.uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;}
     // 0 = follow the system, 1 = light, 2 = dark; pages get the same through prefers-color-scheme
-    static final String[] THEMES={L.t("Jak w systemie"),L.t("Jasny"),L.t("Ciemny")};
+    static String[] themeNames(){return new String[]{L.t("Jak w systemie"),L.t("Jasny"),L.t("Ciemny")};}
     boolean wantsDark(android.content.res.Configuration c){int t=prefs==null?0:prefs.getInt("theme",0);return t==2||(t==0&&night(c));}
     void applyTheme(){try{int t=prefs.getInt("theme",0);runtime.getSettings().setPreferredColorScheme(t==1?GeckoRuntimeSettings.COLOR_SCHEME_LIGHT:t==2?GeckoRuntimeSettings.COLOR_SCHEME_DARK:GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM);}catch(Exception ignored){}
         boolean d=wantsDark(getResources().getConfiguration());if(d==dark||root==null)return;dark=d;palette();bars();Tab cur=current;puller=null;clearFade();fadeLayer=null;fade=null;fadeSpinner=null;stage=null;stageShot=null;stageBlur=null;slide=null;turning=false;if(web!=null&&web.getSession()!=null)web.releaseSession();buildUi();if(cur!=null&&cur.session.isOpen())web.setSession(cur.session);update();}
@@ -1368,7 +1393,22 @@ public class MainActivity extends Activity {
             SyncHub.thread("note-pick",()->{int ok=0;for(Uri u:uris){String src=null;try(java.io.InputStream in=getContentResolver().openInputStream(u)){if(in!=null){java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] b=new byte[65536];int n;while((n=in.read(b))>0){out.write(b,0,n);if(out.size()>60*1024*1024)break;}if(out.size()<=60*1024*1024)src=jpegData(out.toByteArray());}}catch(Throwable ignored){}if(src!=null){ok++;String s1=src;main.post(()->{try{JSONObject m=new JSONObject();m.put("type","note-insert");m.put("src",s1);toPorts(t,m);}catch(Exception ignored){}});}}
                 int done=ok;main.post(()->{try{JSONObject m=new JSONObject();m.put("type","note-picked");m.put("ok",done);m.put("count",uris.size());toPorts(t,m);}catch(Exception ignored){}});});return;}
         if(request==90&&fileResult!=null&&filePrompt!=null){GeckoResult<GeckoSession.PromptDelegate.PromptResponse> pending=fileResult;GeckoSession.PromptDelegate.FilePrompt prompt=filePrompt;fileResult=null;filePrompt=null;if(result==RESULT_OK&&data!=null){ArrayList<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount()&&i<30;i++)uris.add(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)uris.add(data.getData());if(!uris.isEmpty()){pending.complete(prompt.confirm(this,uris.toArray(new Uri[0])));return;}}pending.complete(prompt.dismiss());}}
-    void restartApp(){saveTabs();Intent again=getPackageManager().getLaunchIntentForPackage(getPackageName());if(again!=null){again.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK);android.app.PendingIntent pi=android.app.PendingIntent.getActivity(this,7,again,android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_CANCEL_CURRENT);((android.app.AlarmManager)getSystemService(ALARM_SERVICE)).set(android.app.AlarmManager.ELAPSED_REALTIME,SystemClock.elapsedRealtime()+350,pi);}finishAffinity();main.postDelayed(()->Runtime.getRuntime().exit(0),150);}
+    void changeUiLanguage(Dialog parent){
+        if(isDestroyed()||isFinishing())return;
+        if(suggest!=null)suggest.dismiss();if(address.hasFocus())cancelAddressEdit();stopAddressMotion();
+        L.init(this);
+        // Keep the original GeckoView, its surface, sessions, scroll position, and in-flight downloads.
+        // Language is chrome-only; the current document must not be reloaded.
+        BrowserRuntime.call(runtime.getSettings(),"setLocales",L.locales(),String[].class);
+        for(Tab t:tabs){
+            if(t.note!=null)t.title=L.t("Notatka");else if(t.url.isEmpty()||"about:blank".equals(t.url))t.title=L.t("Nowa karta");
+            for(WebExtension.Port port:new ArrayList<>(t.ports))try{port.postMessage(new JSONObject().put("type","ui-language").put("lang",L.english()?"en":"pl"));}catch(Exception ignored){}
+        }
+        if(parent!=null)parent.dismiss();settingsDialog=null;
+        if(top!=null)root.removeView(top);top=horizontal();top.setBackgroundColor(PANEL);root.addView(top,0);
+        buildAddressChrome();root.requestFocus();update();saveTabs();
+        showSettings();
+    }
     // ---- notepad tabs ----
     String noteUrl(String id){if(bridge==null)return null;String base=bridge.metaData.baseUrl;if(base.endsWith("/"))base=base.substring(0,base.length()-1);return base+"/note/note.html#"+id;}
     Tab openNote(String id){Tab t=createTab(true);t.note=id;t.title=L.t("Notatka");String u=noteUrl(id);if(u!=null){t.url=u;navigate(t,u);}select(t);return t;}
@@ -1525,7 +1565,7 @@ public class MainActivity extends Activity {
         });main.postDelayed(timeout,30000);
     }
     boolean settingsReady(){return libraryReady()&&current!=null&&!current.priv;}
-    String settingsDescription(JSONObject p){int t=SettingsTransfer.THEMES.indexOf(p.optString("theme"));return L.t("Motyw")+": "+THEMES[Math.max(0,t)]+"\n"+L.t("Wyszukiwarka")+": "+p.optString("engine")+"\n"+L.t("Animacje")+": "+L.t(p.optBoolean("lowMotion")?"Wyłączone":"Włączone");}
+    String settingsDescription(JSONObject p){int t=SettingsTransfer.THEMES.indexOf(p.optString("theme"));return L.t("Motyw")+": "+themeNames()[Math.max(0,t)]+"\n"+L.t("Wyszukiwarka")+": "+p.optString("engine")+"\n"+L.t("Animacje")+": "+L.t(p.optBoolean("lowMotion")?"Wyłączone":"Włączone");}
     void verifySettings(SyncHub.Peer peer,String code,boolean receive,SyncHub.Answer answer){if(!settingsReady()){answer.accept(false);return;}boolean[] done={false};AlertDialog d=new AppAlert.Builder(this,dialogTheme()).setTitle(L.t("Przenieś ustawienia")).setMessage(code+"\n\n"+L.t(receive?"Odbierz dane od ":"Wyślij dane do ")+peer.name+"\n"+L.t("Porównaj kod na obu urządzeniach. Potwierdź tylko, jeśli jest identyczny.")).setNegativeButton(L.t("Anuluj"),(x,w)->{done[0]=true;answer.accept(false);}).setPositiveButton(L.t("Kod jest zgodny"),(x,w)->{done[0]=true;answer.accept(settingsReady());}).create();d.setOnDismissListener(x->{if(!done[0])answer.accept(false);});d.show();}
     void showSettingsTransfer(){if(libraryBusy||!settingsReady())return;try{JSONObject data=SettingsTransfer.payload(prefs.getInt("theme",0),ENGINES[engine()],lowMotion);libraryBusy=true;
         syncHub.scan((devices,error)->main.post(()->{if(!settingsReady()||devices.isEmpty()){libraryBusy=false;toast(L.t("Nie znaleziono. Otwórz Myhrome na drugim urządzeniu w tej samej sieci Wi-Fi."));return;}String[] labels=new String[Math.min(30,devices.size())];for(int i=0;i<labels.length;i++)labels[i]=devices.get(i).name+" · "+devices.get(i).platform;boolean[] picked={false};AlertDialog d=new AppAlert.Builder(this,dialogTheme()).setTitle(L.t("Wybierz urządzenie")).setItems(labels,(x,w)->{picked[0]=true;sendSettings(devices.get(w),data);}).setNegativeButton(L.t("Anuluj"),null).create();d.setOnDismissListener(x->{if(!picked[0])libraryBusy=false;});d.show();}));
@@ -1623,5 +1663,5 @@ public class MainActivity extends Activity {
     }
     @Override protected void onPause(){qrInvitation=null;updateResumed=false;super.onPause();main.removeCallbacks(previewTick);main.removeCallbacks(autoTick);if(!authenticating)backgroundAt=SystemClock.elapsedRealtime();saveTabs();if(current!=null&&current.session.isOpen())current.session.setActive(false);}
     @Override protected void onResume(){super.onResume();main.removeCallbacks(previewTick);main.postDelayed(previewTick,60000);updateResumed=true;if(Vault.hasFailure())warnStorage();systemRefresh();scheduleAutoSync();lockStart();if(current!=null&&current.session.isOpen())current.session.setActive(true);schedulePreview(current,350);main.post(this::showPendingUpdate);if(pendingQRScan!=null)main.post(this::finishQRScan);}
-    @Override protected void onDestroy(){if(androidPermissions!=null){androidPermissions.reject();androidPermissions=null;androidPermissionTab=null;androidPermissionPage=null;androidPermissionNames=null;}cancelWebAuthn();if(runtime!=null&&runtime.getActivityDelegate()==webAuthnDelegate)runtime.setActivityDelegate(null);if(updateDialog!=null)updateDialog.dismiss();if(tabSearchDialog!=null)tabSearchDialog.dismiss();if(tabGridDialog!=null)tabGridDialog.dismiss();if(downloadsDialog!=null)downloadsDialog.dismiss();if(syncHub!=null)syncHub.stop();MediaService.controls=null;MediaService.end(this);unregisterReceiver(captureState);stopCapture();saveTabs();if(fileResult!=null&&filePrompt!=null)fileResult.complete(filePrompt.dismiss());if(web.getSession()!=null)web.releaseSession();for(Tab t:tabs)if(t.session.isOpen())t.session.close();tabs.clear();retirePrivateContext();if(ublock!=null)ublock.setMessageDelegate(null,"myhrome_shield");if(shieldPort!=null)shieldPort.disconnect();main.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override protected void onDestroy(){stopAddressMotion();if(androidPermissions!=null){androidPermissions.reject();androidPermissions=null;androidPermissionTab=null;androidPermissionPage=null;androidPermissionNames=null;}cancelWebAuthn();if(runtime!=null&&runtime.getActivityDelegate()==webAuthnDelegate)runtime.setActivityDelegate(null);if(updateDialog!=null)updateDialog.dismiss();if(tabSearchDialog!=null)tabSearchDialog.dismiss();if(tabGridDialog!=null)tabGridDialog.dismiss();if(downloadsDialog!=null)downloadsDialog.dismiss();if(syncHub!=null)syncHub.stop();MediaService.controls=null;MediaService.end(this);unregisterReceiver(captureState);stopCapture();saveTabs();if(fileResult!=null&&filePrompt!=null)fileResult.complete(filePrompt.dismiss());if(web.getSession()!=null)web.releaseSession();for(Tab t:tabs)if(t.session.isOpen())t.session.close();tabs.clear();retirePrivateContext();if(ublock!=null)ublock.setMessageDelegate(null,"myhrome_shield");if(shieldPort!=null)shieldPort.disconnect();main.removeCallbacksAndMessages(null);super.onDestroy();}
 }
