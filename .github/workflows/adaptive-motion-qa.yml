@@ -250,3 +250,5 @@ jobs:
           gh release create "adaptive-motion-qa-${GITHUB_SHA:0:12}" * --target "$GITHUB_SHA" --prerelease --latest=false --title "Myhrome 0.9.20 – Adaptive motion QA" --notes "Manual QA only: adaptive first-content reveal on Windows and Android, shorter blur and no spinner on ready content. Android emulator and Windows regression results reported separately. Not build-latest."
 
 # Run the signed QA build and visual emulator regression independently.
+
+# Trigger Android, Windows and native swipe QA together.
