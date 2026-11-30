@@ -16,4 +16,9 @@ class DownloadRate {
     return this.last===null||now-this.last>2500?0:this.rate;
   }
 }
-module.exports={DownloadRate};
+function remainingSeconds(received,total,speed){
+  if(!Number.isFinite(received)||received<0||!Number.isFinite(total)||total<=received||!Number.isFinite(speed)||speed<=0)return null;
+  const seconds=Math.ceil((total-received)/speed);
+  return seconds>604800?null:Math.max(1,seconds);
+}
+module.exports={DownloadRate,remainingSeconds};

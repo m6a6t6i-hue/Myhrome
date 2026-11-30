@@ -27,7 +27,7 @@ public final class DownloadService extends Service {
     private final Handler speedHandler=new Handler(Looper.getMainLooper());
     private final Runnable speedTick=new Runnable(){public void run(){Task t=foregroundTask;if(t!=null&&!t.cancelled)notifyProgress(t);speedHandler.postDelayed(this,1000);}};
     private static final class Task {
-        int id;String url,referer,kind,mode,variant;long expectedDurationUs=-1;boolean expectedAudio;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;volatile long received,total;long notified;volatile int percent=-1;final TransferRate rate=new TransferRate();
+        int id;String url,referer,kind,mode,variant;long expectedDurationUs=-1;boolean expectedAudio;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
     }
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response){enqueue(context,url,referer,name,kind,mode,response,null);}
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant){
@@ -42,8 +42,17 @@ public final class DownloadService extends Service {
         try{context.startForegroundService(new Intent(context,DownloadService.class).putExtra("id",task.id));}catch(Exception e){TASKS.remove(task.id);close(response);android.widget.Toast.makeText(context,L.t("Nie można uruchomić pobierania"),android.widget.Toast.LENGTH_SHORT).show();}
     }
     static final class DownloadState {
-        final int id,percent;final String name,status;final boolean cancelled;final long received,total;final double speed;
-        DownloadState(Task t){id=t.id;name=t.name;status=t.status;percent=t.percent;cancelled=t.cancelled;received=t.received;total=t.total;speed=t.cancelled?-1:t.rate.value(SystemClock.elapsedRealtime());}
+        final int id,percent;final String name,status;final boolean cancelled;final long received,total,eta;final double speed;final boolean etaStage;
+        DownloadState(Task t){id=t.id;name=t.name;status=t.status;percent=t.percent;cancelled=t.cancelled;received=t.received;total=t.total;long now=SystemClock.elapsedRealtime();speed=t.cancelled?-1:t.rate.value(now);eta=remaining(t,now,speed);etaStage=t.etaStage;}
+    }
+    private static long remaining(Task t,long now,double speed){
+        if(t.cancelled||t.finalCopy||speed<=0)return -1;
+        if(t.etaSegments>0)return TransferRate.remainingSegments(t.etaDone,t.etaSegments,now-t.etaStart,speed);
+        return TransferRate.remaining(t.etaReceived,t.etaTotal,speed);
+    }
+    static String etaLabel(long seconds,boolean stage){return L.t(stage?"Etap: ok.":"Pozostało ok.")+" "+TransferRate.duration(seconds);}
+    private static void startTransfer(Task t,boolean stage,long total,int segments){
+        t.etaStage=stage;t.etaTotal=total;t.etaReceived=0;t.etaDone=0;t.etaSegments=segments;t.etaStart=SystemClock.elapsedRealtime();t.rate.start(t.etaStart);
     }
     static List<DownloadState> activeDownloads(){
         List<DownloadState> result=new ArrayList<>();for(Task t:TASKS.values())result.add(new DownloadState(t));
@@ -65,9 +74,10 @@ public final class DownloadService extends Service {
         Intent cancel=new Intent(this,DownloadService.class).setAction("cancel").putExtra("id",task.id);
         PendingIntent cancelIntent=PendingIntent.getService(this,task.id,cancel,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         PendingIntent open=PendingIntent.getActivity(this,task.id,new Intent(this,MainActivity.class).putExtra("downloads",true),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        double speed=ongoing&&!task.cancelled?task.rate.value(SystemClock.elapsedRealtime()):-1;
+        long now=SystemClock.elapsedRealtime();double speed=ongoing&&!task.cancelled?task.rate.value(now):-1;
         if(speed>=0)text+=" · "+TransferRate.label(speed);
-        Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(task.name).setContentText(text).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(ongoing);
+        long eta=remaining(task,now,speed);if(eta>=0)text+=" · "+etaLabel(eta,task.etaStage);
+        Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(task.name).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(ongoing);
         if(ongoing){builder.addAction(new Notification.Action.Builder(null,L.t("Anuluj"),cancelIntent).build());if(task.percent>=0)builder.setProgress(100,task.percent,false);else builder.setProgress(0,0,true);}return builder;
     }
     private void update(Task task,String label){
@@ -180,9 +190,9 @@ public final class DownloadService extends Service {
         if(!MediaTimeline.durationMatches(expectedDuration,duration))throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
     }
     private void fetchAll(Task task,LinkedHashMap<String,String> files,File dir)throws Exception{
-        task.rate.start(SystemClock.elapsedRealtime());update(task,L.t("Pobieranie strumienia · ")+"0%");
+        startTransfer(task,true,-1,files.size());update(task,L.t("Pobieranie strumienia · ")+"0%");
         java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(4);java.util.concurrent.atomic.AtomicInteger done=new java.util.concurrent.atomic.AtomicInteger();int total=files.size();ArrayList<java.util.concurrent.Future<?>> jobs=new ArrayList<>();
-        try{for(Map.Entry<String,String> e:files.entrySet())jobs.add(pool.submit(()->{fetchOne(task,e.getKey(),new File(dir,e.getValue()));int n=done.incrementAndGet();if(n%4==0||n==total)update(task,L.t("Pobieranie strumienia · ")+(n*90/Math.max(1,total))+"%");return null;}));
+        try{for(Map.Entry<String,String> e:files.entrySet())jobs.add(pool.submit(()->{fetchOne(task,e.getKey(),new File(dir,e.getValue()));int n=done.incrementAndGet();synchronized(task){task.etaDone=Math.max(task.etaDone,n);}if(n%4==0||n==total)update(task,L.t("Pobieranie strumienia · ")+(n*90/Math.max(1,total))+"%");return null;}));
             for(java.util.concurrent.Future<?> f:jobs){try{f.get();}catch(java.util.concurrent.ExecutionException x){Throwable c=x.getCause();if(c instanceof Exception)throw (Exception)c;throw new IOException(c);}}}
         finally{pool.shutdownNow();boolean interrupted=false;while(!pool.isTerminated())try{pool.awaitTermination(1,TimeUnit.SECONDS);}catch(InterruptedException e){interrupted=true;pool.shutdownNow();}if(interrupted)Thread.currentThread().interrupt();task.rate.stop();}
     }
@@ -198,7 +208,7 @@ public final class DownloadService extends Service {
     // Progress maps onto from..to percent of the whole task.
     private void fetchParts(Task task,String url,Map<String,String> headers,File out,int from,int to)throws Exception{
         if(url==null)throw new IOException(L.t("Brak adresu pliku."));long total=-1,done=0;final long CHUNK=8L<<20;
-        task.rate.start(SystemClock.elapsedRealtime());update(task,L.t("Pobieranie pliku")+" · "+from+"%");
+        startTransfer(task,from>0||to<100,-1,0);update(task,L.t("Pobieranie pliku")+" · "+from+"%");
         try(OutputStream output=new BufferedOutputStream(new FileOutputStream(out),1<<16)){
             while(total<0||done<total){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));long end=done+CHUNK-1;if(total>0)end=Math.min(end,total-1);
                 for(int attempt=1;;attempt++){java.net.HttpURLConnection c=null;long wrote=0;
@@ -206,7 +216,7 @@ public final class DownloadService extends Service {
                         int code=c.getResponseCode();if(code==403||code==410)throw new IOException(L.t("Serwer odmówił pliku (")+code+L.t("). Odśwież stronę i spróbuj ponownie."));if(code!=206&&code!=200)throw new IOException(L.t("Błąd serwera ")+code);
                         if(total<0){String range=c.getHeaderField("Content-Range");if(range!=null&&range.contains("/"))try{total=Long.parseLong(range.substring(range.lastIndexOf('/')+1).trim());}catch(Exception ignored){}if(total<0&&code==200)total=Math.max(0,c.getContentLengthLong());}
                         if(code==200&&done>0)throw new IOException(L.t("Serwer nie obsługuje wznawiania."));
-                        try(InputStream in=c.getInputStream()){task.input=in;byte[] buf=new byte[1<<16];for(int n;(n=in.read(buf))>0;){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));output.write(buf,0,n);networkBytes(task,n);wrote+=n;long now=done+wrote;if(total>0){int pct=from+(int)((to-from)*now/total);update(task,L.t("Pobieranie pliku")+" · "+pct+"%");}}}
+                        try(InputStream in=c.getInputStream()){task.input=in;byte[] buf=new byte[1<<16];for(int n;(n=in.read(buf))>0;){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));output.write(buf,0,n);wrote+=n;long now=done+wrote;task.etaTotal=total;task.etaReceived=now;networkBytes(task,n);if(total>0){int pct=from+(int)((to-from)*now/total);update(task,L.t("Pobieranie pliku")+" · "+pct+"%");}}}
                         done+=wrote;if(code==200)total=done;break;
                     }catch(InterruptedIOException e){throw e;}catch(IOException e){if(wrote>0){done+=wrote;break;}if(attempt>=4||String.valueOf(e.getMessage()).startsWith(L.t("Serwer odmówił")))throw e;Thread.sleep(1200L*attempt);}
                     finally{task.input=null;if(c!=null)c.disconnect();}}
@@ -214,7 +224,7 @@ public final class DownloadService extends Service {
         }finally{task.rate.stop();}
     }
     private void copyResuming(Task task,WebResponse first,OutputStream output)throws Exception{WebResponse r=first;int failures=0;
-        task.rate.start(SystemClock.elapsedRealtime());update(task,L.t("Pobieranie pliku"));
+        startTransfer(task,false,task.total,0);task.etaReceived=task.received;update(task,L.t("Pobieranie pliku"));
         try{while(true){try{copy(task,r.body,output);if(task.total>0&&task.received<task.total)throw new IOException(L.t("Połączenie przerwane"));return;}
             catch(IOException e){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));if(++failures>6)throw new IOException(L.t("Połączenie zrywało się zbyt wiele razy"),e);
                 update(task,L.t("Wznawianie pobierania…"));Thread.sleep(1500L*failures);if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));
@@ -223,7 +233,7 @@ public final class DownloadService extends Service {
                 if(next==null)continue;next.setReadTimeoutMillis(30000);if(next.statusCode==206&&next.body!=null){r=next;continue;}close(next);
                 if(next.statusCode>=500||next.statusCode==429)continue;throw new IOException(L.t("Serwer nie pozwala wznowić pobierania (")+next.statusCode+")",e);}}}finally{task.rate.stop();}}
     private void copy(Task task,InputStream input,OutputStream output)throws Exception{
-        task.input=input;byte[] buffer=new byte[128*1024];try(input){int count;while((count=input.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));output.write(buffer,0,count);if(!task.finalCopy)networkBytes(task,count);task.received+=count;update(task,task.finalCopy?L.t("Zapisywanie pliku…")+" 99%":String.format(Locale.ROOT,"%.1f MB",task.received/1048576.0));}}finally{task.input=null;}
+        task.input=input;byte[] buffer=new byte[128*1024];try(input){int count;while((count=input.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));output.write(buffer,0,count);task.received+=count;if(!task.finalCopy){task.etaReceived=task.received;networkBytes(task,count);}update(task,task.finalCopy?L.t("Zapisywanie pliku…")+" 99%":String.format(Locale.ROOT,"%.1f MB",task.received/1048576.0));}}finally{task.input=null;}
     }
     private static final class LoadedManifest {final String url,text;LoadedManifest(String u,String t){url=u;text=t;}}
     private String manifest(Task task,String url)throws Exception{return readManifest(task,url).text;}
@@ -286,7 +296,7 @@ public final class DownloadService extends Service {
                     // segments on disk: join them and repackage to MP4 without re-encoding (fast, cannot stall)
                     if(fromDisk)try{update(task,L.t(L.t("Zapis strumienia · "))+"90%");File v=joinSegments(task,parts,"v.m3u8",new File(parts,"video.join"));File a=new File(parts,"a.m3u8").exists()?joinSegments(task,parts,"a.m3u8",new File(parts,"audio.join")):null;remux(task,v,a,temporary,audio);validateExport(task,temporary,audio,task.expectedAudio,task.expectedDurationUs);built=true;}
                         catch(InterruptedIOException e){throw e;}catch(Exception e){android.util.Log.w("MyhromeDownload","remux failed, using Media3",e);}
-                    if(!built){if(temporary.exists()&&!temporary.delete())throw new IOException(L.t("Nie można zapisać pliku."));if(!fromDisk)task.rate.start(SystemClock.elapsedRealtime());try{StreamExport.run(this,fromDisk?Uri.fromFile(local).toString():task.url,task.referer,hls?"application/x-mpegURL":"application/dash+xml",temporary,audio,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,L.t("Zapis strumienia · ")+(fromDisk?90+p/10:p)+"%");}public void bytesTransferred(int count){if(!fromDisk)networkBytes(task,count);}});}finally{task.rate.stop();}validateExport(task,temporary,audio,task.expectedAudio,task.expectedDurationUs);}}
+                    if(!built){if(temporary.exists()&&!temporary.delete())throw new IOException(L.t("Nie można zapisać pliku."));if(!fromDisk)startTransfer(task,true,-1,0);try{StreamExport.run(this,fromDisk?Uri.fromFile(local).toString():task.url,task.referer,hls?"application/x-mpegURL":"application/dash+xml",temporary,audio,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,L.t("Zapis strumienia · ")+(fromDisk?90+p/10:p)+"%");}public void bytesTransferred(int count){if(!fromDisk)networkBytes(task,count);}});}finally{task.rate.stop();}validateExport(task,temporary,audio,task.expectedAudio,task.expectedDurationUs);}}
                 finally{if(parts!=null)deleteTree(parts);}
                 mime=audio?"audio/mp4":"video/mp4";task.total=temporary.length();task.received=0;task.finalCopy=true;update(task,L.t("Zapisywanie pliku…")+" 99%");destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
             }else{

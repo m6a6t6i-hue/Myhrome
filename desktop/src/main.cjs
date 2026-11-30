@@ -54,7 +54,7 @@ const deviceCenter=require("./device-center.cjs");
 const sessionState=require("./session-state.cjs"),{readImage}=require("./image-fetch.cjs");
 const performanceReport=require("./performance-report.cjs");
 const lazyRestore=require("./lazy-restore.cjs");
-const {DownloadRate}=require("./download-rate.cjs");
+const {DownloadRate,remainingSeconds}=require("./download-rate.cjs");
 const {performance:monotonicClock}=require("node:perf_hooks");
 const previewPolicy=require("./preview-cache.cjs");let previewReleased=0;
 const backupCrypto=require("./backup-crypto.cjs"),backupLibrary=require("./backup-library.cjs");
@@ -314,7 +314,7 @@ function emit() {
     autoSync:store.autoSync===true&&!store.autoSyncUnsafe,
     bookmarkConflicts:settingsReady()?bookmarkConflicts.list(store.bookmarks,conflictAllowed).length:0,
     autoHistory:store.autoHistory===true&&!store.autoHistoryUnsafe,
-    downloads: [...downloads.values()].map((d) => ({
+    downloads: [...downloads.values()].map((d) => {const speed=downloadRate(d);return {
       id: d.id,
       name: d.name,
       received: d.received,
@@ -324,8 +324,10 @@ function emit() {
       error: d.error || "",
       detail: d.detail || "",
       seconds: d.seconds || 0,
-      speed: downloadRate(d),
-    })),
+      speed,
+      eta:remainingSeconds(d.received,d.total,speed),
+      etaStage:d.type==="grab",
+    };}),
     canBack: t?.wc.navigationHistory.canGoBack() || false,
     canForward: t?.wc.navigationHistory.canGoForward() || false,
   });

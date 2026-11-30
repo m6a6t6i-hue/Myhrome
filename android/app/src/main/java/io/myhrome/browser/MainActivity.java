@@ -545,6 +545,7 @@ public class MainActivity extends Activity {
             }
             FrameLayout card=new FrameLayout(this);GradientDrawable bg=background(PANEL,18);if(t==current)bg.setStroke(dp(3),ACCENT);else if(t.priv)bg.setStroke(dp(2),0xff8e7cc3);card.setBackground(bg);card.setClipToOutline(true);card.setElevation(dp(t==current?6:2));
             LinearLayout col=vertical();ImageView shot=new ImageView(this);shot.setBackgroundColor(t.priv?(dark?0xff2a2440:0xffece6fb):(dark?0xff222326:0xffffffff));
+            if(!t.priv&&t.thumb==null&&previewPage(t)!=null){t.thumb=previewStore.read(t.previewId,previewPage(t));if(t.thumb!=null){t.thumbUrl=t.url;t.previewAt=SystemClock.elapsedRealtime();}}
             tabGridImages.put(t,shot);renderTabPreview(t,shot);
             shot.addOnLayoutChangeListener((v,l,tp,r,b,ol,ot,or,ob)->fitTabPreview(t,shot));
             col.addView(shot,new LinearLayout.LayoutParams(-1,0,1));LinearLayout bar=horizontal();bar.setPadding(dp(10),dp(6),dp(2),dp(6));String host=MediaRules.http(t.url)?Uri.parse(t.url).getHost():null;
@@ -637,6 +638,7 @@ public class MainActivity extends Activity {
                 if(!st.cancelled&&st.percent>=0&&!detail.endsWith("%"))detail+=" · "+st.percent+"%";
                 if(!st.cancelled&&st.total>0&&st.status.endsWith(" MB"))detail=String.format(Locale.getDefault(),"%.1f / %.1f MB",st.received/1048576.0,st.total/1048576.0)+(st.percent>=0?" · "+st.percent+"%":"");
                 if(!st.cancelled&&st.speed>=0)detail+=" · "+TransferRate.label(st.speed);
+                if(!st.cancelled&&st.eta>=0)detail+=" · "+DownloadService.etaLabel(st.eta,st.etaStage);
                 r.detail.setText(detail);boolean unknown=st.percent<0||st.cancelled;if(r.bar.isIndeterminate()!=unknown)r.bar.setIndeterminate(unknown);if(!unknown)r.bar.setProgress(st.percent);r.cancel.setEnabled(!st.cancelled);r.cancel.setAlpha(st.cancelled?.4f:1f);
             }
             String stored=Vault.read(prefs,"downloads","[]"),key=stored+"|"+states.isEmpty();if(!key.equals(last[0])){last[0]=key;completed.removeAllViews();JSONArray entries;try{entries=new JSONArray(stored);}catch(Exception e){entries=new JSONArray();}

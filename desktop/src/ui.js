@@ -92,6 +92,7 @@ function formatBytes(bytes) {
         ? Math.round(bytes / 1024) + " KB"
         : bytes + " B";
 }
+function formatETA(seconds){const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),s=seconds%60;return h?h+" h "+m+" min":m?m+" min "+s+" s":s+" s";}
 // tabs are kept as elements between updates, so they can grow in, shrink out and keep hover state
 const tabEls = new Map(),groupEls=new Map();
 function makeTab(id) {
@@ -442,6 +443,7 @@ function renderPanel() {
       const status = labels[d.status] || d.status;
       let detail=d.detail && !["completed", "cancelled", "interrupted"].includes(d.status) ? d.detail : status + " · " + formatBytes(d.received)+(d.total>0?" / "+formatBytes(d.total):"");
       if(Number.isFinite(d.speed)&&["progress","progressing"].includes(d.status))detail+=" · "+(d.speed/1000000).toLocaleString(document.documentElement.lang||undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+" MB/s";
+      if(Number.isFinite(d.eta)&&d.eta>0)detail+=" · "+tr(d.etaStage?"Etap: ok.":"Pozostało ok.")+" "+formatETA(d.eta);
       const e = entry(d.name,detail);
       const bar = node("progress");
       bar.setAttribute("aria-label", tr("Postęp pobierania"));
