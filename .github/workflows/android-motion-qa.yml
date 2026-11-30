@@ -141,7 +141,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Prepare x86_64 debug build
         run: |
-          sdkmanager "platforms;android-37" "build-tools;36.0.0"
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-37" "build-tools;36.0.0"
           cd desktop && npm ci --no-audit --no-fund && cd ..
           node tools/prepare-assets.cjs
           cd android && gradle assembleDebug -PmyhromeAbi=x86_64 --no-daemon
@@ -165,6 +167,9 @@ jobs:
   publish_qa:
     needs: [apk]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
