@@ -4,7 +4,7 @@ const { startCleanup } = require('./page-cleanup.cjs');
 const { createExtended } = require('./extended.cjs');
 const { startConsent } = require('./consent.cjs');
 const { startVideoGuard } = require('./video-guard.cjs');
-const { startVeil, softLeave } = require('./page-veil.cjs');
+const { startVeil } = require('./page-veil.cjs');
 const { later } = require('./calm.cjs');
 
 // host: {
@@ -33,8 +33,9 @@ function startContent(host) {
   // Video tap protection starts at once (before page scripts add their listeners) and stops if the site is excepted.
   let videoGuard = startVideoGuard(document, { armTap: host.armTap });
   // blurred page + favicon spinner until ads, banners and cookie prompts are gone
-  const veil = host.veil === false ? Object.assign(() => {}, { poke() {} }) : startVeil(document);
-  if (host.veil !== false) softLeave(document);
+  const ready=()=>{if(window.top===window)host.onVeilReady?.();};
+  const veil = host.veil === false ? (ready(),Object.assign(() => {}, { poke() {} })) : startVeil(document,{onReady:ready});
+  // No outgoing-document filter: it can survive bfcache and cause a second blur on return.
 
   host.onBlocked?.((urls) => {
     if(stopped)return;

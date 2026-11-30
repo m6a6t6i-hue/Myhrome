@@ -47,8 +47,11 @@ if (/^https?:$/.test(location.protocol)) {
     if (m?.type === 'blocked' && Array.isArray(m.urls)) for (const fn of blockedListeners) fn(m.urls);
   });
 
+  const ready=()=>{if(window.top===window)browser.runtime.sendNativeMessage('myhrome_motion',{type:'veil-ready',url:location.href}).catch(()=>{});};
+  window.addEventListener('pageshow',e=>{if(e.persisted)ready();});
   startContent({
     AutoConsent,
+    onVeilReady:ready,
     status: () => browser.runtime.sendMessage({ type: 'status' }),
     cosmetics: (m) => browser.runtime.sendMessage({ type: 'cosmetics', ...m }),
     consentInit: (url, mainFrame) => browser.runtime.sendMessage({ type: 'consent-init', url, mainFrame }),

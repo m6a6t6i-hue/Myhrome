@@ -71,6 +71,8 @@ jobs:
           java -cp /tmp/myhrome-tests io.myhrome.browser.SessionWriteMemoTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/SnapshotPolicy.java android/tests/SnapshotPolicyTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.SnapshotPolicyTest
+          javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/TabMotion.java android/tests/TabMotionTest.java
+          java -cp /tmp/myhrome-tests io.myhrome.browser.TabMotionTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/TabSearch.java android/tests/TabSearchTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.TabSearchTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/TabGroups.java android/tests/TabGroupsTest.java

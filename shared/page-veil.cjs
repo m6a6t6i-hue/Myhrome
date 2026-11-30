@@ -13,20 +13,24 @@ function startVeil(doc = document, opts = {}) {
   try {
     return veil(doc, opts);
   } catch {
+    try { opts.onReady?.(); } catch {}
     return Object.assign(() => {}, { poke() {}, reveal() {} });
   }
 }
 
 function veil(doc, opts) {
   const w = doc.defaultView;
+  let notified=false;
+  const notify=()=>{if(notified)return;notified=true;try{opts.onReady?.();}catch{}};
   const noop = Object.assign(() => {}, { poke() {}, reveal() {} });
+  const skip=()=>{notify();return noop;};
   try {
-    if (!w || w.top !== w || !/^https?:$/.test(w.location.protocol) || /jsdom/.test(w.navigator.userAgent)) return noop;
-    if (doc.contentType && !/html/.test(doc.contentType)) return noop;
+    if (!w || w.top !== w || !/^https?:$/.test(w.location.protocol) || /jsdom/.test(w.navigator.userAgent)) return skip();
+    if (doc.contentType && !/html/.test(doc.contentType)) return skip();
     const nav = w.performance?.getEntriesByType?.('navigation')?.[0];
-    if (nav && nav.type === 'back_forward') return noop;
+    if (nav && nav.type === 'back_forward') return skip();
   } catch {
-    return noop;
+    return skip();
   }
 
   const started = Date.now();
@@ -38,16 +42,16 @@ function veil(doc, opts) {
 
   const style = doc.createElement('style');
   style.textContent =
-    `html[${ATTR}] body{filter:blur(18px) saturate(1.1)!important;transition:filter .55s cubic-bezier(.2,.7,.2,1)!important}` +
-    `html[${ATTR}="out"] body{filter:blur(0) saturate(1)!important}`;
+    `html[${ATTR}] body{filter:blur(18px) saturate(1.1)!important;transition:none!important}` +
+    `html[${ATTR}="out"] body{filter:blur(0) saturate(1)!important;transition:filter .28s cubic-bezier(.2,.7,.2,1)!important}`;
 
   const host = doc.createElement('myhrome-veil');
   host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:auto;display:block';
   const shadow = host.attachShadow({ mode: 'closed' });
   shadow.innerHTML = `<style>
   :host{all:initial}
-  .wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#fff;transition:opacity .45s ease,background .6s ease;touch-action:none}.see .wrap{background:rgba(245,247,250,.18)}
-  .card{position:relative;width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.94);box-shadow:0 10px 34px rgba(10,20,40,.22);display:flex;align-items:center;justify-content:center;transition:transform .45s cubic-bezier(.2,.7,.2,1),opacity .35s ease;animation:pop .35s cubic-bezier(.2,.7,.2,1) both}@keyframes pop{from{transform:scale(.8);opacity:0}}
+  .wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#fff;transition:opacity .28s ease,background .28s ease;touch-action:none}.see .wrap{background:rgba(245,247,250,.18)}
+  .card{position:relative;width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.94);box-shadow:0 10px 34px rgba(10,20,40,.22);display:flex;align-items:center;justify-content:center;transition:transform .28s cubic-bezier(.2,.7,.2,1),opacity .24s ease;animation:pop .35s cubic-bezier(.2,.7,.2,1) both}@keyframes pop{from{transform:scale(.8);opacity:0}}
   .ring{position:absolute;inset:-5px;border-radius:50%;background:conic-gradient(from 0deg,rgba(66,109,129,0) 0deg,rgba(66,109,129,.15) 90deg,#426d81 300deg,#55e2cb 360deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));animation:spin .9s linear infinite}
   img{width:32px;height:32px;border-radius:7px;object-fit:contain}
   .letter{font:600 26px system-ui,sans-serif;color:#426d81;display:none}
@@ -102,7 +106,7 @@ function veil(doc, opts) {
     if (done) return;
     done = true;
     w.clearTimeout(timer);
-    if (!root) return;
+    if (!root) {notify();return;}
     root.setAttribute(ATTR, 'out');
     box.classList.add('see', 'out');
     host.style.pointerEvents = 'none';
@@ -110,7 +114,8 @@ function veil(doc, opts) {
       root.removeAttribute(ATTR);
       style.remove();
       host.remove();
-    }, 620);
+      notify();
+    }, 340);
   }
   function check() {
     timer = null;
@@ -133,7 +138,8 @@ function veil(doc, opts) {
     { once: true },
   );
   w.setTimeout(see, 1500);
-  w.addEventListener('pagehide', reveal, { once: true });
+  // A bfcache entry must never retain a half-finished blur while its timers are suspended.
+  w.addEventListener('pagehide',()=>{done=true;w.clearTimeout(timer);root?.removeAttribute(ATTR);style.remove();host.remove();},{once:true});
   // the page itself may wipe <html> children (rare); then just stop
   timer = w.setTimeout(check, 200);
 
