@@ -532,6 +532,7 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await page.evaluate(async()=>{const v=document.getElementById('v');v.currentTime=8;await v.play();});
       await page.waitForFunction(()=>{const v=document.getElementById('v');return v.currentTime>=4&&v.currentTime<7;});
       await panel.locator('.loop-off').click();await page.evaluate(()=>document.getElementById('v').pause());
+      await panel.locator('.picture-tab').click();
       await panel.locator('.flip').click();
       assert.match(await page.evaluate(()=>document.getElementById('v').style.transform),/scaleX\(-1\)/);
       await panel.locator('[data-color="contrast"]').evaluate(e=>{e.value=150;e.dispatchEvent(new Event('input',{bubbles:true}));});
@@ -540,6 +541,19 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await panel.locator('.reset').click();
       assert.equal(await page.evaluate(()=>document.getElementById('v').style.filter),'');
       assert.doesNotMatch(await page.evaluate(()=>document.getElementById('v').style.transform),/scaleX/);
+      // Measure the actual available fullscreen geometry (not the physical display).
+      const oldViewport=page.viewportSize();
+      for(const size of [{width:360,height:740},{width:780,height:340},{width:640,height:300}]){
+        await page.setViewportSize(size);
+        await page.waitForFunction(()=>{const s=document.querySelector('myhrome-controls').shadowRoot;const a=s.querySelector('.tools').getBoundingClientRect(),b=s.querySelector('.bar').getBoundingClientRect(),r=s.querySelector('.root').getBoundingClientRect();return a.height>0&&a.bottom<=b.top-4&&a.top>=r.top&&a.right<=r.right&&a.left>=r.left;});
+        await panel.locator('.loop-tab').click();
+        assert.equal(await panel.locator('.mark-a').isVisible(),true);
+        await panel.locator('.picture-tab').click();
+        await panel.locator('.reset').scrollIntoViewIfNeeded();
+        await panel.locator('.reset').click();
+        assert.equal(await page.evaluate(()=>{const s=document.querySelector('myhrome-controls').shadowRoot;const p=s.querySelector('.tools').getBoundingClientRect(),b=s.querySelector('.seek').getBoundingClientRect();return p.bottom<b.top;}),true);
+      }
+      if(oldViewport)await page.setViewportSize(oldViewport);
       await panel.locator('.adjust').click();
       // seek bar: drag to the middle
       const [tx, ty, tw] = await at('.track');

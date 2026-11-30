@@ -66,15 +66,20 @@ svg{width:26px;height:26px;fill:currentColor;filter:drop-shadow(0 1px 2px rgba(0
 .speed.on,.rotate.on,.adjust.on{color:#9dc1d4}
 .segment{position:absolute;height:100%;background:#e8bc70;border-radius:2px;pointer-events:none}
 .segment[hidden]{display:none}
-.tools{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(78px,calc(env(safe-area-inset-bottom) + 70px));width:min(330px,calc(100vw - 24px));max-height:calc(100vh - 100px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:12px;border-radius:14px;background:rgba(20,22,26,.97);color:#fff;font:500 13px/1.3 system-ui,sans-serif;box-shadow:0 8px 30px #0008;z-index:2}
-.tools[hidden]{display:none}.tools h3{margin:0 0 6px;font-size:13px;font-weight:650}.tools .section{border-top:1px solid #ffffff24;margin-top:8px;padding-top:8px}
-.tools .actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tools button{background:#ffffff12;border-radius:8px;min-width:0;height:36px;padding:0 9px;font-size:12px}.tools button.on{background:#9dc1d4;color:#10212a}.tools button:disabled{opacity:.35;cursor:default}
-.tools .slider{display:grid;grid-template-columns:85px 1fr 42px;align-items:center;gap:6px;min-height:34px}.tools input{width:100%;min-width:0;accent-color:#9dc1d4;touch-action:pan-y}.tools output{text-align:right;font-variant-numeric:tabular-nums}.tools .marks{font-variant-numeric:tabular-nums;opacity:.8}.tools .reset{width:100%;box-sizing:border-box;margin-top:8px}
+.tools{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:var(--panel-bottom,108px);width:min(360px,calc(100% - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right))));max-height:var(--panel-room,0px);display:flex;flex-direction:column;overflow:hidden;padding:0;border:1px solid #ffffff12;border-radius:16px;background:#252627;color:#eee;font:500 13px/1.3 system-ui,sans-serif;box-shadow:0 8px 30px #0008;z-index:2}
+.tools[hidden],.tools [hidden]{display:none!important}.tools .tool-head{display:flex;align-items:center;gap:4px;padding:6px;background:#303133;flex:none}.tools .tool-tab{flex:1;min-width:0}.tools .tool-close{width:36px;flex:none}
+.tools .tool-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;padding:8px 12px 10px}.tools .actions{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.tools button{background:#ffffff0d;border-radius:8px;min-width:0;height:36px;padding:0 9px;font-size:13px}.tools button.on{background:#9dc1d4;color:#10212a}.tools button:disabled{opacity:.35;cursor:default}
+.tools .slider{display:grid;grid-template-columns:minmax(64px,85px) minmax(0,1fr) 42px;align-items:center;gap:6px;min-height:36px}.tools input{width:100%;min-width:0;accent-color:#9dc1d4;touch-action:none}.tools output{text-align:right;font-variant-numeric:tabular-nums}.tools .marks{font-variant-numeric:tabular-nums;color:#a9aaae}.tools .reset{width:100%;margin-top:8px}
+.root.tools-open .mid{opacity:0;pointer-events:none}
+.speeds{max-height:var(--panel-room,0px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+@media (orientation:landscape) and (min-width:600px){.tools{width:min(560px,calc(100% - 24px))}.tools .color-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.tools .slider{grid-template-columns:minmax(56px,72px) minmax(0,1fr) 38px;min-height:34px}.tools .reset{margin-top:4px}.tools .actions{margin-bottom:4px}.tools .tool-scroll{padding:6px 10px}.tools .tool-head{padding:4px}}
+@media (max-height:350px){.tools button{height:32px}.tools .slider{min-height:32px}.tools .tool-scroll{padding-top:4px;padding-bottom:4px}}
 .row .grow{min-width:0}
 @media (max-width:380px){.row .time{font-size:11px;max-width:94px;overflow:hidden;text-overflow:ellipsis}.row button{flex-shrink:0}}
 @media (max-width:480px){.bar{padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}.row{gap:0}.row button{min-width:36px}.row .speed{padding:0 3px}.row .time{padding:0 3px;font-size:12px}.row svg{width:24px;height:24px}}
 @media (max-width:340px){.row button{min-width:32px}.row .speed{padding:0 1px}.row .time{font-size:11px;padding:0 2px}.row svg{width:22px;height:22px}}
-.speeds{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(76px,calc(env(safe-area-inset-bottom) + 64px));display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:min(92vw,560px);padding:8px;border-radius:14px;background:rgba(20,22,26,.94);box-shadow:0 8px 30px rgba(0,0,0,.5);transform-origin:bottom right;transition:opacity .16s,transform .16s}
+.speeds{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:var(--panel-bottom,108px);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:min(92vw,560px);padding:8px;border-radius:14px;background:rgba(20,22,26,.94);box-shadow:0 8px 30px rgba(0,0,0,.5);transform-origin:bottom right;transition:opacity .16s,transform .16s}
 .speeds.closed{opacity:0;transform:scale(.94) translateY(6px);pointer-events:none}
 .speeds button{min-width:58px;height:40px;border-radius:10px;font-weight:600;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.08)}
 .speeds button.on{background:#9dc1d4;color:#10212a}
@@ -294,7 +299,7 @@ function startFullscreenControls(opts = {}) {
     const playBtn = btn('pause', tr('Odtwórz lub wstrzymaj'), toggle),
       bigPlay = btn('pause', tr('Odtwórz lub wstrzymaj'), toggle, 'big'),
       time = el('span', 'time'),
-      speedBtn = btn('1×', tr('Szybkość odtwarzania'), () => {tools.hidden=true;speeds.classList.toggle('closed');}, 'speed'),
+      speedBtn = btn('1×', tr('Szybkość odtwarzania'), () => {setToolsOpen(false);speeds.classList.toggle('closed');}, 'speed'),
       speeds = el('div', 'speeds closed');
     const rotateBtn=btn('rotate',tr('Obróć wideo o 90°'),rotateVideo,'rotate');
     rotateBtn.setAttribute('aria-pressed','false');
@@ -307,11 +312,18 @@ function startFullscreenControls(opts = {}) {
     }
     function rotateVideo(){angle=(angle+90)%360;geometry();speeds.classList.add('closed');}
     const tools=el('div','tools');tools.hidden=true;
-    const toolsBtn=btn('adjust',tr('Ustawienia wideo'),()=>{tools.hidden=!tools.hidden;speeds.classList.add('closed');},'adjust');
+    const toolsBtn=btn('adjust',tr('Ustawienia wideo'),()=>{setToolsOpen(tools.hidden);speeds.classList.add('closed');},'adjust');
+    function setToolsOpen(open){tools.hidden=!open;root.classList.toggle('tools-open',open);updateTools();if(open)layoutPanels();}
+    const loopBody=el('div','loop-body'),pictureBody=el('div','picture-body');pictureBody.hidden=true;
+    const toolScroll=el('div','tool-scroll',loopBody,pictureBody);
+    const loopTab=btn(tr('Pętla'),tr('Pętla'),()=>selectTool('loop'),'tool-tab loop-tab on');
+    const pictureTab=btn(tr('Obraz'),tr('Obraz'),()=>selectTool('picture'),'tool-tab picture-tab');
+    const closeTools=btn('×',tr('Zamknij'),()=>setToolsOpen(false),'tool-close');
+    function selectTool(which){const pic=which==='picture';loopBody.hidden=pic;pictureBody.hidden=!pic;loopTab.classList.toggle('on',!pic);pictureTab.classList.toggle('on',pic);loopTab.setAttribute('aria-pressed',String(!pic));pictureTab.setAttribute('aria-pressed',String(pic));toolScroll.scrollTop=0;}
     const loopOff=btn(tr('Wyłącz'),tr('Wyłącz pętlę'),()=>setLoop('off'),'loop-off');
     const loopAll=btn(tr('Cały film'),tr('Zapętl cały film'),()=>setLoop('all'),'loop-all');
-    const markA=btn('A',tr('Ustaw punkt A'),()=>{pointA=video.currentTime;pointB=null;setLoop('off');},'mark-a');
-    const markB=btn('B',tr('Ustaw punkt B'),()=>{if(validSegment(pointA,video.currentTime,video.duration)){pointB=video.currentTime;setLoop('ab');video.currentTime=pointA;}},'mark-b');
+    const markA=btn(tr('Ustaw A'),tr('Ustaw punkt A'),()=>{pointA=video.currentTime;pointB=null;setLoop('off');},'mark-a');
+    const markB=btn(tr('Ustaw B'),tr('Ustaw punkt B'),()=>{if(validSegment(pointA,video.currentTime,video.duration)){pointB=video.currentTime;setLoop('ab');video.currentTime=pointA;}},'mark-b');
     const marks=el('div','marks');
     const flipBtn=btn(tr('Odbicie poziome'),tr('Odbicie poziome'),()=>{flipped=!flipped;geometry();},'flip');
     const sliders=[];
@@ -322,9 +334,11 @@ function startFullscreenControls(opts = {}) {
       sliders.push({input,out,def,unit});
     }
     const reset=btn(tr('Reset obrazu'),tr('Reset obrazu'),()=>{angle=0;flipped=false;geometry();colors.reset();for(const x of sliders){x.input.value=x.def;x.out.textContent=x.def+x.unit;}updateTools();},'reset');
-    tools.append(el('h3','',tr('Pętla')),el('div','actions',loopOff,loopAll,markA,markB),marks,el('h3','section',tr('Obraz')),el('div','actions',flipBtn));
-    for(let i=0;i<sliders.length;i++){const x=sliders[i];tools.append(el('label','slider',tr(['Jasność','Kontrast','Nasycenie','Odcień'][i]),x.input,x.out));}
-    tools.append(reset);
+    loopBody.append(el('div','actions',loopOff,loopAll,markA,markB),marks);
+    const colorGrid=el('div','color-grid');
+    for(let i=0;i<sliders.length;i++){const x=sliders[i];colorGrid.append(el('label','slider',tr(['Jasność','Kontrast','Nasycenie','Odcień'][i]),x.input,x.out));}
+    pictureBody.append(el('div','actions',flipBtn),colorGrid,reset);
+    tools.append(el('div','tool-head',loopTab,pictureTab,closeTools),toolScroll);selectTool('loop');
     function setLoop(mode){
       if(mode==='ab'&&!validSegment(pointA,pointB,video.duration))return;
       if(mode==='all'&&!(Number.isFinite(video.duration)&&video.duration>0))return;
@@ -381,9 +395,19 @@ function startFullscreenControls(opts = {}) {
     };
     const volBox = levelBox('r'),
       lightBox = levelBox('l');
-    const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, el('div', 'bar', seek, row), speeds, tools, hud, volBox.box, lightBox.box);
+    const bar=el('div','bar',seek,row);
+    const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, bar, speeds, tools, hud, volBox.box, lightBox.box);
     shadow.append(style, root);
     parent.append(host);
+    // Reserve the entire seek/control bar plus a real gap. Use its actual rectangle,
+    // not viewport orientation assumptions, so browser chrome/insets/zoom are respected.
+    function layoutPanels(){
+      const viewport=root.getBoundingClientRect(),controls=bar.getBoundingClientRect();
+      const available=Math.max(0,controls.top-viewport.top-16);
+      root.style.setProperty('--panel-bottom',Math.max(0,viewport.bottom-controls.top+8)+'px');
+      root.style.setProperty('--panel-room',available+'px');
+    }
+    const panelResize=new ResizeObserver(layoutPanels);panelResize.observe(root);panelResize.observe(bar);layoutPanels();
     // stays the last child, above whatever the page adds to its player
     const raise = () => {
       if (host.parentNode !== parent || parent.lastElementChild !== host) parent.append(host);
@@ -637,7 +661,7 @@ function startFullscreenControls(opts = {}) {
         return;
       }
       if (e.target !== root && !e.target.classList?.contains('mid')) return;
-      if(!tools.hidden){tools.hidden=true;return poke();}
+      if(!tools.hidden){setToolsOpen(false);return poke();}
       if (!speeds.classList.contains('closed')) {
         speeds.classList.add('closed');
         return poke();
@@ -710,11 +734,11 @@ function startFullscreenControls(opts = {}) {
       video,
       parent,
       raise,
-      fit(){fitted?.refresh();},
+      fit(){fitted?.refresh();layoutPanels();},
       destroy() {
         clearInterval(loopTimer);if(loopApplied!==null&&video.loop===loopApplied)video.loop=loopOriginal;
         colors.restore();fitted?.restore();
-        keeper.disconnect();
+        panelResize.disconnect();keeper.disconnect();
         clearTimeout(hideTimer);
         clearTimeout(tapTimer);
         clearTimeout(levelTimer);

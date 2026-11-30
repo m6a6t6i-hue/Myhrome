@@ -331,7 +331,7 @@
   "Skopiuj zapisane hasło": "Copy saved password",
   "Sprawdzam aktualizację modułu": "Checking for a module update",
   "Sprawdź adres i połączenie z internetem.": "Check the address and your internet connection.",
-  "Strona": "Website",
+  "Strona": "Page",
   "Strona chce użyć ": "The site wants to use ",
   "Strona chce znać Twoją lokalizację.": "The site wants to know your location.",
   "Strona jest przeciążona albo połączenie jest bardzo wolne.": "The site is overloaded or the connection is very slow.",
@@ -869,5 +869,8 @@
   "Zezwól na instalowanie aplikacji": "Allow app installation",
   "W ustawieniach Androida zezwól Myhrome na instalowanie aplikacji. Potem wróć tutaj.": "Allow Myhrome to install apps in Android settings, then return here.",
   "Nie udzielono zgody na instalację.": "Installation permission was not granted.",
-  "Nie można uruchomić instalatora. Otwórz APK w folderze Pobrane / Myhrome.": "Could not launch the installer. Open the APK in Downloads / Myhrome."
+  "Nie można uruchomić instalatora. Otwórz APK w folderze Pobrane / Myhrome.": "Could not launch the installer. Open the APK in Downloads / Myhrome.",
+  "Ustaw A": "Set A",
+  "Ustaw B": "Set B",
+  "Formularze": "Forms"
 }

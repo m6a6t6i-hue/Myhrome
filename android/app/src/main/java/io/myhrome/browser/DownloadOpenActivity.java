@@ -1,7 +1,6 @@
 package io.myhrome.browser;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.database.Cursor;
@@ -29,17 +28,11 @@ public final class DownloadOpenActivity extends Activity {
         if(state!=null){waitingPermission=state.getBoolean("waitingPermission");waitingInstaller=state.getBoolean("waitingInstaller");}
         if(waitingPermission||waitingInstaller)return;
         if(DownloadOpenPolicy.isApk(name,type)){
-            new AlertDialog.Builder(this).setTitle(L.t("Zainstalować aplikację?"))
-                .setMessage(name+"\n\n"+L.t("Instaluj tylko aplikacje z zaufanych źródeł."))
-                .setNegativeButton(L.t("Anuluj"),(d,w)->finish())
-                .setPositiveButton(L.t("Instaluj"),(d,w)->install())
-                .setOnCancelListener(d->finish()).show();
+            android.app.Dialog dialog=AppDialogs.message(this,AppDialogs.dark(this),L.t("Zainstalować aplikację?"),name+"\n\n"+L.t("Instaluj tylko aplikacje z zaufanych źródeł."),L.t("Instaluj"),this::install,L.t("Anuluj"),this::finish);
+            dialog.setOnCancelListener(d->finish());
         }else if(ThreatRules.risky(name,type)){
-            new AlertDialog.Builder(this).setTitle(L.t("Otworzyć plik?"))
-                .setMessage(name+"\n\n"+L.t("Otwieraj tylko pliki z zaufanego źródła."))
-                .setNegativeButton(L.t("Anuluj"),(d,w)->finish())
-                .setPositiveButton(L.t("Otwórz"),(d,w)->open())
-                .setOnCancelListener(d->finish()).show();
+            android.app.Dialog dialog=AppDialogs.message(this,AppDialogs.dark(this),L.t("Otworzyć plik?"),name+"\n\n"+L.t("Otwieraj tylko pliki z zaufanego źródła."),L.t("Otwórz"),this::open,L.t("Anuluj"),this::finish);
+            dialog.setOnCancelListener(d->finish());
         }else open();
     }
     private boolean readFile(){
@@ -61,21 +54,19 @@ public final class DownloadOpenActivity extends Activity {
         super.onSaveInstanceState(state);
     }
     private Intent fileIntent(String action){
-        return new Intent(action).setDataAndType(uri,type)
-            .setClipData(ClipData.newRawUri("Myhrome download",uri))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent intent=new Intent(action).setDataAndType(uri,type);
+        intent.setClipData(ClipData.newRawUri("Myhrome download",uri));
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return intent;
     }
     private void install(){
         if(!readFile()||!DownloadOpenPolicy.isApk(name,type)){unavailable();return;}
         try{
             if(!getPackageManager().canRequestPackageInstalls()){
-                new AlertDialog.Builder(this).setTitle(L.t("Zezwól na instalowanie aplikacji"))
-                    .setMessage(L.t("W ustawieniach Androida zezwól Myhrome na instalowanie aplikacji. Potem wróć tutaj."))
-                    .setNegativeButton(L.t("Anuluj"),(d,w)->finish())
-                    .setPositiveButton(L.t("Ustawienia"),(d,w)->{
+                android.app.Dialog dialog=AppDialogs.message(this,AppDialogs.dark(this),L.t("Zezwól na instalowanie aplikacji"),L.t("W ustawieniach Androida zezwól Myhrome na instalowanie aplikacji. Potem wróć tutaj."),L.t("Ustawienia"),()->{
                         try{waitingPermission=true;startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),INSTALL_PERMISSION);}
                         catch(Exception e){waitingPermission=false;installError();}
-                    }).setOnCancelListener(d->finish()).show();return;
+                    },L.t("Anuluj"),this::finish);dialog.setOnCancelListener(d->finish());return;
             }
             waitingInstaller=true;
             startActivityForResult(fileIntent(Intent.ACTION_VIEW).putExtra(Intent.EXTRA_RETURN_RESULT,true),INSTALL_RESULT);

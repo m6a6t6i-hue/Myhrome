@@ -253,14 +253,14 @@ public class MainActivity extends Activity {
     void translatePage(Tab t){
         if(t==null||current!=t||!tabs.contains(t)||!MediaRules.http(t.url))return;
         final String source=t.url;String[] labels=new String[TranslationPolicy.LABELS.length];for(int i=0;i<labels.length;i++)labels[i]=L.t(TranslationPolicy.LABELS[i]);
-        new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Przetłumacz stronę")).setItems(labels,(d,w)->{
+        AppDialogs.choose(this,dark,L.t("Przetłumacz stronę"),labels,-1,w->{
             if(current!=t||!tabs.contains(t)||!source.equals(t.url))return;
             final String target=TranslationPolicy.url(source,TranslationPolicy.CODES[w]);if(target==null){toast(L.t("Nie można przetłumaczyć tego adresu."));return;}
-            new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Otworzyć tłumaczenie w nowej karcie?")).setMessage(L.t("Adres strony wraz z parametrami zapytania zostanie przekazany do Google Translate. Nie tłumacz w ten sposób poufnych stron.")).setNegativeButton(L.t("Anuluj"),null).setPositiveButton(L.t("Przetłumacz"),(dd,ww)->{
+            AppDialogs.message(this,dark,L.t("Otworzyć tłumaczenie w nowej karcie?"),L.t("Adres strony wraz z parametrami zapytania zostanie przekazany do Google Translate. Nie tłumacz w ten sposób poufnych stron."),L.t("Przetłumacz"),()->{
                 if(current!=t||!tabs.contains(t)||!source.equals(t.url)||!libraryReady())return;
                 if(tabs.size()>=24){toast(L.t("Możesz otworzyć do 24 kart"));return;}Tab translated=createTab(true,t.priv);translated.url=target;select(translated);navigate(translated,target);
-            }).show();
-        }).show();
+            },L.t("Anuluj"),null);
+        });
     }
     // --- printing: the page as PDF from Gecko, handed to Android's print service (printers, Save as PDF) ------
     Tab offlinePdfTab;String offlinePdfUrl;long offlinePdfEpoch;
@@ -353,7 +353,7 @@ public class MainActivity extends Activity {
         LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(54));row.setPadding(dp(16),dp(10),dp(14),dp(10));ripple(row);
         LinearLayout text=vertical();text.addView(label(title,15,TEXT));if(hint!=null&&!hint.isEmpty()){TextView h=label(hint,12,MUTED);h.setPadding(0,dp(2),dp(8),0);text.addView(h);}row.addView(text,new LinearLayout.LayoutParams(0,-2,1));card.addView(row,new LinearLayout.LayoutParams(-1,-2));return row;}
     void valueRow(LinearLayout card,String title,String hint,String value,Runnable run){LinearLayout row=baseRow(card,title,hint);if(value!=null){TextView v=label(value,14,MUTED);v.setSingleLine(true);row.addView(v);}TextView arrow=label("›",20,MUTED);arrow.setPadding(dp(8),0,0,dp(2));row.addView(arrow);row.setOnClickListener(x->run.run());}
-    void choiceRow(LinearLayout card,String title,String[] options,int selected,java.util.function.IntConsumer pick){valueRow(card,title,null,options[Math.max(0,Math.min(options.length-1,selected))],()->new AlertDialog.Builder(this,dialogTheme()).setTitle(title).setSingleChoiceItems(options,selected,(d,i)->{d.dismiss();if(i!=selected)pick.accept(i);}).show());}
+    void choiceRow(LinearLayout card,String title,String[] options,int selected,java.util.function.IntConsumer pick){valueRow(card,title,null,options[Math.max(0,Math.min(options.length-1,selected))],()->AppDialogs.choose(this,dark,title,options,selected,i->{if(i!=selected)pick.accept(i);}));}
     void switchRow(LinearLayout card,String title,String hint,boolean on,java.util.function.Consumer<Boolean> change){LinearLayout row=baseRow(card,title,hint);Switch sw=new Switch(this);sw.setChecked(on);sw.setClickable(false);sw.setFocusable(false);
         int[][] st={{android.R.attr.state_checked},{}};sw.setThumbTintList(new android.content.res.ColorStateList(st,new int[]{ACCENT,dark?0xffb0b2b6:0xffffffff}));sw.setTrackTintList(new android.content.res.ColorStateList(st,new int[]{(ACCENT&0x00ffffff)|0x66000000,dark?0xff4a4c50:0xffc5cad0}));row.addView(sw);
         row.setOnClickListener(x->{sw.setChecked(!sw.isChecked());change.accept(sw.isChecked());});}
@@ -560,16 +560,16 @@ public class MainActivity extends Activity {
         if(!MediaRules.http(url))return;
         final boolean[] accepted={false};String mime=response==null?null:DownloadFilename.header(response.headers,"Content-Type");
         boolean apk=DownloadOpenPolicy.isApk(name,mime),risky=ThreatRules.risky(name,mime);
-        LinearLayout body=vertical();body.setPadding(dp(24),dp(10),dp(24),dp(8));
+        final String referer=t.url;LinearLayout body=vertical();
         TextView file=label(name,16,TEXT);file.setTextIsSelectable(true);body.addView(file);
         TextView destination=label(L.t("Zapis do:")+" "+L.t("Pobrane")+"/Myhrome",13,MUTED);destination.setPadding(0,dp(8),0,0);body.addView(destination);
         if(risky){TextView warning=label(apk?L.t("Instaluj tylko aplikacje z zaufanych źródeł."):L.t("Pobieraj takie pliki tylko z zaufanych źródeł."),14,TEXT);warning.setPadding(0,dp(12),0,0);body.addView(warning);}
         if("stream".equals(kind)){TextView format=label(L.t("Format zapisu: MP4"),13,MUTED);format.setPadding(0,dp(8),0,0);body.addView(format);}
-        ScrollView content=new ScrollView(this);content.addView(body);
-        AlertDialog.Builder builder=new AlertDialog.Builder(this,dialogTheme()).setTitle(apk?L.t("Pobrać aplikację?"):L.t("Pobrać plik?")).setView(content)
-            .setPositiveButton(L.t("Pobierz"),(d,i)->{accepted[0]=true;download(url,t.url,name,kind,"original",response);}).setNegativeButton(L.t("Anuluj"),null);
-        if(!risky&&("video".equals(kind)||"stream".equals(kind)))builder.setNeutralButton(L.t("Tylko audio"),(d,i)->{accepted[0]=true;download(url,t.url,name,kind,"audio",response);});
-        AlertDialog dialog=builder.create();dialog.setOnDismissListener(d->{if(!accepted[0]&&response!=null&&response.body!=null)try{response.body.close();}catch(Exception ignored){}});dialog.show();
+        boolean audioOption=!risky&&("video".equals(kind)||"stream".equals(kind));
+        Dialog dialog=AppDialogs.show(this,dark,apk?L.t("Pobrać aplikację?"):L.t("Pobrać plik?"),body,
+            L.t("Pobierz"),()->{accepted[0]=true;download(url,referer,name,kind,"original",response);},
+            L.t("Anuluj"),null,audioOption?L.t("Tylko audio"):null,()->{accepted[0]=true;download(url,referer,name,kind,"audio",response);});
+        dialog.setOnDismissListener(d->{if(!accepted[0]&&response!=null&&response.body!=null)try{response.body.close();}catch(Exception ignored){}});
     }
     void download(String url,String referer,String name,String kind,String mode,WebResponse response){download(url,referer,name,kind,mode,response,null);}
     void download(String url,String referer,String name,String kind,String mode,WebResponse response,String variant){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},82);DownloadService.enqueue(this,url,referer,name,kind,mode,response,variant);toast(L.t("Dodano do pobierania"));}
@@ -578,7 +578,7 @@ public class MainActivity extends Activity {
         LinkedHashSet<String> set=new LinkedHashSet<>();for(int i=0;i<input.length()&&set.size()<16;i++){String u=input.optString(i);if(MediaRules.http(u))set.add(u);}if(set.isEmpty())return;
         if(t.priv){ArrayList<String> urls=new ArrayList<>(set);String[] labels=new String[urls.size()];for(int i=0;i<labels.length;i++)labels[i]=MediaRules.filename(urls.get(i))+" · "+Uri.parse(urls.get(i)).getHost();String page=t.url;new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Wybierz strumień:")).setItems(labels,(x,w)->{if(current==t&&Objects.equals(page,t.url))download(urls.get(w),ref,MediaRules.filename(urls.get(w)),"stream",data.optBoolean("only")||data.optBoolean("audio")?"audio":"original",null);}).setNegativeButton(L.t("Anuluj"),null).show();return;}
         if(streamPicker!=null)streamPicker.dismiss();int generation=++streamPickerGeneration;String page=t.url;boolean only=data.optBoolean("only"),audio=data.optBoolean("audio");
-        AlertDialog loading=new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Pobierz wideo")).setMessage(L.t("Sprawdzam dostępne jakości…")).setNegativeButton(L.t("Anuluj"),null).create();streamPicker=loading;loading.show();
+        Dialog loading=AppDialogs.message(this,dark,L.t("Pobierz wideo"),L.t("Sprawdzam dostępne jakości…"),null,null,L.t("Anuluj"),null);streamPicker=loading;
         new Thread(()->{List<HlsCatalog.Manifest> roots;try{roots=StreamInspector.inspectAll(getApplicationContext(),new ArrayList<>(set),ref);}catch(Exception e){roots=new ArrayList<>();for(String url:set)roots.add(HlsCatalog.parse(url,null));}final List<HlsCatalog.Manifest> results=roots;
             main.post(()->{if(isDestroyed()||generation!=streamPickerGeneration||!loading.isShowing())return;loading.dismiss();if(current!=t||!Objects.equals(page,t.url))return;showStreamRoots(t,ref,results,only,audio,generation,page);});
         },"Myhrome stream inspection").start();
@@ -586,7 +586,7 @@ public class MainActivity extends Activity {
     void showStreamRoots(Tab t,String ref,List<HlsCatalog.Manifest> roots,boolean only,boolean audio,int generation,String page){
         if(roots.isEmpty())return;String[] labels=new String[roots.size()];for(int i=0;i<labels.length;i++){HlsCatalog.Manifest m=roots.get(i);if(m.master&&!m.variants.isEmpty()){HlsCatalog.Variant v=HlsCatalog.select(m,null,only||audio);labels[i]=L.t("Wideo")+" "+(i+1)+(v!=null&&v.height>0?" · "+quality(v):"")+" · "+m.variants.size()+" "+L.t("wariantów");}else labels[i]=(m.live?L.t("Transmisja na żywo"):L.t("Strumień")+" "+(i+1))+" · "+MediaRules.filename(m.url)+" · "+Uri.parse(m.url).getHost();}
         if(roots.size()==1){showStreamQuality(t,ref,roots.get(0),only,audio,generation,page,1);return;}
-        AlertDialog d=new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Wybierz materiał")).setItems(labels,(x,w)->showStreamQuality(t,ref,roots.get(w),only,audio,generation,page,w+1)).setNegativeButton(L.t("Anuluj"),null).create();streamPicker=d;d.show();
+        streamPicker=AppDialogs.choose(this,dark,L.t("Wybierz materiał"),labels,-1,w->showStreamQuality(t,ref,roots.get(w),only,audio,generation,page,w+1));
     }
     String quality(HlsCatalog.Variant v){String label=v.height>0?(v.width>0?v.width+"×"+v.height:v.height+"p"):L.t("Rozdzielczość nieznana");if(v.fps>0)label+=" · "+String.format(Locale.ROOT,v.fps==Math.rint(v.fps)?"%.0f FPS":"%.2f FPS",v.fps);if(v.bandwidth>0)label+=" · "+String.format(Locale.ROOT,"%.1f Mb/s",v.bandwidth/1000000.0);return label;}
     void showStreamQuality(Tab t,String ref,HlsCatalog.Manifest m,boolean only,boolean audio,int generation,String page,int number){
@@ -594,9 +594,9 @@ public class MainActivity extends Activity {
         if(m.live){new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Transmisja na żywo")).setMessage(L.t("Transmisję na żywo można nagrać.")).setPositiveButton("OK",null).show();return;}
         ArrayList<HlsCatalog.Variant> variants=new ArrayList<>();for(HlsCatalog.Variant v:m.variants)if(!v.audioOnly())variants.add(v);
         ArrayList<String> labels=new ArrayList<>();labels.add(only||audio?L.t("Pobierz dźwięk"):variants.isEmpty()?L.t("Pobierz wideo"):L.t("Najlepsza dostępna jakość"));if(!only&&!audio){for(HlsCatalog.Variant v:variants)labels.add(quality(v));labels.add(L.t("Tylko audio"));}
-        AlertDialog d=new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Pobierz wideo")).setItems(labels.toArray(new String[0]),(x,w)->{if(current!=t||!Objects.equals(page,t.url)||generation!=streamPickerGeneration)return;
+        Dialog d=AppDialogs.choose(this,dark,L.t("Pobierz wideo"),labels.toArray(new String[0]),-1,w->{if(current!=t||!Objects.equals(page,t.url)||generation!=streamPickerGeneration)return;
             boolean sound=only||audio||w==labels.size()-1&&w>0;String variant=!sound&&w>0?variants.get(w-1).url:null;String name=t.title!=null&&!t.title.trim().isEmpty()?t.title.trim():L.t("wideo");if(number>1)name+=" - "+number;download(m.url,ref,name,"stream",sound?"audio":"original",null,variant);
-        }).setNegativeButton(L.t("Anuluj"),null).create();streamPicker=d;d.show();
+        });streamPicker=d;
     }
     Dialog downloadsDialog;
     static final class DownloadRow {TextView name,detail;ProgressBar bar;TextView cancel;}
@@ -692,14 +692,18 @@ public class MainActivity extends Activity {
     }
     void showPageTools(Tab t){
         if(t!=current||!MediaRules.http(t.url))return;
-        final String url=t.url;ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
-        labels.add(L.t("Tryb czytania"));actions.add(()->{for(WebExtension.Port p:new ArrayList<>(t.ports))try{p.postMessage(new JSONObject().put("type","reader"));}catch(Exception ignored){}});
-        labels.add(L.t("Przetłumacz stronę"));actions.add(()->translatePage(t));
-        labels.add(L.t("Pobierz wideo i audio"));actions.add(this::showMedia);
-        labels.add(L.t("Drukuj lub zapisz PDF"));actions.add(()->printPage(t));
-        if(!t.priv){labels.add(L.t("Zapisz stronę offline (PDF)"));actions.add(()->saveOfflinePdf(t));if(url.startsWith("https:")){labels.add(L.t("Uzupełnij formularz"));actions.add(this::fillCurrentForm);}}
-        labels.add(L.t("Wersja na komputer")+(t.desktop?" ✓":""));actions.add(()->desktopMode(t,!t.desktop));
-        new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Narzędzia strony")).setItems(labels.toArray(new String[0]),(d,i)->{if(current==t&&url.equals(t.url))actions.get(i).run();}).setNegativeButton(L.t("Zamknij"),null).show();
+        final String url=t.url;LinearLayout list=vertical();Dialog dialog=sheet(L.t("Narzędzia strony"),list,0);
+        Runnable valid=()->dialog.dismiss();
+        java.util.function.Consumer<Runnable> run=action->{if(current!=t||!tabs.contains(t)||!url.equals(t.url)){dialog.dismiss();return;}valid.run();action.run();};
+        LinearLayout reading=section(list,L.t("Strona"));
+        valueRow(reading,L.t("Tryb czytania"),null,null,()->run.accept(()->{for(WebExtension.Port p:new ArrayList<>(t.ports))try{p.postMessage(new JSONObject().put("type","reader"));}catch(Exception ignored){}}));
+        valueRow(reading,L.t("Przetłumacz stronę"),null,null,()->run.accept(()->translatePage(t)));
+        switchRow(reading,L.t("Wersja na komputer"),null,t.desktop,on->run.accept(()->desktopMode(t,on)));
+        LinearLayout files=section(list,L.t("Pobieranie"));
+        valueRow(files,L.t("Pobierz wideo i audio"),null,null,()->run.accept(this::showMedia));
+        valueRow(files,L.t("Drukuj lub zapisz PDF"),null,null,()->run.accept(()->printPage(t)));
+        if(!t.priv)valueRow(files,L.t("Zapisz stronę offline (PDF)"),null,null,()->run.accept(()->saveOfflinePdf(t)));
+        if(!t.priv&&url.startsWith("https:")){LinearLayout forms=section(list,L.t("Formularze"));valueRow(forms,L.t("Uzupełnij formularz"),null,null,()->run.accept(this::fillCurrentForm));}
     }
     void strictFormAuth(String reason,Runnable run){
         if(!secureDevice()||authenticating){toast(L.t("Nie potwierdzono tożsamości."));return;}authenticating=true;
@@ -741,7 +745,7 @@ public class MainActivity extends Activity {
     private boolean updateChecking,updateResumed;
     private UpdateCheck.Result pendingUpdate;
     private Dialog pendingUpdateParent;
-    private AlertDialog updateDialog;
+    private Dialog updateDialog;
     String installedVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "";}}
     void checkUpdates(boolean manual,Dialog parent){
         if(isFinishing()||isDestroyed()||updateChecking||(updateDialog!=null&&updateDialog.isShowing()))return;
@@ -763,9 +767,8 @@ public class MainActivity extends Activity {
         UpdateCheck.Result r=pendingUpdate;Dialog parent=pendingUpdateParent;
         if(!hasWindowFocus()&&(parent==null||!parent.isShowing()))return;
         pendingUpdate=null;pendingUpdateParent=null;
-        updateDialog=new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Dostępna jest nowa wersja")).setMessage(installedVersion()+" → "+r.version)
-            .setNegativeButton(L.t("Później"),null).setPositiveButton(L.t("Przejdź do pobrania"),(d,w)->{if(parent!=null&&parent.isShowing())parent.dismiss();if(r.url!=null)newTab(r.url);}).create();
-        updateDialog.setOnDismissListener(d->updateDialog=null);updateDialog.show();
+        updateDialog=AppDialogs.message(this,dark,L.t("Dostępna jest nowa wersja"),installedVersion()+" → "+r.version,L.t("Pobierz"),()->{if(parent!=null&&parent.isShowing())parent.dismiss();if(r.url!=null)newTab(r.url);},L.t("Później"),null);
+        updateDialog.setOnDismissListener(d->updateDialog=null);
     }
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)showPendingUpdate();}
     // About: who made it and what it is, then a live look at what the browser is using right now
@@ -971,7 +974,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Edytuj")).setView(form).setNegativeButton(L.t("Anuluj"),null).setPositiveButton(L.t("Zapisz"),(d,w)->{try{String t=title.getText().toString().trim();item.put("title",t.isEmpty()?item.optString("url"):t);ArrayList<String> parts=new ArrayList<>();for(String part:folder.getText().toString().split("/")){if(!part.trim().isEmpty()&&parts.size()<16)parts.add(part.trim());}item.put("folder",String.join("/",parts));Vault.write(prefs,"bookmarks",bookmarks.toString());update();refresh.run();}catch(Exception ignored){}}).show();
     }
     boolean backupBusy;
-    void showBackup(){if(backupBusy||!settingsReady())return;new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Kopia zapasowa")).setItems(new String[]{L.t("Utwórz kopię zapasową"),L.t("Przywróć kopię zapasową")},(d,w)->{Intent i=new Intent(w==0?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(w==0?"application/octet-stream":"*/*");if(w==0)i.putExtra(Intent.EXTRA_TITLE,"Myhrome-backup.myhb");try{startActivityForResult(i,w==0?101:102);}catch(Exception e){toast(L.t("Nie udało się otworzyć pliku."));}}).setNegativeButton(L.t("Anuluj"),null).show();}
+    void showBackup(){if(backupBusy||!settingsReady())return;AppDialogs.choose(this,dark,L.t("Kopia zapasowa"),new String[]{L.t("Utwórz kopię zapasową"),L.t("Przywróć kopię zapasową")},-1,w->{Intent i=new Intent(w==0?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(w==0?"application/octet-stream":"*/*");if(w==0)i.putExtra(Intent.EXTRA_TITLE,"Myhrome-backup.myhb");try{startActivityForResult(i,w==0?101:102);}catch(Exception e){toast(L.t("Nie udało się otworzyć pliku."));}});}
     void backupPassword(Uri uri,boolean exp){if(backupBusy||isDestroyed()||current==null||current.priv)return;LinearLayout form=vertical();form.setPadding(dp(24),dp(8),dp(24),0);EditText p=new EditText(this),again=new EditText(this);for(EditText field:new EditText[]{p,again}){field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);}
         p.setHint(L.t("Hasło kopii (min. 12 znaków)"));form.addView(p);CheckBox hist=new CheckBox(this);hist.setText(L.t("Dołącz historię"));if(exp){again.setHint(L.t("Powtórz hasło"));form.addView(again);form.addView(hist);form.addView(label(L.t("Bez hasła nie odzyskasz kopii. Hasła stron nie są zapisywane."),13,MUTED));}
         AlertDialog d=new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t(exp?"Utwórz kopię zapasową":"Przywróć kopię zapasową")).setView(form).setNegativeButton(L.t("Anuluj"),null).setPositiveButton(L.t(exp?"Zapisz kopię":"Przywróć"),null).create();if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
