@@ -16,7 +16,8 @@ Every phase must pass APK/EXE build, existing tests and platform smoke tests bef
 - 0.6.2: opt-in foreground bidirectional bookmark exchange with paired devices, local deletion suppression, no automatic history/password transfer.
 - 0.6.3: separate opt-in automatic history exchange with history-specific mutual proof, local time cutoff and suppression; clear-history disables automatic history exchange.
 - 0.6.4: explicit settings transfer (theme, search engine, animations), code verification and receiver preview; no changes to security settings.
-- 0.6.x: edit conflict resolution, QR, encrypted backups, password sync after review.
+- 0.6.5: portable password-encrypted library backup and additive restore, AES-256-GCM and PBKDF2-SHA256; history optional, no credentials.
+- 0.6.x: edit conflict resolution, QR, password sync after review.
 - 0.7: sleeping tabs, session restoration and memory/battery benchmarks; never suspend active downloads/media or dirty forms.
 - 0.8: profiles, PiP, tab groups/pinning, PDF viewer, PWA support, DNS over HTTPS where platform permits, constrained extension compatibility after security review.
 - 0.9: site compatibility, accessibility, offline/error conditions, long-running tests and signed installers.

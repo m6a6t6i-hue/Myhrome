@@ -45,6 +45,7 @@ const pairing=require("./pairing.cjs");
 const autoSync=require("./auto-sync.cjs");
 const autoHistory=require("./auto-history.cjs");
 const settingsTransfer=require("./settings-transfer.cjs");
+const backupCrypto=require("./backup-crypto.cjs"),backupLibrary=require("./backup-library.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
 const passwordImport = require("./password-import.cjs");
@@ -1059,6 +1060,10 @@ async function command(event, cmd, arg) {
       return managePairs();
     case "settings-transfer":
       return sendSettings();
+    case "backup-export":
+      return backupFile(true,arg);
+    case "backup-import":
+      return backupFile(false,arg);
     case "library-auto-history": {
       if(arg!==true){store.autoHistory=false;saveNow();push();break;}
       if(vaultReadFailed||store.autoHistoryUnsafe||!safeStorage.isEncryptionAvailable())throw Error(tr("Automatyczna synchronizacja niedostępna."));
@@ -1126,7 +1131,7 @@ async function command(event, cmd, arg) {
       break;
     case "panel":
       if (arg === "passwords" && panel !== "passwords" && !(await unlock(tr("Pokaż zapisane hasła")))) throw Error(tr("Nie potwierdzono tożsamości."));
-      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about", "sync", "form-profile"].includes(arg) ? arg : "";
+      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about", "sync", "form-profile","backup"].includes(arg) ? arg : "";
       layout();
       push();
       break;
@@ -1947,6 +1952,21 @@ function receiveLibrary(link,offer){
   try{const merged=librarySync.merge(store,msg,c);if(!safeStorage.isEncryptionAvailable())throw Error();store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error();}push();if(offer.kind===pairing.PAIR)pairStore().put(link.peer,link.pairSecret(),c);link.send({t:"library-ack",added:merged.added,paired:offer.kind===pairing.PAIR});status(tr("Synchronizacja zakończona. Dodano: ")+merged.added);}catch{link.send({t:"library-error"});}finally{clearTimeout(timer);link.close();}
  });
 }
+let backupBusy=false;
+async function backupFile(exporting,arg){if(backupBusy||panel!=="backup"||!settingsReady())return false;backupBusy=true;
+ try{const pass=arg?.password;backupCrypto.password(pass).fill(0);if(exporting&&pass!==arg?.confirmation)throw Error();
+  if(await hello(tr("Kopia zapasowa"))!=="ok"||panel!=="backup"||!settingsReady())return false;
+  if(exporting){const data=await backupCrypto.encrypt(backupLibrary.pack(store,arg.history===true),pass);if(panel!=="backup"||!settingsReady())return false;
+   const picked=await dialog.showSaveDialog(win,{title:tr("Utwórz kopię zapasową"),defaultPath:"Myhrome-backup.myhb",filters:[{name:"Myhrome Backup",extensions:["myhb"]}]});if(picked.canceled||!picked.filePath||panel!=="backup"||!settingsReady())return false;
+   const tmp=picked.filePath+"."+require("node:crypto").randomUUID()+".tmp";try{await fs.promises.writeFile(tmp,data,{flag:"wx",mode:0o600});await fs.promises.rename(tmp,picked.filePath);}finally{await fs.promises.rm(tmp,{force:true}).catch(()=>{});}
+   status(tr("Kopia zapisana"));return true;
+  }
+  const picked=await dialog.showOpenDialog(win,{title:tr("Przywróć kopię zapasową"),properties:["openFile"],filters:[{name:"Myhrome Backup",extensions:["myhb"]}]});if(picked.canceled||!picked.filePaths[0]||panel!=="backup"||!settingsReady())return false;
+  const fd=await fs.promises.open(picked.filePaths[0],"r");let raw;try{const buffer=Buffer.alloc(backupCrypto.MAX_FILE+1);let n=0;while(n<buffer.length){const r=await fd.read(buffer,n,buffer.length-n,null);if(!r.bytesRead)break;n+=r.bytesRead;}raw=buffer.subarray(0,n);}finally{await fd.close();}
+  const data=backupLibrary.unpack(await backupCrypto.decrypt(raw,pass));if(panel!=="backup"||!settingsReady())return false;
+  const r=await dialog.showMessageBox(win,{type:"question",title:tr("Przywróć kopię zapasową"),message:tr("Zakładki")+": "+data.bookmarks.length+"\n"+tr("Historia")+": "+(data.history?.length||0),detail:tr("Istniejące dane pozostaną bez zmian. Dodane zostaną brakujące wpisy w ramach limitów."),buttons:[tr("Anuluj"),tr("Przywróć")],defaultId:0,cancelId:0});if(r.response!==1||panel!=="backup"||!settingsReady())return false;
+  const oldB=store.bookmarks,oldH=store.history,next=backupLibrary.merge(store,data);store.bookmarks=next.bookmarks;store.history=next.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error();}push();status(tr("Przywrócono wpisy: ")+next.added);return true;
+ }catch{status(tr("Nie udało się wykonać kopii. Sprawdź hasło i plik."));return false;}finally{backupBusy=false;}}
 function settingsReady(){return !!win&&!win.isDestroyed()&&win.isVisible()&&!win.isMinimized()&&!tab()?.priv&&!vaultReadFailed&&safeStorage.isEncryptionAvailable();}
 function settingsDescription(p){return tr("Motyw")+": "+tr({system:"Jak w systemie",light:"Jasny",dark:"Ciemny"}[p.theme])+"\n"+tr("Wyszukiwarka")+": "+p.engine+"\n"+tr("Animacje")+": "+tr(p.lowMotion?"Wyłączone":"Włączone");}
 async function verifySettings(peer,code,receive){if(!settingsReady())return false;const r=await dialog.showMessageBox(win,{type:"question",title:tr("Przenieś ustawienia"),message:code,detail:(receive?tr("Odbierz dane od "):tr("Wyślij dane do "))+String(peer.name||"Myhrome").slice(0,60)+"\n"+tr("Porównaj kod na obu urządzeniach. Potwierdź tylko, jeśli jest identyczny."),buttons:[tr("Anuluj"),tr("Kod jest zgodny")],defaultId:0,cancelId:0,noLink:true});return r.response===1&&settingsReady();}

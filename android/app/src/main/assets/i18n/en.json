@@ -687,5 +687,19 @@
  "Ustawienia przeniesione": "Settings transferred",
  "Nie udało się przenieść ustawień.": "Could not transfer settings.",
  "Zastosuj": "Apply",
- "Włączone": "On"
+ "Włączone": "On",
+ "Kopia zapasowa": "Backup",
+ "Utwórz kopię zapasową": "Create backup",
+ "Przywróć kopię zapasową": "Restore backup",
+ "Kopia zapisana": "Backup saved",
+ "Przywróć": "Restore",
+ "Przywrócono wpisy: ": "Restored entries: ",
+ "Nie udało się wykonać kopii. Sprawdź hasło i plik.": "Backup operation failed. Check password and file.",
+ "Istniejące dane pozostaną bez zmian. Dodane zostaną brakujące wpisy w ramach limitów.": "Existing entries will be retained. Missing entries will be added within limits.",
+ "Hasło kopii (min. 12 znaków)": "Backup password (min. 12 characters)",
+ "Powtórz hasło": "Repeat password",
+ "Dołącz historię": "Include history",
+ "Bez hasła nie odzyskasz kopii. Hasła stron nie są zapisywane.": "You cannot recover the backup without its password. Website passwords are not included.",
+ "Hasło musi mieć co najmniej 12 znaków i oba pola muszą być zgodne.": "Use at least 12 characters; both password fields must match.",
+ "Zapisz kopię": "Save backup"
 }

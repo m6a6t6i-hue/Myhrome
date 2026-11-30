@@ -253,12 +253,13 @@ async function refreshMedia() {
   }
 }
 function renderPanel() {
-  if (!state?.panel) {const b=$("sidebody");if(b.querySelector(".form-profile"))b.replaceChildren();return;}
+  if (!state?.panel) {const b=$("sidebody");if(b.querySelector(".form-profile,.backup-panel"))b.replaceChildren();return;}
   const body = $("sidebody"),
     p = state.panel,
     t = active();
   if (p === "find" && body.querySelector(".find-input")) return;
   if(p==="form-profile"&&body.querySelector(".form-profile"))return;
+  if(p==="backup"&&body.querySelector(".backup-panel"))return;
   // the about panel refreshes itself; state updates must not rebuild it
   if (p === "about" && body.querySelector(".about-head")) return;
   if (p === "sync" && body.dataset.tab === String(t?.id) && body.dataset.sync === String(t?.sync || "")) return;
@@ -278,9 +279,11 @@ function renderPanel() {
     about: tr("O Myhrome"),
     sync: tr("Synchronizuj kartę"),
     "form-profile":tr("Dane formularzy"),
+    backup:tr("Kopia zapasowa"),
   }[p];
   if (p === "settings") renderSettings(body);
   if(p==="form-profile")renderFormProfile(body);
+  if(p==="backup")renderBackup(body);
   if (p === "about") renderAbout(body);
   if (p === "sync") renderSync(body, t);
   if (p === "passwords") {
@@ -536,6 +539,15 @@ function when(iso) {
   const d = iso ? new Date(iso) : null;
   return d && !isNaN(d) ? d.toLocaleDateString(navigator.language || "pl-PL", { day: "numeric", month: "short", year: "numeric" }) : "wbudowane";
 }
+function renderBackup(body){
+ const root=node("div",null,"backup-panel");body.append(root);
+ const choose=()=>{root.replaceChildren();root.append(button(tr("Utwórz kopię zapasową"),()=>form(true)),button(tr("Przywróć kopię zapasową"),()=>form(false)));};
+ function form(exp){root.replaceChildren();const p=node("input"),confirmPass=node("input");for(const i of [p,confirmPass]){i.type="password";i.autocomplete="new-password";i.maxLength=128;i.className="find-input";}
+ p.placeholder=tr("Hasło kopii (min. 12 znaków)");root.append(p);confirmPass.placeholder=tr("Powtórz hasło");const hist=node("input");hist.type="checkbox";
+ if(exp){root.append(confirmPass);const l=node("label",null,"row");l.append(hist,node("span",tr("Dołącz historię")));root.append(l,node("div",tr("Bez hasła nie odzyskasz kopii. Hasła stron nie są zapisywane."),"row muted"));}
+ const action=button(tr(exp?"Zapisz kopię":"Przywróć"),async()=>{if(p.value.length<12||exp&&p.value!==confirmPass.value){alert(tr("Hasło musi mieć co najmniej 12 znaków i oba pola muszą być zgodne."));return;}action.disabled=true;const args={password:p.value,confirmation:confirmPass.value,history:hist.checked};p.value="";confirmPass.value="";await cmd(exp?"backup-export":"backup-import",args);args.password="";args.confirmation="";if(root.isConnected)choose();});root.append(action,button(tr("Anuluj"),choose));p.focus();}
+ choose();
+}
 function renderFormProfile(body){
   const root=node("div",null,"form-profile");body.append(root);
   const fields=[["given-name","Imię"],["family-name","Nazwisko"],["email","E-mail"],["tel","Telefon"],["organization","Firma"],["address-line1","Ulica i numer"],["address-line2","Lokal"],["address-level2","Miasto"],["address-level1","Region"],["postal-code","Kod pocztowy"],["country-name","Kraj"]];
@@ -594,6 +606,7 @@ function renderSettings(body) {
   row(safe,tr("Myhrome Sync"),null,"›",()=>cmd("library-sync"));
   row(safe,tr("Sparowane urządzenia"),null,"›",()=>cmd("library-pairs"));
   row(safe,tr("Przenieś ustawienia"),null,"›",()=>cmd("settings-transfer"));
+  row(safe,tr("Kopia zapasowa"),null,"›",()=>cmd("panel","backup"));
   toggle(safe,tr("Automatyczna synchronizacja zakładek"),null,!!state.autoSync,on=>cmd("library-auto",on));
   toggle(safe,tr("Automatyczna synchronizacja historii"),null,!!state.autoHistory,on=>cmd("library-auto-history",on));
   row(safe,tr("Ochrona przed phishingiem"),null,"›",async()=>{const info=await cmd("threat-info");if(!info)return;const stateText=info.count?tr("Adresy na liście: ")+info.count+" · "+new Date(info.updated).toLocaleDateString():info.running?tr("Aktualizuję listę zagrożeń…"):tr("Lista zagrożeń niedostępna");if(confirm(stateText+"\n"+tr("Sprawdź listę zagrożeń")))await cmd("threat-refresh");});
