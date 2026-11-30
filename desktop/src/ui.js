@@ -773,7 +773,7 @@ async function renderSync(body, t) {
       await cmd("sync-offer", d.id);
       renderPanel();
     }, "sync-dev");
-    b.append(icon(d.platform === "android" ? "film" : "globe"), node("span", d.name), node("small", d.platform === "android" ? "Android" : "Windows"));
+    b.append(icon(d.platform === "android" ? "film" : "globe"), node("span", d.name), node("small", (d.platform === "android" ? "Android" : "Windows")+(d.paired?" · "+tr("Sparowane"):"")));
     list.append(b);
   }
   body.append(button(tr("Szukaj ponownie"), () => {

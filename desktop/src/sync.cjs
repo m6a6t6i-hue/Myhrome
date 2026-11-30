@@ -8,6 +8,7 @@ const dgram = require('node:dgram'),
   os = require('node:os'),
   { EventEmitter } = require('node:events');
 
+const pairing=require('./pairing.cjs');
 const DISCOVERY = 47811,
   PORT = 47812,
   MAX_FRAME = 48 * 1024 * 1024,
@@ -55,10 +56,12 @@ class Link extends EventEmitter {
     this.peer = peer;
     this.id = linkId;
     this.closed = false;
+    this.authenticatedLive=false;
   }
   verificationCode(){return require('./library-sync.cjs').code(this.key,this.id);}
   pairSecret(){return require('./pairing.cjs').derive(this.key,this.id);}
   pairProof(secret,role,c){return require('./pairing.cjs').proof(secret,this.key,this.id,role,c);}
+  liveProof(secret,role){return pairing.liveProof(secret,this.key,this.id,role);}
   send(msg) {
     if (this.closed) return;
     try {
@@ -138,7 +141,7 @@ function broadcastAddresses() {
   return [...out];
 }
 
-function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () => {} }) {
+function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecret=()=>null, log = () => {} }) {
   const me = { id, name, platform };
   let udp,
     server,
@@ -180,8 +183,8 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
 
   function scan(ms = 1600) {
     start();
+    if(scanning)return scanning;
     found.clear();
-    scanning = true;
     const ask = Buffer.from(JSON.stringify({ myhrome: 1, t: 'who', id }));
     const shout = () => {
       for (const addr of broadcastAddresses()) udp.send(ask, DISCOVERY, addr, () => {});
@@ -189,12 +192,8 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
     shout();
     setTimeout(shout, 450);
     setTimeout(shout, 1000);
-    return new Promise((r) =>
-      setTimeout(() => {
-        scanning = null;
-        r([...found.values()]);
-      }, ms),
-    );
+    scanning=new Promise(r=>setTimeout(()=>{const result=[...found.values()];scanning=null;r(result);},ms));
+    return scanning;
   }
 
   async function incoming(socket) {
@@ -205,27 +204,30 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
     } catch {
       return;
     }
-    s.next(async (msg) => {
-      if (msg.t !== 'offer' || s.link) {
-        if (s.link) s.link.emit('message', msg);
-        return;
-      }
-      const linkId = String(msg.link || '').slice(0, 64);
-      const link = new Link(socket, s.key, s.peer, linkId);
-      s.link = link;
-      socket.once('close',()=>link.close(false));
-      let ok = false;
-      try {
-        ok = await onOffer(msg, s.peer, link);
-      } catch {}
-      if (!ok || link.closed) {
-        link.send({ t: 'reject' });
-        link.close(false);
-        return;
-      }
-      link.send({ t: 'accept' });
-      wire(link);
-      onLink(link, msg);
+    let pre=null,offering=false,authTimer=setTimeout(()=>socket.destroy(),15000);
+    socket.once('close',()=>clearTimeout(authTimer));
+    s.next(async msg=>{
+      if(s.link){if(s.link.authenticatedLive&&msg.link!==s.link.id)return s.link.close();s.link.emit('message',msg);return;}
+      if(offering)return socket.destroy();
+      try{
+        if(msg.t==='live-auth'){
+          if(pre||typeof msg.link!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(msg.link))throw Error('bad auth');
+          const secret=liveSecret(s.peer);
+          if(!pairing.validSecret(secret))throw Error('not paired');
+          const link=new Link(socket,s.key,s.peer,msg.link);
+          if(!pairing.verify(msg.proof,link.liveProof(secret,'sender')))throw Error('authentication');
+          pre={link,secret};link.authenticatedLive=true;link.send({t:'live-auth-ok',proof:link.liveProof(secret,'receiver')});return;
+        }
+        if(msg.t!=='offer')throw Error('bad offer');
+        offering=true;clearTimeout(authTimer);
+        const linkId=String(msg.link||'').slice(0,64);
+        const link=pre?pre.link:new Link(socket,s.key,s.peer,linkId);
+        if(pre&&(linkId!==link.id||!['web','note'].includes(msg.kind)||liveSecret(s.peer)!==pre.secret))throw Error('bad paired offer');
+        s.link=link;socket.once('close',()=>link.close(false));
+        let ok=false;try{ok=await onOffer(msg,s.peer,link);}catch{}
+        if(!ok||link.closed||(pre&&liveSecret(s.peer)!==pre.secret)){link.send({t:'reject'});link.close(false);return;}
+        link.send({t:'accept'});wire(link);onLink(link,msg);
+      }catch{socket.destroy();}
     });
   }
 
@@ -238,7 +240,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
   }
 
   // Offer a tab to a device; resolves with the live link once the other user accepts.
-  function offer(device, payload, verify) {
+  function offer(device, payload, verify, pairedSecret) {
     start();
     return new Promise((resolve, reject) => {
       const socket = net.connect({ host: device.host, port: device.port, timeout: 8000 });
@@ -255,7 +257,8 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
         }
         const linkId = crypto.randomUUID();
         const link = new Link(socket, s.key, s.peer, linkId);
-        let settled = false,confirmed=Promise.resolve(true);
+        let settled=false,confirmed=Promise.resolve(true),authPending=pairedSecret!==undefined;
+        if(authPending&&(!pairing.validSecret(pairedSecret)||s.peer.id!==device.id||!['web','note'].includes(payload.kind))){link.close(false);reject(Error('authentication'));return;}
         const wait = setTimeout(() => {
           if (!settled) {
             settled = true;
@@ -265,6 +268,11 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
         }, 60000);
         s.next(async (msg) => {
           if (!settled) {
+            if(authPending){
+              if(msg.t!=='live-auth-ok'||msg.link!==link.id||liveSecret(s.peer)!==pairedSecret||!pairing.verify(msg.proof,link.liveProof(pairedSecret,'receiver'))){settled=true;clearTimeout(wait);link.close(false);reject(Error('authentication'));return;}
+              authPending=false;link.authenticatedLive=true;link.send({t:'offer',...payload});if(verify)confirmed=Promise.resolve().then(()=>verify(link)).catch(()=>false);return;
+            }
+            if(link.authenticatedLive&&msg.link!==link.id){settled=true;clearTimeout(wait);link.close(false);reject(Error('authentication'));return;}
             if (msg.t === 'accept') {
               settled = true;
               clearTimeout(wait);
@@ -278,6 +286,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
             }
             return;
           }
+          if(link.authenticatedLive&&msg.link!==link.id){link.close();return;}
           link.emit('message', msg);
         });
         socket.once('close', () => {
@@ -287,8 +296,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
             reject(Error('closed'));
           }
         });
-        link.send({ t: 'offer', ...payload });
-        if(verify)confirmed=Promise.resolve().then(()=>verify(link)).catch(()=>false);
+        if(authPending)link.send({t:'live-auth',proof:link.liveProof(pairedSecret,'sender')});else{link.send({t:'offer',...payload});if(verify)confirmed=Promise.resolve().then(()=>verify(link)).catch(()=>false);}
       });
     });
   }

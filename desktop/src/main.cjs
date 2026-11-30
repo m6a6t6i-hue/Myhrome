@@ -1076,22 +1076,23 @@ async function command(event, cmd, arg) {
       const r=await dialog.showMessageBox(win,{type:"question",title:tr("Automatyczna synchronizacja zakładek"),message:tr("Wymieniaj zakładki z zaufanymi urządzeniami, gdy Myhrome jest aktywne. Włącz na obu urządzeniach."),detail:tr("Historia i hasła nie są wysyłane. Usunięcia i zmiany nazw nie są synchronizowane."),buttons:[tr("Anuluj"),tr("Włącz")],defaultId:0,cancelId:0});
       if(r.response===1){store.autoSync=true;if(!saveNow()){store.autoSync=false;throw Error(tr("Automatyczna synchronizacja niedostępna."));}push();}break;
     }
-    case "sync-scan":
-      return (await syncHub().scan()).map(({ id, name, platform }) => ({ id, name, platform }));
+    case "sync-scan": {
+      lastScan=await syncHub().scan();return lastScan.map(({id,name,platform})=>({id,name,platform,paired:!!livePair({id})}));
+    }
     case "sync-offer": {
       if (!t || !tabURL(t.url) || t.priv) throw Error(tr("Najpierw otwórz stronę"));
       const device = lastScan.find((d) => d.id === arg);
       if (!device) throw Error(tr("Urządzenie zniknęło z sieci. Wyszukaj ponownie."));
-      t.sync?.link.close();
+      const paired=fs.existsSync(path.join(app.getPath("userData"),"sync-pairs.bin"))?pairStore().get(device.id):null;
       status(tr("Czekam na akceptację na ") + device.name + "…");
       let link;
       try {
-        link = await syncHub().offer(device, { kind: t.note ? "note" : "web", url: t.note ? "" : t.url, title: t.title, note: t.note ? store.notes[t.note] || "" : undefined });
+        link = await syncHub().offer(device, { kind: t.note ? "note" : "web", url: t.note ? "" : t.url, title: t.title, note: t.note ? store.notes[t.note] || "" : undefined },undefined,paired?.secret);
       } catch (e) {
         throw Error(e.message === "rejected" ? device.name + tr(" odrzucił synchronizację.") : tr("Nie udało się połączyć z ") + device.name + ".");
       }
-      if (!tabs.has(t.id)) return link.close();
-      attachSync(t, link);
+      if (!tabs.has(t.id)||t.priv||link.closed||paired&&livePair(device)?.secret!==paired.secret) return link.close();
+      t.sync?.link.close();attachSync(t, link);
       status(tr("Karta zsynchronizowana z ") + device.name);
       break;
     }
@@ -1908,7 +1909,9 @@ async function autoExchange(){if(libraryBusy||!autoReady()||panel==="sync")retur
 function receiveAuto(link,offer){if(!autoAllowed(link.peer,offer)||link.closed){link.close();libraryBusy=false;return;}let authorized=false,done=false;const timer=setTimeout(()=>link.close(),30000);link.once("close",()=>{clearTimeout(timer);libraryBusy=false;});link.on("message",msg=>{if(done||msg.link!==link.id)return;try{if(!autoAllowed(link.peer,offer))throw Error();const saved=pairStore().get(link.peer.id);if(!authorized){if(msg.t!=="library-auth"||!pairing.verify(msg.proof,link.pairProof(saved.secret,"sender",offer)))throw Error();authorized=true;link.send({t:"library-auth-ok",proof:link.pairProof(saved.secret,"receiver",offer)});return;}if(msg.t!=="library-data")throw Error();done=true;applyAuto(msg,offer);link.send({t:"library-auto-return",data:autoPayload(offer)});link.close();}catch{done=true;link.close();}});}
 
 const pairStore=()=>pairing.create(path.join(app.getPath("userData"),"sync-pairs.bin"),safeStorage);
-async function managePairs(){if(libraryBusy)return;try{const rows=pairStore().read();if(!rows.length){status(tr("Brak sparowanych urządzeń"));return;}const r=await dialog.showMessageBox(win,{type:"question",title:tr("Sparowane urządzenia"),message:tr("Wybierz urządzenie, aby cofnąć zaufanie."),buttons:[tr("Anuluj"),...rows.map(p=>p.name+" · "+libraryDescription(p))],defaultId:0,cancelId:0,noLink:true});if(r.response>0&&!libraryBusy){pairStore().remove(rows[r.response-1].id);status(tr("Usunięto parowanie"));}}catch{status(tr("Nie udało się odczytać parowania."));}}
+function livePair(peer){try{return pairStore().get(peer.id)||null;}catch{return null;}}
+function revokeLive(id){for(const t of tabs.values())if(t.sync?.link.authenticatedLive&&t.sync.peer.id===id)t.sync.link.close();}
+async function managePairs(){if(libraryBusy)return;try{const rows=pairStore().read();if(!rows.length){status(tr("Brak sparowanych urządzeń"));return;}const r=await dialog.showMessageBox(win,{type:"question",title:tr("Sparowane urządzenia"),message:tr("Wybierz urządzenie, aby cofnąć zaufanie."),buttons:[tr("Anuluj"),...rows.map(p=>p.name+" · "+libraryDescription(p))],defaultId:0,cancelId:0,noLink:true});if(r.response>0&&!libraryBusy){pairStore().remove(rows[r.response-1].id);revokeLive(rows[r.response-1].id);status(tr("Usunięto parowanie"));}}catch{status(tr("Nie udało się odczytać parowania."));}}
 function libraryDescription(c){return [c.bookmarks?tr("Zakładki"):"",c.history?tr("Historia"):""].filter(Boolean).join(" + ");}
 async function verifyLibrary(peer,code,c,receive){
  if(!win||win.isDestroyed())return false;
@@ -1989,6 +1992,7 @@ function syncHub() {
     id: store.deviceId,
     name: require("node:os").hostname().slice(0, 40) || "Windows",
     platform: "windows",
+    liveSecret:peer=>livePair(peer)?.secret,
     log: (...a) => console.warn(...a),
     onOffer: async (offer, peer, link) => {
       if (!win || win.isDestroyed()) return false;
@@ -2004,18 +2008,19 @@ function syncHub() {
         type: "question",
         title: tr("Synchronizacja karty"),
         message: peer.name + tr(" chce zsynchronizować kartę"),
-        detail: String(offer.title || "").slice(0, 120) + "\n" + what,
+        detail: tr(link.authenticatedLive?"Urządzenie uwierzytelnione":"Połączenie jednorazowe (bez weryfikacji urządzenia)")+"\n"+String(offer.title || "").slice(0,120)+"\n"+what,
         buttons: [tr("Akceptuj"), tr("Odrzuć")],
-        defaultId: 0,
+        defaultId: 1,
         cancelId: 1,
         noLink: true,
       });
-      return r.response === 0;
+      return r.response === 0&&tabs.size<32&&!link.closed;
     },
     onLink: (link, offer) => {
       if(offer.kind===settingsTransfer.KIND){receiveSettings(link);return;}
       if(autoSync.valid(offer)||autoHistory.valid(offer)){receiveAuto(link,offer);return;}
       if(librarySync.isLibrary(offer.kind)){receiveLibrary(link,offer);return;}
+      if(tabs.size>=32||link.closed)return link.close();
       let t;
       if (offer.kind === "note") t = newNote(String(offer.note || ""));
       else {
@@ -2025,13 +2030,12 @@ function syncHub() {
         t.syncQuiet = Date.now() + 2500;
         t.syncRemote = url;
       }
+      if(!t)return link.close();
       attachSync(t, link);
       t.wc.focus();
       status(tr("Karta zsynchronizowana z ") + link.peer.name);
     },
   });
-  const scan = hub.scan;
-  hub.scan = async (ms) => (lastScan = await scan(ms));
   return hub;
 }
 const sameAddress = (a, b) => {
@@ -2048,7 +2052,7 @@ const sameAddress = (a, b) => {
 function attachSync(t, link) {
   t.sync = { link, peer: link.peer };
   link.on("message", (m) => {
-    if (!tabs.has(t.id) || m.t !== "update") return;
+    if (!tabs.has(t.id)||t.sync?.link!==link||m.t!=="update")return;
     if (typeof m.note === "string" && t.note) {
       store.notes[t.note] = m.note;
       t.wc.send("myhrome:note-remote", m.note);

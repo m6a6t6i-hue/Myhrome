@@ -54,7 +54,8 @@ final class SyncHub {
     static final class Peer { String id = "", name = "Myhrome", platform = ""; }
     interface Answer { void accept(boolean yes); }
     interface Host {
-        void offered(JSONObject offer, Peer peer, String code, Answer answer);
+        String liveSecret(Peer peer);
+        void offered(JSONObject offer, Peer peer, String code, boolean authenticatedLive, Answer answer);
         void linked(Link link, JSONObject offer);
     }
     interface Listener { void message(JSONObject m); void closed(); }
@@ -137,11 +138,10 @@ final class SyncHub {
     }
 
     /** Looks for other Myhrome apps for about 1.6 s. */
-    void scan(Result<List<Device>> result) {
-        start();
+    private final List<Result<List<Device>>> scanWaiters=new ArrayList<>();
+    synchronized void scan(Result<List<Device>> result) {
+        start();scanWaiters.add(result);if(scanning)return;scanning=true;found.clear();
         thread("sync-scan", () -> {
-            found.clear();
-            scanning = true;
             try {
                 JSONObject ask = new JSONObject();
                 ask.put("myhrome", 1); ask.put("t", "who"); ask.put("id", id);
@@ -152,8 +152,9 @@ final class SyncHub {
                     Thread.sleep(round == 2 ? 700 : 450);
                 }
             } catch (Exception ignored) {}
-            scanning = false;
-            result.done(new ArrayList<>(found.values()), null);
+            List<Result<List<Device>>> waiters;List<Device> snapshot;
+            synchronized(SyncHub.this){scanning=false;snapshot=new ArrayList<>(found.values());waiters=new ArrayList<>(scanWaiters);scanWaiters.clear();}
+            for(Result<List<Device>> waiter:waiters)try{waiter.done(new ArrayList<>(snapshot),null);}catch(Exception ignored){}
         });
     }
 
@@ -171,28 +172,36 @@ final class SyncHub {
 
     /** Offers a tab to a device; done(link) once the other user accepts. */
     void offer(Device d, JSONObject payload, Result<Link> result){offer(d,payload,null,result);}
-    void offer(Device d, JSONObject payload, Verify verify, Result<Link> result) {
+    void offer(Device d, JSONObject payload, Verify verify, Result<Link> result){offer(d,payload,verify,null,result);}
+    void offer(Device d, JSONObject payload, Verify verify,String pairedSecret,Result<Link> result) {
         start();
         thread("sync-out", () -> {
-            Socket s = new Socket();
+            Socket s = new Socket();Link allocated=null;
             try {
                 s.connect(new InetSocketAddress(d.host, d.port), 8000);
                 s.setTcpNoDelay(true);
                 Session session = handshake(s, true);
-                Link link = new Link(s, session, UUID.randomUUID().toString());
+                Link link = new Link(s, session, UUID.randomUUID().toString());allocated=link;
+                if(pairedSecret!=null){
+                    if(!d.id.equals(session.peer.id)||!Pairing.validSecret(pairedSecret)||!("web".equals(payload.optString("kind"))||"note".equals(payload.optString("kind"))))throw new IOException("Authentication");
+                    s.setSoTimeout(15000);link.send(new JSONObject().put("t","live-auth").put("proof",link.liveProof(pairedSecret,"sender")));
+                    JSONObject proof=link.read();if(!pairedSecret.equals(host.liveSecret(session.peer))||!"live-auth-ok".equals(proof.optString("t"))||!link.id.equals(proof.optString("link"))||!Pairing.verify(proof.optString("proof"),link.liveProof(pairedSecret,"receiver")))throw new IOException("Authentication");
+                    link.authenticatedLive=true;s.setSoTimeout(0);
+                }
                 payload.put("t", "offer");
                 link.send(payload);
                 if(verify!=null){CountDownLatch wait=new CountDownLatch(1);AtomicBoolean ok=new AtomicBoolean();verify.verify(link,yes->{ok.set(yes);wait.countDown();});if(!wait.await(60,TimeUnit.SECONDS)||!ok.get()){link.close(true);result.done(null,"rejected");return;}}
                 s.setSoTimeout(60000);
                 JSONObject answer = link.read();
                 s.setSoTimeout(0);
-                if (answer == null || !"accept".equals(answer.optString("t"))) {
+                if (answer == null || !"accept".equals(answer.optString("t"))||(link.authenticatedLive&&!link.id.equals(answer.optString("link")))) {
                     link.close(false);
                     result.done(null, answer != null && "reject".equals(answer.optString("t")) ? "rejected" : "closed");
                     return;
                 }
                 result.done(link, null);
             } catch (Exception e) {
+                if(allocated!=null)allocated.close(false);
                 try { s.close(); } catch (Exception ignored) {}
                 result.done(null, "connect");
             }
@@ -200,18 +209,25 @@ final class SyncHub {
     }
 
     private void incoming(Socket s) {
+        Link allocated=null;
         try {
             s.setTcpNoDelay(true);
             s.setSoTimeout(15000);
             Session session = handshake(s, false);
-            JSONObject offer = session.open(readFrame(session.in));
+            JSONObject offer=session.open(readFrame(session.in));String id=cut(offer.optString("link"),64);
+            Link link=new Link(s,session,id);allocated=link;String pairedSecret=null;
+            if("live-auth".equals(offer.optString("t"))){
+                if(!id.matches("[A-Za-z0-9_-]{1,64}")||!id.equals(offer.optString("link")))throw new IOException("Authentication");
+                pairedSecret=host.liveSecret(session.peer);if(!Pairing.validSecret(pairedSecret)||!Pairing.verify(offer.optString("proof"),link.liveProof(pairedSecret,"sender")))throw new IOException("Authentication");
+                link.authenticatedLive=true;link.send(new JSONObject().put("t","live-auth-ok").put("proof",link.liveProof(pairedSecret,"receiver")));
+                offer=link.read();if(!id.equals(offer.optString("link"))||!("web".equals(offer.optString("kind"))||"note".equals(offer.optString("kind")))||!pairedSecret.equals(host.liveSecret(session.peer)))throw new IOException("Authentication");
+            }
             s.setSoTimeout(0);
-            if (!"offer".equals(offer.optString("t"))) { s.close(); return; }
-            Link link = new Link(s, session, cut(offer.optString("link"), 64));
+            if(!"offer".equals(offer.optString("t"))){link.close(false);return;}
             CountDownLatch wait = new CountDownLatch(1);
             AtomicBoolean yes = new AtomicBoolean();
-            host.offered(offer, session.peer, link.verificationCode(), ok -> { yes.set(ok); wait.countDown(); });
-            if (!wait.await(60, TimeUnit.SECONDS) || !yes.get()) {
+            host.offered(offer, session.peer, link.verificationCode(),link.authenticatedLive, ok -> { yes.set(ok); wait.countDown(); });
+            if (!wait.await(60, TimeUnit.SECONDS) || !yes.get()||(pairedSecret!=null&&!pairedSecret.equals(host.liveSecret(session.peer)))) {
                 JSONObject r = new JSONObject(); r.put("t", "reject"); link.send(r);
                 link.close(false);
                 return;
@@ -219,6 +235,7 @@ final class SyncHub {
             JSONObject r = new JSONObject(); r.put("t", "accept"); link.send(r);
             host.linked(link, offer);
         } catch (Exception e) {
+            if(allocated!=null)allocated.close(false);
             try { s.close(); } catch (Exception ignored) {}
         }
     }
@@ -295,12 +312,13 @@ final class SyncHub {
     /** A live synced tab with one device. */
     final class Link {
         final Socket socket; final Session session; final String id; final Peer peer;
-        private volatile boolean closed; private Listener listener;
+        private volatile boolean closed; private Listener listener;volatile boolean authenticatedLive;
         private final java.util.concurrent.ExecutorService sender = java.util.concurrent.Executors.newSingleThreadExecutor();
         Link(Socket socket, Session session, String id) { this.socket = socket; this.session = session; this.id = id; this.peer = session.peer; }
         String verificationCode()throws Exception{return LibrarySync.code(session.key.getEncoded(),id);}
         String pairSecret()throws Exception{return Pairing.derive(session.key.getEncoded(),id);}
         String pairProof(String secret,String role,JSONObject c)throws Exception{return Pairing.proof(secret,session.key.getEncoded(),id,role,c);}
+        String liveProof(String secret,String role)throws Exception{return Pairing.liveProof(secret,session.key.getEncoded(),id,role);}
         JSONObject read() throws Exception { return session.open(readFrame(session.in)); }
         void send(JSONObject m) {
             if (closed) return;
@@ -317,6 +335,7 @@ final class SyncHub {
                 try {
                     while (!closed) {
                         JSONObject m = read();
+                        if(authenticatedLive&&!id.equals(m.optString("link")))break;
                         if ("end".equals(m.optString("t"))) break;
                         l.message(m);
                     }
