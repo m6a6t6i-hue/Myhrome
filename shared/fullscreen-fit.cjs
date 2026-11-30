@@ -11,24 +11,33 @@ function fitFullscreenVideo(video, parent){
   for(let n=video;n&&n!==parent;n=n.parentElement)nodes.push(n);
   if(!nodes.length||!parent.contains(video)||doc.fullscreenElement!==parent)return null;
   const records=nodes.map((node,i)=>({node,original:new Map(),applied:new Map(),rules:i===0?VIDEO:WRAPPER}));
-  let stopped=false,scheduled=0;
+  let stopped=false,scheduled=0,angle=0;
+  function videoRules(){
+    if(!angle)return VIDEO;
+    const w=parent.clientWidth,h=parent.clientHeight;
+    if(!w||!h)return VIDEO;
+    const quarter=angle===90||angle===270;
+    return {...VIDEO,top:'50%',left:'50%',right:'auto',bottom:'auto',width:(quarter?h:w)+'px',height:(quarter?w:h)+'px',transform:'translate(-50%, -50%) rotate('+angle+'deg)','transform-origin':'50% 50%'};
+  }
   function refresh(){
     if(stopped||doc.fullscreenElement!==parent||!parent.contains(video))return;
     for(const {node,original,applied,rules} of records){
-      for(const [key,value] of Object.entries(rules)){
+      const desired=node===video?videoRules():rules;
+      for(const [key,value] of Object.entries(desired)){
         const style=node.style,current=[style.getPropertyValue(key),style.getPropertyPriority(key)];
         const last=applied.get(key);
-        if(last&&current[0]===last[0]&&current[1]===last[1])continue;
-        original.set(key,current);
+        const unchanged=last&&current[0]===last[0]&&current[1]===last[1];
+        if(unchanged&&last[2]===value)continue;
+        if(!unchanged)original.set(key,current);
         style.setProperty(key,value,'important');
-        applied.set(key,[style.getPropertyValue(key),style.getPropertyPriority(key)]);
+        applied.set(key,[style.getPropertyValue(key),style.getPropertyPriority(key),value]);
       }
     }
   }
   const observer=new win.MutationObserver(()=>{if(!scheduled&&!stopped)scheduled=win.requestAnimationFrame(()=>{scheduled=0;refresh();});});
   refresh();
   for(const {node} of records)observer.observe(node,{attributes:true,attributeFilter:['style']});
-  return {refresh,restore(){
+  return {refresh,setRotation(value){angle=((value%360)+360)%360;refresh();},restore(){
     if(stopped)return;stopped=true;observer.disconnect();win.cancelAnimationFrame(scheduled);
     for(const {node,original,applied} of records){
       for(const [key,previous] of original){

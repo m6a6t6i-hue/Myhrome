@@ -19,6 +19,7 @@ const ICON = {
   back: 'M11.5 7V3.5L6 8l5.5 4.5V9a5.5 5.5 0 1 1-5.5 5.5H4A7.5 7.5 0 1 0 11.5 7z',
   fwd: 'M12.5 7V3.5L18 8l-5.5 4.5V9a5.5 5.5 0 1 0 5.5 5.5H20A7.5 7.5 0 1 1 12.5 7z',
   exit: 'M9 4v5H4v2h7V4zm6 0h-2v7h7V9h-5zM4 13v2h5v5h2v-7zm9 0v7h2v-5h5v-2z',
+  rotate: 'M12 5a7 7 0 1 1-7 7H3a9 9 0 1 0 9-9V0L6.5 5.5 12 11z',
   volume: 'M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 8.3a5 5 0 0 1 0 7.4l-1.1-1.1a3.5 3.5 0 0 0 0-5.2zM17.8 6a8.2 8.2 0 0 1 0 12l-1.1-1.1a6.7 6.7 0 0 0 0-9.8z',
   mute: 'M4 9.5v5h3.5L12 19V5L7.5 9.5zM15 9.6l1-1 2.4 2.4 2.4-2.4 1 1-2.4 2.4 2.4 2.4-1 1-2.4-2.4-2.4 2.4-1-1 2.4-2.4z',
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-6 1 3h-2zm0 20-1-3h2zM2 12l3-1v2zm20 0-3 1v-2zM4.9 4.9l2.8 1.4-1.4 1.4zm14.2 14.2-2.8-1.4 1.4-1.4zM4.9 19.1l1.4-2.8 1.4 1.4zM19.1 4.9l-1.4 2.8-1.4-1.4z',
@@ -60,7 +61,10 @@ svg{width:26px;height:26px;fill:currentColor;filter:drop-shadow(0 1px 2px rgba(0
 .live{color:#ff6b6b;font-weight:700;letter-spacing:.5px}
 .grow{flex:1}
 .speed{padding:0 12px;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
-.speed.on{color:#9dc1d4}
+.speed.on,.rotate.on{color:#9dc1d4}
+.row .grow{min-width:0}
+@media (max-width:480px){.bar{padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}.row{gap:0}.row button{min-width:36px}.row .speed{padding:0 3px}.row .time{padding:0 3px;font-size:12px}.row svg{width:24px;height:24px}}
+@media (max-width:340px){.row button{min-width:32px}.row .speed{padding:0 1px}.row .time{font-size:11px;padding:0 2px}.row svg{width:22px;height:22px}}
 .speeds{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(76px,calc(env(safe-area-inset-bottom) + 64px));display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:min(92vw,560px);padding:8px;border-radius:14px;background:rgba(20,22,26,.94);box-shadow:0 8px 30px rgba(0,0,0,.5);transform-origin:bottom right;transition:opacity .16s,transform .16s}
 .speeds.closed{opacity:0;transform:scale(.94) translateY(6px);pointer-events:none}
 .speeds button{min-width:58px;height:40px;border-radius:10px;font-weight:600;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.08)}
@@ -244,7 +248,8 @@ function startFullscreenControls(opts = {}) {
   }
 
   function build(video, parent) {
-    const fitted=opts.fitVideo ? fitFullscreenVideo(video,parent) : null;
+    let fitted=opts.fitVideo ? fitFullscreenVideo(video,parent) : null;
+    let angle=0;
     // a custom element name: the video guard and the cleanup leave it alone, and it can hold a shadow root
     const host = document.createElement('myhrome-controls');
     Object.assign(host.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible', zIndex: '2147483647', display: 'block', pointerEvents: 'auto', opacity: '1', visibility: 'visible' });
@@ -279,6 +284,19 @@ function startFullscreenControls(opts = {}) {
       time = el('span', 'time'),
       speedBtn = btn('1×', tr('Szybkość odtwarzania'), () => speeds.classList.toggle('closed'), 'speed'),
       speeds = el('div', 'speeds closed');
+    const rotateBtn=btn('rotate',tr('Obróć wideo o 90°'),rotateVideo,'rotate');
+    rotateBtn.setAttribute('aria-pressed','false');
+    function rotateVideo(){
+      const next=(angle+90)%360;
+      if(!fitted&&next!==0)fitted=fitFullscreenVideo(video,parent);
+      if(!fitted)return;
+      angle=next;
+      if(!angle&&!opts.fitVideo){fitted.restore();fitted=null;}
+      else fitted.setRotation(angle);
+      rotateBtn.classList.toggle('on',angle!==0);
+      rotateBtn.setAttribute('aria-pressed',String(angle!==0));
+      speeds.classList.add('closed');
+    }
     for (const r of SPEEDS) {
       const b = btn(r + '×', tr('Szybkość ') + r + '×', () => {
         setRate(r);
@@ -296,6 +314,7 @@ function startFullscreenControls(opts = {}) {
       time,
       el('span', 'grow'),
       speedBtn,
+      rotateBtn,
       btn('exit', tr('Zamknij pełny ekran'), () => document.exitFullscreen().catch(() => {})),
     );
     const flashL = el('div', 'flash l', '−10 s'),

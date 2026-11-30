@@ -446,6 +446,19 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
         });
         await page.click('#site-fs');
         await page.waitForFunction(()=>{const fs=document.fullscreenElement,v=document.getElementById('v');if(!fs||fs.id!=='site-fullscreen'||!document.querySelector('myhrome-controls'))return false;const a=fs.getBoundingClientRect(),b=v.getBoundingClientRect();return Math.abs(a.width-b.width)<2&&Math.abs(a.height-b.height)<2&&Math.abs(a.x-b.x)<2&&Math.abs(a.y-b.y)<2&&getComputedStyle(v).objectFit==='contain';});
+        // Rotation changes the video only, not the controls or the device orientation.
+        const rotate=page.locator('myhrome-controls').locator('button.rotate');
+        const geometry=()=>page.evaluate(()=>{const fs=document.fullscreenElement,v=document.getElementById('v'),c=document.querySelector('myhrome-controls').shadowRoot;const a=fs.getBoundingClientRect(),b=v.getBoundingClientRect(),bar=c.querySelector('.row').getBoundingClientRect(),exit=c.querySelector('.row button:last-child').getBoundingClientRect();return {w:a.width,h:a.height,bw:b.width,bh:b.height,x:b.x-a.x,y:b.y-a.y,transform:v.style.transform,fit:getComputedStyle(v).objectFit,controlsFit:exit.right<=bar.right+1};});
+        const initial=await geometry();
+        for(const deg of [90,180,270,0]){
+          await rotate.click();
+          const g=await geometry();
+          assert.equal(g.transform,deg?'translate(-50%, -50%) rotate('+deg+'deg)':'none');
+          assert.ok(Math.abs(g.w-g.bw)<2&&Math.abs(g.h-g.bh)<2&&Math.abs(g.x)<2&&Math.abs(g.y)<2,'rotated box fits viewport');
+          assert.equal(g.fit,'contain');assert.equal(g.controlsFit,true);assert.equal(g.w,initial.w);assert.equal(g.h,initial.h);
+        }
+        // Leave fullscreen while rotated; site styles still restore.
+        await rotate.click();
         // Site scripts can still update old player dimensions after entering fullscreen.
         await page.evaluate(()=>document.getElementById('v').style.setProperty('width','200px','important'));
         await page.waitForFunction(()=>Math.abs(document.getElementById('v').getBoundingClientRect().width-document.fullscreenElement.getBoundingClientRect().width)<2);
@@ -500,6 +513,11 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       [x, y] = await at('.speeds button', '1.5');
       await page.mouse.click(x, y);
       assert.equal(await page.evaluate(() => document.getElementById('v').playbackRate), 1.5);
+      [x,y]=await at('.rotate');await page.mouse.click(x,y);
+      assert.equal(await page.evaluate(()=>document.getElementById('v').style.transform),'translate(-50%, -50%) rotate(90deg)');
+      assert.equal(await page.evaluate(()=>document.getElementById('v').playbackRate),1.5);
+      for(let i=0;i<3;i++)await page.mouse.click(x,y);
+      assert.equal(await page.evaluate(()=>document.getElementById('v').style.transform),'none');
       // seek bar: drag to the middle
       const [tx, ty, tw] = await at('.track');
       await page.mouse.move(tx - tw / 2 + 4, ty);
