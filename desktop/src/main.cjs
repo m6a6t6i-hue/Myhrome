@@ -99,6 +99,7 @@ let recorder,
   blending = false,
   blendHold = null,
   blendWaiting = null,
+  blendCold = null,
   blendSeq = 0;
 // hosts the user chose to open without encryption this session; favicons fetched through the page session
 const insecureOk = new Set(),
@@ -339,8 +340,8 @@ function trimPreviews(){if(!store||store.memorySaver===false)return;for(const t 
 const {updateView}=require("./view-budget.cjs"),splitPolicy=require("./split-view.cjs");
 let splitPair=null,splitVisible=false;
 function splitEligible(t){return !!t&&tabs.get(t.id)===t&&splitPolicy.eligible(t)&&!t.wc.isDestroyed()&&!!httpURL(t.wc.getURL());}
-function stopSplit(){if(!splitPair)return;splitPair=null;splitVisible=false;++blendSeq;blending=false;blendHold=null;blendWaiting=null;win?.webContents.send("blend-end");layout();push();}
-function startSplit(t){const a=tab();if(!splitEligible(a)||!splitEligible(t)||a===t||!win||win.isDestroyed())return;const [w]=win.getContentSize();if(w<splitPolicy.MIN_WIDTH)return status(tr("Powiększ okno, aby użyć widoku dzielonego."));panel="";splitPair=[a.id,t.id];++blendSeq;blending=false;blendHold=null;blendWaiting=null;win.webContents.send("blend-end");layout();push();}
+function stopSplit(){if(!splitPair)return;splitPair=null;splitVisible=false;++blendSeq;releaseColdBlend();blending=false;blendHold=null;blendWaiting=null;win?.webContents.send("blend-end");layout();push();}
+function startSplit(t){const a=tab();if(!splitEligible(a)||!splitEligible(t)||a===t||!win||win.isDestroyed())return;const [w]=win.getContentSize();if(w<splitPolicy.MIN_WIDTH)return status(tr("Powiększ okno, aby użyć widoku dzielonego."));panel="";splitPair=[a.id,t.id];++blendSeq;releaseColdBlend();blending=false;blendHold=null;blendWaiting=null;win.webContents.send("blend-end");layout();push();}
 function focusSplit(t){if(!splitVisible||!splitPair?.includes(t.id)||!splitEligible(t)||active===t.id)return;const from=tab();if(from)from.permissionSelection=(from.permissionSelection||0)+1;t.permissionSelection=(t.permissionSelection||0)+1;active=t.id;push();save();}
 function layout() {
   if (!win || win.isDestroyed()) return;
@@ -356,20 +357,22 @@ function layout() {
 // Switching tabs blends: the outgoing page (a fresh snapshot) fades into the incoming one (its last snapshot) in the
 // window's own layer, then the live page takes over. Native page views cannot fade themselves.
 // Keep the outgoing view visible while both snapshots are prepared and decoded.
+function pageReady(t){return !!t&&(!!t.error||(!t.pendingRestore&&(httpURL(t.url)?t.veilReady===true:!t.loading)));}
 function captureTabShot(t){
-  if(!t||t.priv||!t.url||t.error||t.wc.isDestroyed()||t.pendingRestore)return Promise.resolve(null);
-  const url=t.url;
+  if(!t||t.priv||!t.url||t.error||t.wc.isDestroyed()||!pageReady(t))return Promise.resolve(null);
+  const url=t.url,epoch=t.permissionEpoch||0;
   return Promise.resolve().then(()=>t.wc.capturePage(undefined,{stayHidden:!t.lastViewVisible})).then(img=>{
-    if(img.isEmpty()||t.priv||tabs.get(t.id)!==t||t.url!==url)return null;
+    if(img.isEmpty()||t.priv||tabs.get(t.id)!==t||t.url!==url||(t.permissionEpoch||0)!==epoch||!pageReady(t))return null;
     const {width,height}=img.getSize(),k=Math.min(1,1280/Math.max(width,height));
     const data="data:image/jpeg;base64,"+(k<1?img.resize({width:Math.max(1,Math.round(width*k)),height:Math.max(1,Math.round(height*k))}):img).toJPEG(78).toString("base64");
-    t.shot=data;t.shotUrl=url;t.previewAt=Date.now();return data;
+    t.shot=data;t.shotUrl=url;t.shotEpoch=epoch;t.previewAt=Date.now();return data;
   }).catch(()=>null);
 }
 function shotWithin(p,ms){return new Promise(resolve=>{const timer=setTimeout(()=>resolve(null),ms);p.then(v=>{clearTimeout(timer);resolve(v);},()=>{clearTimeout(timer);resolve(null);});});}
+function releaseColdBlend(){const c=blendCold;blendCold=null;if(c&&c.throttle!==undefined&&!c.tab.wc.isDestroyed())try{c.tab.wc.setBackgroundThrottling(c.throttle);}catch{}}
 function endBlend(n,focus=true){
   if(n!==blendSeq||!win||win.isDestroyed())return;
-  blending=false;blendHold=null;blendWaiting=null;layout();
+  releaseColdBlend();blending=false;blendHold=null;blendWaiting=null;layout();
   win.webContents.send("blend-end",n);
   if(focus){const t=tab();if(t?.url&&!t.error&&!t.wc.isDestroyed())t.wc.focus();else focusAddress();}
 }
@@ -378,6 +381,7 @@ async function select(id, opts = {}) {
   const from=tab(),to=tabs.get(id),n=++blendSeq;
   const shown=[...tabs.values()].find(t=>t.lastViewVisible&&!t.priv);
   // A fast second switch cancels the previous transition, without leaving a hidden view.
+  releaseColdBlend();
   if(blending){blending=false;blendHold=null;layout();win?.webContents.send("blend-end");}
   blendHold=null;blendWaiting=null;active=id;
   if(splitPair){if(!splitPair.includes(id)){splitPair=null;splitVisible=false;}opts={...opts,instant:true};}
@@ -385,7 +389,8 @@ async function select(id, opts = {}) {
   if(from!==to){if(from)from.permissionSelection=(from.permissionSelection||0)+1;to.permissionSelection=(to.permissionSelection||0)+1;}
   if(to.shot&&to.shotUrl===to.url)to.previewAt=Date.now();
   const pending=lazyRestore.take(to,!restoringSession||restoreProtectionSettled);
-  const instant=pending||from===to||store.lowMotion||store.batterySaver===true||opts.instant||!win||win.isDestroyed()||from?.priv||to.priv;
+  const cold=!!(pending||to.url&&!pageReady(to));
+  const instant=from===to||store.lowMotion||store.batterySaver===true||opts.instant||!win||win.isDestroyed()||from?.priv||to.priv;
   if(!instant&&(shown||from)&&(shown||from)!==to)blendHold=(shown||from).id;
   if(pending)navigate(to,pending);
   try{win?.setContentProtection(!!to.priv);}catch{}
@@ -393,25 +398,42 @@ async function select(id, opts = {}) {
   if(instant){endBlend(n,from!==to&&(!opts.instant||splitVisible));return;}
   layout();
   const page=!!to.url&&!to.error;
-  const cached=t=>t?.shotUrl===t?.url?t.shot:null;
+  const cached=t=>t&&t.shotUrl===t.url&&t.shotEpoch===(t.permissionEpoch||0)&&pageReady(t)?t.shot:null;
   const [freshFrom,freshTo]=await Promise.all([
     shotWithin(captureTabShot(shown||from),160),
-    page&& !cached(to)?shotWithin(captureTabShot(to),160):Promise.resolve(cached(to))
+    page&&!cold&&!cached(to)?shotWithin(captureTabShot(to),160):Promise.resolve(cached(to))
   ]);
   if(n!==blendSeq||!win||win.isDestroyed()||active!==id||!tabs.has(id))return;
-  const fromShot=freshFrom||cached(shown||from),toShot=freshTo||cached(to);
+  const fromShot=freshFrom||cached(shown||from),toShot=cold?fromShot:freshTo||cached(to);
   trimPreviews();
   // Never fade to an empty black image when the hidden renderer has no preview.
   if(page&&!toShot||!fromShot&&!toShot){endBlend(n);return;}
   blendWaiting=n;
-  win.webContents.send("blend",{n,from:fromShot||null,to:page?toShot:null,page});
+  if(cold&&page){blendCold={n,tab:to,done:false,finishing:false};try{blendCold.throttle=to.wc.getBackgroundThrottling();to.wc.setBackgroundThrottling(false);}catch{}}
+  win.webContents.send("blend",{n,from:fromShot||null,to:page?toShot:null,page,cold:!!blendCold});
   setTimeout(()=>{if(n===blendSeq&&blendWaiting===n)endBlend(n);},400);
 }
 function blendHide(n) {
   if(n!==blendSeq||blendWaiting!==n||!win||win.isDestroyed())return;
   blendWaiting=null;blending=n;blendHold=null;layout();
   win.webContents.send("blend",{n,phase:"go"});
-  setTimeout(()=>{if(n===blendSeq&&blending===n)endBlend(n);},300);
+  setTimeout(()=>{if(n===blendSeq&&blending===n)finishBlendAnimation(n);},300);
+  if(blendCold?.n===n)setTimeout(()=>{if(blendCold?.n===n)endBlend(n);},6000);
+}
+function finishBlendAnimation(n){
+  if(blending!==n||n!==blendSeq)return;
+  if(blendCold?.n!==n){endBlend(n);return;}
+  if(blendCold.finishing){return;}
+  blendCold.done=true;tryColdReveal();
+}
+async function tryColdReveal(){
+  const c=blendCold;if(!c||!c.done||c.finishing||c.n!==blendSeq||blending!==c.n||!pageReady(c.tab))return;
+  c.finishing=true;
+  const shot=await shotWithin(captureTabShot(c.tab),250);
+  if(blendCold!==c||c.n!==blendSeq||blending!==c.n)return;
+  if(!shot){endBlend(c.n);return;}
+  win.webContents.send("blend",{n:c.n,phase:"reveal",to:shot});
+  setTimeout(()=>{if(blendCold===c)endBlend(c.n);},400);
 }
 // a new tab starts in the address bar: typing goes there, not to the page or a button
 function focusAddress() {
@@ -562,7 +584,7 @@ function newTab(url, opts = {}) {
   });
   wc.on("did-start-navigation", (_e, url, inPlace, main) => {
     if (main && !inPlace) {
-      t.permissionEpoch=(t.permissionEpoch||0)+1;clearTabPermissions(t.id);clearBlockedBatch(t);
+      t.permissionEpoch=(t.permissionEpoch||0)+1;t.veilReady=false;t.shot=null;clearTabPermissions(t.id);clearBlockedBatch(t);
       t.iconRequest=null;t.favicon="";
       recorder.stop(t.wc);
       t.media.clear();
@@ -620,6 +642,7 @@ function newTab(url, opts = {}) {
   });
   wc.on("did-stop-loading", () => {
     t.loading = false;
+    if(blendCold?.tab===t)tryColdReveal();
     if(splitPair?.includes(t.id))layout();
     push();
   });
@@ -1147,7 +1170,10 @@ async function command(event, cmd, arg) {
       blendHide(Number(arg));
       break;
     case "blend-done":
-      if(blending===Number(arg))endBlend(Number(arg));
+      if(blending===Number(arg))finishBlendAnimation(Number(arg));
+      break;
+    case "blend-revealed":
+      if(blendCold?.n===Number(arg)&&blendCold.finishing)endBlend(Number(arg));
       break;
     case "blend-abort":
       if(Number(arg)===blendSeq)endBlend(Number(arg));
@@ -1930,6 +1956,11 @@ app.whenReady().then(async () => {
   ipcMain.on("myhrome:tap-guard", (e, on) => {
     const t = wcTab(e.sender.id);
     if (t) t.tapUntil = on ? Date.now() + 1600 : 0;
+  });
+  ipcMain.on("myhrome:veil-ready",(e,href)=>{
+    const c=frameContext(e);if(!c?.top||httpURL(href)!==c.url||httpURL(c.t.url)!==c.url)return;
+    const t=c.t;t.veilReady=true;if(blendCold?.tab===t)tryColdReveal();
+    if(t.id===active&&!t.priv&&!blending&&!blendWaiting)setTimeout(()=>{if(t.id===active&&!t.wc.isDestroyed()&&pageReady(t)&&!blending&&!blendWaiting)void captureTabShot(t).then(trimPreviews);},250);
   });
   ipcMain.on("myhrome:frame-start", (e, href) => {
     let code = "";

@@ -40,9 +40,12 @@ function mainWorld(code) {
 }
 
 // 2. Cosmetic filters, cleanup, consent.
+const motionReady=()=>{if(window.top===window)ipcRenderer.send('myhrome:veil-ready',location.href);};
+if(web&&window.top===window)window.addEventListener('pageshow',e=>{if(e.persisted)motionReady();});
 if (web)
   startContent({
     AutoConsent,
+    onVeilReady:motionReady,
     status: () => ipcRenderer.invoke('myhrome:site-protection'),
     cosmetics: (m) => ipcRenderer.invoke('myhrome:cosmetics', m),
     insertCSS: (css) => webFrame.insertCSS(css, { cssOrigin: 'user' }),

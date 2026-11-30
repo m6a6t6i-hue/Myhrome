@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
     WebExtension ublock,bridge;WebExtension.Port shieldPort;int blockedTotal=0;final HashSet<String> manualHosts=new HashSet<>();final HashSet<String> allowedHosts=new HashSet<>();WebExtension.Action defaultAction;boolean blockerReady=false,extensionsSettled=false,lowMotion=false;String blockerError="";long tapGuardUntil=0,tapToastAt=0;
     final ArrayDeque<String> closedTabs=new ArrayDeque<>();
     JSONArray history=new JSONArray(),bookmarks=new JSONArray();GeckoSession.PromptDelegate.FilePrompt filePrompt;GeckoResult<GeckoSession.PromptDelegate.PromptResponse> fileResult;
-    static final class Tab { GeckoSession session;String url="",title=L.t("Nowa karta"),pendingUrl;boolean canBack,canForward,loading,deferredRestore;long previewAt,permissionEpoch;final LinkedHashMap<String,String> media=new LinkedHashMap<>();final ArrayList<WebExtension.Port> ports=new ArrayList<>();WebExtension.Action action;Bitmap thumb;String thumbUrl;String previewId=UUID.randomUUID().toString().replace("-","");boolean thumbPending,previewPainted,veilReady;String motionUrl;boolean motionError;long thumbRequest;boolean priv,desktop,playing,pinned,groupCollapsed;String groupName="";long crashedAt=-1;boolean recoveryPending;MediaSession mediaSession;String mediaTitle;String note;SyncHub.Link sync;long syncQuiet;String syncRemote;JSONObject syncApply; }
+    static final class Tab { GeckoSession session;String url="",title=L.t("Nowa karta"),pendingUrl;boolean canBack,canForward,loading,deferredRestore;long previewAt,permissionEpoch;final LinkedHashMap<String,String> media=new LinkedHashMap<>();final ArrayList<WebExtension.Port> ports=new ArrayList<>();WebExtension.Action action;Bitmap thumb;String thumbUrl;String previewId=UUID.randomUUID().toString().replace("-","");boolean thumbPending,previewPainted,veilReady;String motionUrl;boolean motionError;long motionStopped;long thumbRequest;boolean priv,desktop,playing,pinned,groupCollapsed;String groupName="";long crashedAt=-1;boolean recoveryPending;MediaSession mediaSession;String mediaTitle;String note;SyncHub.Link sync;long syncQuiet;String syncRemote;JSONObject syncApply; }
     int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
     GradientDrawable background(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     TextView label(String text,int size,int color){TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(color);return v;}
@@ -188,9 +188,9 @@ public class MainActivity extends Activity {
                 if(request.target==TARGET_WINDOW_NEW&&MediaRules.http(url)){if(request.hasUserGesture&&tabs.size()<24){Tab n=createTab(true,t.priv);n.url=url;select(n);navigate(n,url);}return GeckoResult.fromValue(AllowOrDeny.DENY);}return GeckoResult.fromValue(AllowOrDeny.ALLOW);}
         @Override public GeckoResult<String> onLoadError(GeckoSession session,String url,WebRequestError error){return GeckoResult.fromValue(errorPage(url,error));}
     });t.session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
-        @Override public void onPageStart(GeckoSession session,String url){if(!ownsSession(t,session))return;t.permissionEpoch++;t.thumbRequest++;t.thumbPending=false;t.previewPainted=false;t.veilReady=false;t.motionError=false;t.motionUrl=url;if(t==current){pageFullscreen=false;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.GONE);}t.loading=true;t.media.clear();if(t==current)beginTransition(url);if(t==current){progress.setVisibility(View.VISIBLE);progress.setProgress(5);}}
+        @Override public void onPageStart(GeckoSession session,String url){if(!ownsSession(t,session))return;t.permissionEpoch++;t.thumbRequest++;t.thumbPending=false;t.previewPainted=false;t.veilReady=false;t.motionError=false;t.motionStopped=0;t.motionUrl=url;if(t==current){pageFullscreen=false;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.GONE);}t.loading=true;t.media.clear();if(t==current)beginTransition(url);if(t==current){progress.setVisibility(View.VISIBLE);progress.setProgress(5);}}
         @Override public void onProgressChange(GeckoSession session,int value){if(!ownsSession(t,session))return;if(t==current)progress.setProgress(value);}
-        @Override public void onPageStop(GeckoSession session,boolean success){if(!ownsSession(t,session))return;t.loading=false;t.previewPainted=success||t.previewPainted;t.motionError=!success;if(t==current)maybeReveal();if(MediaRules.http(t.url))remember(t,"history");if(t==current){progress.setVisibility(View.GONE);update();schedulePreview(t,250);schedulePreview(t,1100);}}
+        @Override public void onPageStop(GeckoSession session,boolean success){if(!ownsSession(t,session))return;t.loading=false;t.previewPainted=success||t.previewPainted;t.motionError=!success;t.motionStopped=SystemClock.elapsedRealtime();if(t==current)maybeReveal();if(MediaRules.http(t.url))remember(t,"history");if(t==current){progress.setVisibility(View.GONE);update();schedulePreview(t,250);schedulePreview(t,1100);schedulePreview(t,5400);}}
     });t.session.setContentDelegate(new GeckoSession.ContentDelegate(){
         @Override public void onTitleChange(GeckoSession session,String title){if(!ownsSession(t,session))return;if(title!=null&&!title.isEmpty())t.title=title.length()>180?title.substring(0,180):title;}
         @Override public void onCloseRequest(GeckoSession session){if(!ownsSession(t,session))return;if(tabs.contains(t))close(t);}
@@ -376,7 +376,8 @@ public class MainActivity extends Activity {
     // A single native cover, installed before detaching the old surface. Page veil runs behind it.
     final MainActivity this_=this;ImageView fade;ProgressBar fadeSpinner;boolean fading,fadeCold,fadeWaiting,fadeChecking,fadeRevealing;int fadeSeq;long fadeStarted;Tab fadeOwner;
     boolean shieldVeil(Tab t){return t!=null&&blockerReady&&MediaRules.http(t.url);}
-    boolean needsLoad(Tab t){return TabMotion.cold(t.deferredRestore,t.pendingUrl!=null,t.loading,t.previewPainted,shieldVeil(t),t.veilReady);}
+    boolean cleanPage(Tab t){return t.veilReady||t.motionStopped>0&&SystemClock.elapsedRealtime()-t.motionStopped>5200;}
+    boolean needsLoad(Tab t){return TabMotion.cold(t.deferredRestore,t.pendingUrl!=null,t.loading&&!cleanPage(t),t.previewPainted,shieldVeil(t),cleanPage(t));}
     boolean validPreview(Tab t){return t!=null&&!t.priv&&t.thumb!=null&&Objects.equals(t.thumbUrl,t.url);}
     void clearFade(){
         fadeSeq++;fading=false;fadeChecking=false;fadeRevealing=false;fadeWaiting=false;fadeOwner=null;
@@ -404,7 +405,7 @@ public class MainActivity extends Activity {
     }
     boolean coverReady(){
         Tab t=fadeOwner;
-        return fading&&t!=null&&current==t&&TabMotion.ready(fadeWaiting,t.previewPainted,fadeCold&&shieldVeil(t),t.veilReady,t.motionError,SystemClock.elapsedRealtime()-fadeStarted);
+        return fading&&t!=null&&current==t&&TabMotion.ready(fadeWaiting,t.previewPainted,fadeCold&&shieldVeil(t),cleanPage(t),t.motionError,SystemClock.elapsedRealtime()-fadeStarted);
     }
     void maybeReveal(){
         if(fadeChecking||fadeRevealing||!coverReady()||web.getSession()!=current.session||web.getVisibility()!=View.VISIBLE)return;
@@ -417,7 +418,7 @@ public class MainActivity extends Activity {
     void revealCover(int generation){
         if(generation!=fadeSeq||!fading||fadeRevealing||fade==null)return;
         fadeRevealing=true;fadeChecking=false;if(fadeSpinner!=null)fadeSpinner.setVisibility(View.GONE);
-        fade.animate().alpha(0).setDuration(reduceEffects()?70:180).withEndAction(()->{if(generation==fadeSeq)clearFade();}).start();
+        final Tab t=fadeOwner;fade.animate().alpha(0).setDuration(reduceEffects()?70:180).withEndAction(()->{if(generation==fadeSeq){clearFade();if(current==t)schedulePreview(t,200);}}).start();
     }
     void endTransition(){clearFade();}
 
@@ -537,7 +538,7 @@ public class MainActivity extends Activity {
     void addressIcons(){if(address.hasFocus())return;boolean sv=syncIcon.getVisibility()==View.VISIBLE,st=star.getVisibility()==View.VISIBLE;FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)star.getLayoutParams();int m=sv?dp(38):0;if(lp.rightMargin!=m){lp.rightMargin=m;star.setLayoutParams(lp);}int end=(sv?dp(38):0)+(st?dp(40):0);address.setPadding(dp(16),0,Math.max(dp(14),end+dp(6)),0);}
     void go(String input){if(suggest!=null)suggest.dismiss();String url=MediaRules.address(input);if(url==null){toast(L.t("Nieprawidłowy lub nieobsługiwany adres"));return;}((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();if(current==null)newTab(url);else{navigate(current,url);update();}}
     void showThreatWarning(Tab t,String url){main.post(()->{if(!isDestroyed()&&current==t){String host=SecurityBoundaries.origin(url);new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Zablokowano zgłoszony adres phishingowy.")).setMessage(host==null?"":host).setPositiveButton(L.t("Zamknij"),null).show();}});}
-    void navigate(Tab t,String url){if(url==null)return;if(t.deferredRestore){t.url=url;t.pendingUrl=url;return;}if(ThreatProtection.matches(url)){t.pendingUrl=null;showThreatWarning(t,url);return;}t.recoveryPending=false;if(t==current&&!t.priv&&MediaRules.http(url)&&!(fading&&fadeOwner==t&&fadeCold&&!fadeRevealing))coverTab(t,validPreview(t)?t.thumb:null,true,true);if(!Objects.equals(t.url,url))dropPreview(t);t.thumbRequest++;t.thumbPending=false;t.previewPainted=false;t.veilReady=false;t.motionError=false;t.motionUrl=url;t.url=url;if(!extensionsSettled){t.pendingUrl=url;saveTabs();return;}t.pendingUrl=null;saveTabs();t.session.loadUri(url);}
+    void navigate(Tab t,String url){if(url==null)return;if(t.deferredRestore){t.url=url;t.pendingUrl=url;return;}if(ThreatProtection.matches(url)){t.pendingUrl=null;showThreatWarning(t,url);return;}t.recoveryPending=false;if(t==current&&!t.priv&&MediaRules.http(url)&&!(fading&&fadeOwner==t&&fadeCold&&!fadeRevealing))coverTab(t,validPreview(t)?t.thumb:null,true,true);if(!Objects.equals(t.url,url))dropPreview(t);t.thumbRequest++;t.thumbPending=false;t.previewPainted=false;t.veilReady=false;t.motionError=false;t.motionStopped=0;t.motionUrl=url;t.url=url;if(!extensionsSettled){t.pendingUrl=url;saveTabs();return;}t.pendingUrl=null;saveTabs();t.session.loadUri(url);}
     void loadPendingTabs(){for(Tab t:tabs){if(!t.deferredRestore&&t.pendingUrl!=null){String url=t.pendingUrl;t.pendingUrl=null;if(ThreatProtection.matches(url))showThreatWarning(t,url);else t.session.loadUri(url);}}}
     // every tab goes; one new empty tab stays, like a fresh start
     void rememberClosed(Tab t){if(t!=null&&!t.priv&&MediaRules.http(t.url)){closedTabs.addLast(t.url);while(closedTabs.size()>20)closedTabs.removeFirst();}}
@@ -924,7 +925,7 @@ public class MainActivity extends Activity {
         for(Tab t:candidates){if(pressure||total>PREVIEW_LIMIT){total-=previewBytes(t);dropPreview(t);}}
     }
     String previewPage(Tab t){return t.note!=null?"note:"+t.note:MediaRules.http(t.url)?t.url:null;}
-    boolean canCapturePreview(Tab t){return t!=null&&!isDestroyed()&&!isFinishing()&&updateResumed&&lockCover==null&&!authenticating&&!pageFullscreen&&t==current&&!t.priv&&tabs.contains(t)&&web.getVisibility()==View.VISIBLE&&web.getSession()==t.session&&!t.deferredRestore&&t.previewPainted&&(!shieldVeil(t)||t.veilReady)&&!fading&&previewPage(t)!=null;}
+    boolean canCapturePreview(Tab t){return t!=null&&!isDestroyed()&&!isFinishing()&&updateResumed&&lockCover==null&&!authenticating&&!pageFullscreen&&t==current&&!t.priv&&tabs.contains(t)&&web.getVisibility()==View.VISIBLE&&web.getSession()==t.session&&!t.deferredRestore&&t.previewPainted&&(!shieldVeil(t)||cleanPage(t))&&!fading&&previewPage(t)!=null;}
     void fitTabPreview(Tab t,ImageView shot){
         if(t.priv||t.thumb==null||!Objects.equals(t.thumbUrl,t.url)||shot.getWidth()<=0)return;
         float scale=shot.getWidth()/(float)t.thumb.getWidth();Matrix matrix=new Matrix();matrix.setScale(scale,scale);shot.setImageMatrix(matrix);
@@ -1017,18 +1018,18 @@ public class MainActivity extends Activity {
             slide.addView(slideB,new FrameLayout.LayoutParams(-1,-1));slide.addView(slideA,new FrameLayout.LayoutParams(-1,-1));
             slideDots=label("",11,ACCENT);slideDots.setGravity(Gravity.CENTER);slideDots.setLetterSpacing(.35f);slideDots.setPadding(dp(14),dp(6),dp(14),dp(6));slideDots.setBackground(background(PANEL,14));slideDots.setElevation(dp(4));FrameLayout.LayoutParams dl=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);dl.bottomMargin=dp(22);slide.addView(slideDots,dl);
             slide.setVisibility(View.GONE);content.addView(slide,new FrameLayout.LayoutParams(-1,-1));}
-        slide.animate().cancel();slideShotA.setImageDrawable(null);slideShotB.setImageDrawable(null);if(Build.VERSION.SDK_INT>=31)slideShotB.setRenderEffect(null);slide.setAlpha(1);slide.setBackgroundColor(dark?0xff0b0c0d:0xffc9ced3);slideA.setBackgroundColor(BG);slideB.setBackgroundColor(BG);slideShown=false;slideEnding=false;slideDx=0;final long id=++slideId;
+        slide.animate().cancel();slideShotA.setImageDrawable(null);if(Build.VERSION.SDK_INT>=31)slideShotA.setRenderEffect(null);slideShotB.setImageDrawable(null);if(Build.VERSION.SDK_INT>=31)slideShotB.setRenderEffect(null);slide.setAlpha(1);slide.setBackgroundColor(dark?0xff0b0c0d:0xffc9ced3);slideA.setBackgroundColor(BG);slideB.setBackgroundColor(BG);slideShown=false;slideEnding=false;slideDx=0;final long id=++slideId;
         Tab t=swipeTarget;slideB.setVisibility(t==null?View.INVISIBLE:View.VISIBLE);
         if(t!=null){boolean blank=t.url.isEmpty()||"about:blank".equals(t.url);if(validPreview(t)&&!blank){final Bitmap bm=t.thumb;slideShotB.setImageBitmap(bm);slideShotB.setVisibility(View.VISIBLE);slideMark.setVisibility(View.GONE);slideTitle.setVisibility(View.GONE);float sc=content.getWidth()/(float)Math.max(1,bm.getWidth());Matrix m=new Matrix();m.setScale(sc,sc);slideShotB.setImageMatrix(m);if(Build.VERSION.SDK_INT>=31&&needsLoad(t))slideShotB.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(dp(18),dp(18),Shader.TileMode.CLAMP));}
             else{slideShotB.setImageDrawable(null);slideShotB.setVisibility(View.GONE);slideMark.setVisibility(View.VISIBLE);slideMark.setAlpha(dark?.16f:.11f);slideTitle.setVisibility(blank?View.GONE:View.VISIBLE);slideTitle.setText(t.title);}}
         slideDots.setText(dots(tabs.indexOf(t==null?current:t)));
-        if(web.getVisibility()==View.VISIBLE){final Tab source=current;if(validPreview(source)){slideShotA.setImageBitmap(source.thumb);showSlide();}else try{web.capturePixels().accept(b->{if(b!=null&&id==slideId&&!slideEnding&&current==source&&source!=null&&!source.priv&&!isDestroyed()){slideShotA.setImageBitmap(b);showSlide();}},e->{});}catch(Exception e){}}
+        if(web.getVisibility()==View.VISIBLE){final Tab source=current;if(validPreview(source)){slideShotA.setImageBitmap(source.thumb);if(Build.VERSION.SDK_INT>=31&&needsLoad(source))slideShotA.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(dp(18),dp(18),Shader.TileMode.CLAMP));showSlide();}else try{web.capturePixels().accept(b->{if(b!=null&&id==slideId&&!slideEnding&&current==source&&source!=null&&!source.priv&&!isDestroyed()){slideShotA.setImageBitmap(b);showSlide();}},e->{});}catch(Exception e){}}
         else{View f=front();int w=f.getWidth(),h=f.getHeight();if(w>0&&h>0){Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);f.draw(new Canvas(b));slideShotA.setImageBitmap(b);showSlide();}}}
     void showSlide(){slideShown=true;slide.bringToFront();slide.setVisibility(View.VISIBLE);slideTo(slideDx);}
     float slideOffset(float dx){float w=content.getWidth();float d=swipeDir>0?Math.min(0,dx):Math.max(0,dx);if(swipeTarget==null)d=d*.22f;return Math.max(-w,Math.min(w,d));}
     void slideAt(float d){float w=content.getWidth(),gap=dp(14);float p=Math.min(1,Math.abs(d)/Math.max(1,w));slideA.setTranslationX(d);float sa=1-.05f*p;slideA.setScaleX(sa);slideA.setScaleY(sa);slideB.setTranslationX(d+swipeDir*(w+gap));float sb=.95f+.05f*p;slideB.setScaleX(sb);slideB.setScaleY(sb);}
     void slideTo(float dx){slideAt(slideOffset(dx));}
-    void clearSlideImages(){if(slide!=null){slide.animate().cancel();slide.setVisibility(View.GONE);slide.setAlpha(1);}if(slideShotA!=null)slideShotA.setImageDrawable(null);if(slideShotB!=null){slideShotB.setImageDrawable(null);if(Build.VERSION.SDK_INT>=31)slideShotB.setRenderEffect(null);}}
+    void clearSlideImages(){if(slide!=null){slide.animate().cancel();slide.setVisibility(View.GONE);slide.setAlpha(1);}if(slideShotA!=null){slideShotA.setImageDrawable(null);if(Build.VERSION.SDK_INT>=31)slideShotA.setRenderEffect(null);}if(slideShotB!=null){slideShotB.setImageDrawable(null);if(Build.VERSION.SDK_INT>=31)slideShotB.setRenderEffect(null);}}
     void endSlide(float dx,float vx){slideEnding=true;Tab t=swipeTarget;float w=content.getWidth(),gap=dp(14);float d=slideOffset(dx);boolean fling=Math.abs(vx)>dp(650)&&Math.signum(vx)==-swipeDir&&Math.abs(d)>dp(20);boolean go=t!=null&&(Math.abs(d)>w*.3f||fling);
         if(!slideShown){clearSlideImages();if(go)select(t);return;}
         float to=go?-swipeDir*(w+gap):0;long ms=reduceEffects()?100:(long)Math.max(150,Math.min(300,Math.abs(to-d)/Math.max(1,w)*(fling?220:340)));swipeAnimating=true;

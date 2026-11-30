@@ -771,6 +771,13 @@ let blendGeneration=0,blendCurrent=null,blendTimer=0;
 api.blend(
   async (m) => {
     const b=$("blend"),from=b.querySelector(".from"),to=b.querySelector(".to");
+    if(m.phase==="reveal"){
+      if(blendCurrent!==m.n)return;
+      const generation=blendGeneration;clearTimeout(blendTimer);
+      try{to.src=m.to;await to.decode();}catch{cmd("blend-abort",m.n);return;}
+      if(generation!==blendGeneration)return;
+      b.classList.remove("cold");blendTimer=setTimeout(()=>{if(blendCurrent===m.n)cmd("blend-revealed",m.n);},190);return;
+    }
     if(m.phase==="go"){
       if(blendCurrent!==m.n)return;
       b.classList.add("go");
@@ -778,7 +785,7 @@ api.blend(
       return;
     }
     const generation=++blendGeneration;blendCurrent=m.n;clearTimeout(blendTimer);
-    b.classList.remove("go","on");b.classList.toggle("page",!!m.page);
+    b.classList.remove("go","on");b.classList.toggle("page",!!m.page);b.classList.toggle("cold",!!m.cold);
     const load=async(img,src)=>{img.hidden=!src;if(!src){img.removeAttribute("src");return;}img.src=src;await img.decode();};
     try{await Promise.all([load(from,m.from),load(to,m.to)]);}catch{if(generation===blendGeneration)cmd("blend-abort",m.n);return;}
     if(generation!==blendGeneration)return;
@@ -787,7 +794,7 @@ api.blend(
   },
   () => {
     ++blendGeneration;blendCurrent=null;clearTimeout(blendTimer);
-    const b=$("blend");b.classList.remove("on","go");
+    const b=$("blend");b.classList.remove("on","go","cold");
     b.querySelector(".from").removeAttribute("src");b.querySelector(".to").removeAttribute("src");
   },
 );

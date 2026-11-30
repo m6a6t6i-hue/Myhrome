@@ -260,10 +260,12 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
         veil: document.documentElement.getAttribute('data-myhrome-veil'),
         host: !!document.querySelector('myhrome-veil'),
         blur: document.body ? getComputedStyle(document.body).filter : '',
+        transition:document.body?getComputedStyle(document.body).transitionDuration:'',
       }));
       assert.equal(early.veil, 'in');
       assert.ok(early.host, 'spinner card mounted');
       assert.match(early.blur, /blur/);
+      assert.equal(early.transition,'0s','initial veil must already be blurred, not animate from a sharp page');
       await page.waitForFunction(() => !document.documentElement.hasAttribute('data-myhrome-veil') && !document.querySelector('myhrome-veil'), null, { timeout: 6000 });
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).filter), 'none', 'no filter left behind');
       assert.equal(await page.$eval('#ad1', (e) => e.getBoundingClientRect().height), 0, 'ads were gone by the reveal');
