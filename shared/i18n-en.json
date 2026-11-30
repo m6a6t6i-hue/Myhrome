@@ -639,5 +639,14 @@
  "Region": "Region",
  "Kod pocztowy": "Postal code",
  "Kraj": "Country",
- "Anuluj wpisywanie adresu": "Cancel address editing"
+ "Anuluj wpisywanie adresu": "Cancel address editing",
+ "Ochrona przed phishingiem": "Phishing protection",
+ "Zablokowano zgłoszony adres phishingowy.": "Blocked a reported phishing address.",
+ "Adresy na liście: ": "Addresses on list: ",
+ "Aktualizuję listę zagrożeń…": "Updating threat list…",
+ "Lista zagrożeń niedostępna": "Threat list unavailable",
+ "Sprawdź listę zagrożeń": "Check threat list",
+ "Uwaga: plik wykonywalny": "Warning: executable file",
+ "Zapisz tylko z zaufanego źródła.": "Save only from a trusted source.",
+ "Uwaga: plik wykonywalny. Zapisz tylko z zaufanego źródła.": "Warning: executable file. Save only from a trusted source."
 }

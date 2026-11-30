@@ -38,6 +38,7 @@ const { tr } = require("./i18n.cjs");
 const bookmarkIO = require("./bookmark-io.cjs");
 const historyIO = require("./history-io.cjs");
 const boundaries=require("./security-boundaries.cjs");
+const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
 const passwordImport = require("./password-import.cjs");
 const updateCheck = require("./update-check.cjs");
@@ -486,7 +487,7 @@ function newTab(url, opts = {}) {
       recorder.stop(t.wc);
       t.media.clear();
       t.count = 0;
-      t.error = "";
+      t.error = "";t.threatBlocked=null;
       setLocation(t, url);
       layout();
       push();
@@ -543,6 +544,7 @@ function newTab(url, opts = {}) {
     push();
   });
   wc.on("did-fail-load", (_e, code, desc, url, main) => {
+    if(main&&t.threatBlocked===url){t.error=tr("Zablokowano zgłoszony adres phishingowy.");layout();push();return;}
     if (main && code !== -3 && t.upgraded) {
       let host = "";
       try {
@@ -694,6 +696,7 @@ function noteBlocked(t, url) {
 function installRequestFilters(s = webSession) {
   s.webRequest.onBeforeRequest((d, callback) => {
     const t = wcTab(d.webContentsId);
+    if(t&&d.resourceType==="mainFrame"&&threats?.matches(d.url)){t.error=tr("Zablokowano zgłoszony adres phishingowy.");t.insecure="";t.upgraded=null;t.threatBlocked=d.url;layout();push();return callback({cancel:true});}
     if (t && (d.resourceType === "mainFrame" || d.resourceType === "subFrame")) {
       // tracking parameters never reach the server
       const clean = stripTracking(d.url);
@@ -1004,6 +1007,10 @@ async function command(event, cmd, arg) {
       return about();
     case "check-update":
       return checkForUpdate(true);
+    case "threat-info":
+      return threats?.info()||{count:0,updated:0,running:false,failed:true};
+    case "threat-refresh":
+      await threats?.refresh();return threats?.info();
     case "form-profile-read":
       if(panel!=="form-profile"||await hello(tr("Dane formularzy"))!=="ok")throw Error(tr("Nie potwierdzono tożsamości."));
       if(panel!=="form-profile")return null;
@@ -1473,6 +1480,7 @@ app.whenReady().then(async () => {
     app.quit();
     return;
   }
+  threats=threatProtection.create(app.getPath("userData"),()=>{if(win&&!win.isDestroyed())push();});void threats.refresh();
   nativeTheme.themeSource = store.theme;
   webSession = session.fromPartition("persist:myhrome-web");
   syncFilters();
@@ -1539,7 +1547,7 @@ app.whenReady().then(async () => {
       d = { id, item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), status: "progress", file: "", pausable: true };
     downloads.set(id, d);
     item.setSaveDialogOptions({
-      title: tr("Zapisz plik"),
+      title: threatProtection.riskyFile(item.getFilename(),item.getMimeType())?tr("Uwaga: plik wykonywalny. Zapisz tylko z zaufanego źródła."):tr("Zapisz plik"),
       defaultPath: path.join(app.getPath("downloads"), nameFor("https://download.invalid/" + encodeURIComponent(item.getFilename()))),
     });
     item.on("updated", (_ev, state) => {
