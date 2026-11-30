@@ -1,6 +1,7 @@
 name: Build APK + EXE
 on:
   push:
+    branches-ignore: ['fix/windows-live-compatibility']
     paths-ignore:
       - 'docs/**'
       - 'desktop/test/**'
@@ -178,9 +179,12 @@ jobs:
             Myhrome-*-Setup.exe.sha256
             Myhrome-*-Windows-x64.zip.sha256
           if-no-files-found: error
+  windows_live:
+    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message || '', '[android-only]') }}
+    uses: ./.github/workflows/windows-live.yml
   publish:
-    needs: [apk, exe]
-    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && (needs.apk.result == 'success' || needs.exe.result == 'success') }}
+    needs: [apk, exe, windows_live]
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && (needs.apk.result == 'success' || (needs.exe.result == 'success' && needs.windows_live.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     permissions:
@@ -214,13 +218,13 @@ jobs:
           cp "${files[0]}" "Myhrome-$v-arm64.apk"
           bash tools/publish-build.sh android "$v" "Myhrome-$v-arm64.apk"
       - uses: actions/download-artifact@v5
-        if: ${{ !cancelled() && needs.exe.result == 'success' }}
+        if: ${{ !cancelled() && needs.exe.result == 'success' && needs.windows_live.result == 'success' }}
         with:
           name: Myhrome-Windows-${{ github.sha }}
           path: out/windows
       - name: Publish Windows
         id: publish_windows
-        if: ${{ !cancelled() && needs.exe.result == 'success' }}
+        if: ${{ !cancelled() && needs.exe.result == 'success' && needs.windows_live.result == 'success' }}
         run: |
           set -euo pipefail
           v=$(node -p "require('./desktop/package.json').version")

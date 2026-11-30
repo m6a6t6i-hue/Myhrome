@@ -1,0 +1,66 @@
+name: Windows live web compatibility
+on:
+  push:
+    branches: ['fix/windows-live-compatibility']
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install Electron and dependencies
+        working-directory: desktop
+        run: npm ci --include=dev --no-audit --no-fund
+      - name: Install verified Windows Electron runtime
+        working-directory: desktop
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
+          $version = $package.devDependencies.electron
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Electron version must be pinned' }
+          $asset = "electron-v$version-win32-x64.zip"
+          $checksums = Get-Content -Raw -LiteralPath 'node_modules/electron/checksums.json' | ConvertFrom-Json -AsHashtable
+          $expected = $checksums[$asset]
+          if ($expected -notmatch '^[a-fA-F0-9]{64}$') { throw 'Missing runtime checksum' }
+          $zip = Join-Path $env:RUNNER_TEMP $asset
+          $dist = Join-Path $env:RUNNER_TEMP "myhrome-electron-$version"
+          Invoke-WebRequest -Uri "https://github.com/electron/electron/releases/download/v$version/$asset" -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Electron archive checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist -Force
+          $exe = (Resolve-Path -LiteralPath (Join-Path $dist 'electron.exe')).Path
+          "MYHROME_TEST_ELECTRON=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Generate current assets
+        run: node tools/prepare-assets.cjs
+      - name: Run real Myhrome and Chromium comparison
+        working-directory: desktop
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $electron = (Resolve-Path -LiteralPath $env:MYHROME_TEST_ELECTRON).Path
+          $test = (Resolve-Path -LiteralPath "test/windows-live.cjs").Path
+          $stdout = Join-Path $env:RUNNER_TEMP "windows-live.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "windows-live-errors.log"
+          New-Item -ItemType File -Path $stdout,$stderr -Force | Out-Null
+          Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+          try {
+            $p = Start-Process -FilePath $electron -ArgumentList ('"' + $test + '"') -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            if ($p.ExitCode -ne 0) { throw "Electron stress test failed: $($p.ExitCode)" }
+            if (!(Select-String -LiteralPath $stdout -SimpleMatch "WINDOWS LIVE PASSED" -Quiet)) { throw "No native stress success marker" }
+          } finally {
+            Get-Content -LiteralPath $stdout
+            Get-Content -LiteralPath $stderr
+          }
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: windows-live-report
+          path: ${{ runner.temp }}/windows-live*.log

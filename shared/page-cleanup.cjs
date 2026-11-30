@@ -74,6 +74,7 @@ function startCleanup(doc = document, options = {}) {
   const hidden = new WeakMap(),
     slots = new Set(),
     pending = new Set(),
+    shallow = new Set(),
     blockedUrls = new Map(),
     labels = new Map();
   let timer,
@@ -368,13 +369,22 @@ function startCleanup(doc = document, options = {}) {
     if (ads) findSlotClass();
     for(const n of slots)if(!n.isConnected)slots.delete(n);
     for(const n of labels.keys())if(!n.isConnected)labels.delete(n);
-    for (const n of pending)
+    let limit = Date.now() + 12;
+    for (const n of pending) {
+      pending.delete(n);
+      shallow.delete(n);
       if (n.isConnected) {
         inspect(n);
         walkers.push({root:n,walker:doc.createTreeWalker(n,1)});
       }
-    pending.clear();
-    const limit = Date.now() + 12;
+      if(options.incremental && Date.now()>limit)break;
+    }
+    if(!options.incremental)limit=Date.now()+12;
+    for (const n of shallow) {
+      if(Date.now()>limit)break;
+      shallow.delete(n);
+      if(n.isConnected)inspect(n);
+    }
     while (walkers.length) {
       const entry=walkers[0];
       if(!entry.root.isConnected){walkers.shift();continue;}
@@ -384,11 +394,12 @@ function startCleanup(doc = document, options = {}) {
     }
     retryBlocked();
     if (labels.size) scheduleAd();
-    if (walkers.length) timer = later(w, scan, 16);
+    if (walkers.length || pending.size || shallow.size) timer = later(w, scan, 16);
   }
-  function enqueue(n) {
+  function enqueue(n, deep = true) {
     if (!ads || stopped || !n?.matches) return;
-    pending.add(n);
+    if (options.incremental && !deep) { if (!pending.has(n)) shallow.add(n); }
+    else { pending.add(n); shallow.delete(n); }
     if (!timer) timer = later(w, scan, 90);
   }
 
@@ -601,7 +612,7 @@ function startCleanup(doc = document, options = {}) {
           continue;
         }
         if (r.addedNodes.length) for (const n of r.addedNodes) enqueue(n.nodeType === 1 ? n : n.parentElement);
-        else enqueue(r.target.nodeType === 1 ? r.target : r.target.parentElement);
+        else enqueue(r.target.nodeType === 1 ? r.target : r.target.parentElement, !options.incremental || r.type === 'childList');
       }
       if (Date.now() - started > 1200) scheduleConsent();
       scheduleNag();
@@ -633,7 +644,7 @@ function startCleanup(doc = document, options = {}) {
     w.clearTimeout(interstitialTimer);
     timers.forEach((t) => w.clearTimeout(t));
     w.removeEventListener('load',onLoad);w.removeEventListener('pageshow',onShow);doc.removeEventListener('load',onResourceLoad,true);doc.removeEventListener('DOMContentLoaded',start);
-    slots.clear();pending.clear();labels.clear();blockedUrls.clear();walkers=[];
+    slots.clear();pending.clear();shallow.clear();labels.clear();blockedUrls.clear();walkers=[];
   };
   stop.collapse = collapse;
   stop.consent = () => scheduleConsent(0);

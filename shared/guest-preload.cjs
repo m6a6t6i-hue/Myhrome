@@ -43,6 +43,7 @@ function mainWorld(code) {
 if (web)
   startContent({
     AutoConsent,
+    incrementalCosmetics: true,
     status: () => ipcRenderer.invoke('myhrome:site-protection'),
     cosmetics: (m) => ipcRenderer.invoke('myhrome:cosmetics', m),
     insertCSS: (css) => webFrame.insertCSS(css, { cssOrigin: 'user' }),

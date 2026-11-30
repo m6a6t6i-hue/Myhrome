@@ -28,6 +28,29 @@ function startContent(host) {
     scanning = false,
     rescan = false;
   const early = [];
+  // Desktop: inspect changed subtrees in bounded slices, not the entire page on every mutation.
+  const incremental = host.incrementalCosmetics === true;
+  const pending = new Map(), jobs = [];
+  function enqueue(node, deep) {
+    if (node?.nodeType !== 1) return;
+    pending.set(node, !!deep || pending.get(node) === true);
+  }
+  function* changedNodes() {
+    for (const [node, deep] of pending) jobs.push({ node, deep, first: true, walker: null });
+    pending.clear();
+    const deadline = performance.now() + 8;
+    let visited = 0;
+    while (jobs.length && visited < 500 && performance.now() < deadline) {
+      const job = jobs[0];
+      if (!job.node.isConnected) { jobs.shift(); continue; }
+      let node;
+      if (job.first) { job.first = false; node = job.node; }
+      else if (job.deep) { job.walker ||= document.createTreeWalker(job.node, 1); node = job.walker.nextNode(); }
+      if (!node) { jobs.shift(); continue; }
+      visited++;
+      yield node;
+    }
+  }
   const seen = { classes: new Set(), ids: new Set(), hrefs: new Set() };
 
   // Video tap protection starts at once (before page scripts add their listeners) and stops if the site is excepted.
@@ -56,8 +79,8 @@ function startContent(host) {
     try {
     const lists = { classes: [], ids: [], hrefs: [] };
     let budget = 900;
-    for (const e of document.querySelectorAll('[class],[id],a[href]')) {
-      if (budget <= 0) break;
+    for (const e of incremental ? changedNodes() : document.querySelectorAll('[class],[id],a[href]')) {
+      if (budget <= 0) { if (incremental) enqueue(e, false); break; }
       const pairs = [
         ['classes', e.classList ? [...e.classList] : []],
         ['ids', [e.id]],
@@ -77,7 +100,7 @@ function startContent(host) {
       if(!stopped)apply(result);
     } catch {}
     initial = false;
-    }finally{scanning=false;if(rescan&&!stopped){rescan=false;schedule();}}
+    }finally{scanning=false;if((rescan || (incremental && (jobs.length || pending.size)))&&!stopped){rescan=false;schedule();}}
   }
   const schedule = () => {
     if(stopped)return;
@@ -95,12 +118,24 @@ function startContent(host) {
     if (!status || stopped) return;
     if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: (code, id) => (veil.poke(), host.evaluate(code, id)) });
     if (!status.ads && !status.cookies) return;
-    scanDom();
-    observer = new MutationObserver(schedule);
-    observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
+    if (status.ads || !incremental) {
+      if (incremental) enqueue(document.documentElement, true);
+      scanDom();
+      observer = new MutationObserver((records) => {
+        if (incremental) {
+          for (const record of records) {
+            if (record.type === 'attributes') enqueue(record.target, false);
+            else for (const node of record.addedNodes) enqueue(node, true);
+          }
+          if (!pending.size) return;
+        }
+        schedule();
+      });
+      observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: incremental ? ['class','id','href'] : ['class', 'id'] });
+    }
     const begin = () => {
       if (stopped) return;
-      cleanup = startCleanup(document, { ...status, onActivity: veil.poke });
+      cleanup = startCleanup(document, { ...status, incremental, onActivity: veil.poke });
       if (early.length) cleanup.collapse(early.splice(0));
       schedule();
     };
@@ -116,7 +151,7 @@ function startContent(host) {
       observer?.disconnect();
       clearTimeout(timer);
       cleanup?.();
-      early.length=0;for(const values of Object.values(seen))values.clear();
+      early.length=0;pending.clear();jobs.length=0;for(const values of Object.values(seen))values.clear();
       extended?.stop();
       videoGuard();
       veil();
