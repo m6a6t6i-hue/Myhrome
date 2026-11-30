@@ -36,7 +36,7 @@ final class AppDialogs {
     }
     static Button button(Activity a,boolean dark,String name,boolean primary,Runnable run){
         Button b=new Button(a);b.setAllCaps(false);b.setText(name);b.setTextSize(15);b.setTextColor(primary?(dark?0xff10212a:Color.WHITE):text(dark));b.setMinHeight(dp(a,46));b.setMinimumHeight(dp(a,46));b.setPadding(dp(a,12),dp(a,9),dp(a,12),dp(a,9));b.setElevation(0);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(dark?0x22ffffff:0x22000000),bg(a,primary?accent(dark):raised(dark),10),null));b.setOnClickListener(v->run.run());return b;
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(dark?0x22ffffff:0x22000000),bg(a,primary?accent(dark):raised(dark),10),null));b.setOnClickListener(v->run.run());UiMotion.press(b,.97f);return b;
     }
     static Dialog show(Activity a,boolean dark,String title,View body,String primary,Runnable run,String secondary,Runnable cancel,String extra,Runnable extraRun){
         Dialog d=new Dialog(a);d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -49,7 +49,7 @@ final class AppDialogs {
         if(secondary!=null){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(a,8);actions.addView(button(a,dark,secondary,false,()->{d.dismiss();if(cancel!=null)cancel.run();}),lp);}
         if(actions.getChildCount()>0)content.addView(actions);
         ScrollView scroll=new ScrollView(a);scroll.setFillViewport(false);scroll.setClipToPadding(false);scroll.addView(content,new ScrollView.LayoutParams(-1,-2));d.setContentView(scroll);
-        Window w=d.getWindow();if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setGravity(Gravity.CENTER);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setDimAmount(.45f);}
+        Window w=d.getWindow();if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setGravity(Gravity.CENTER);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setDimAmount(.45f);UiMotion.window(a,w,false);}
         d.show();if(w!=null)w.setLayout(Math.min(dp(a,440),Math.max(dp(a,160),a.getResources().getDisplayMetrics().widthPixels-dp(a,32))),-2);return d;
     }
     static Dialog choose(Activity a,boolean dark,String title,String[] options,int selected,IntConsumer select){

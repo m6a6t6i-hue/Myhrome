@@ -286,6 +286,7 @@ function render(s) {
     scanTimer = setTimeout(refreshMedia, 50);
   }
   renderPanel();
+  if(s.panel&&previous?.panel!==s.panel&&!s.reducedEffects){const b=$('sidebody');b.classList.remove('panel-change');void b.offsetWidth;b.classList.add('panel-change');}
 }
 async function refreshMedia() {
   const id = ++scanId;

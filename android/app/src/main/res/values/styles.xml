@@ -9,4 +9,7 @@
 <style name="MyhromeAlertLight" parent="android:style/Theme.Material.Light.Dialog.Alert">
     <item name="android:fontFamily">sans</item><item name="android:colorAccent">#426D81</item>
     <item name="android:colorBackground">#FFFFFF</item><item name="android:textColorPrimary">#343940</item><item name="android:textColorSecondary">#68717A</item>
-</style></resources>
+</style><style name="MyhromePopupMotion"><item name="android:windowEnterAnimation">@anim/myhrome_popup_in</item><item name="android:windowExitAnimation">@anim/myhrome_popup_out</item></style>
+<style name="MyhromeSheetMotion"><item name="android:windowEnterAnimation">@anim/myhrome_sheet_in</item><item name="android:windowExitAnimation">@anim/myhrome_sheet_out</item></style>
+<style name="MyhromeNoMotion"><item name="android:windowEnterAnimation">@null</item><item name="android:windowExitAnimation">@null</item></style>
+</resources>

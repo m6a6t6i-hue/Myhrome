@@ -20,6 +20,7 @@ final class AppAlert {
             AlertDialog dialog=super.create();
             Window window=dialog.getWindow();
             if(window!=null){
+                UiMotion.window(activity,window,false);
                 View decor=window.getDecorView();
                 decor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
                     public void onViewAttachedToWindow(View view){view.post(()->{if(dialog.isShowing())style(activity,dialog);});}
@@ -45,7 +46,7 @@ final class AppAlert {
             boolean primary=which==AlertDialog.BUTTON_POSITIVE;
             b.setAllCaps(false);b.setTextSize(14);b.setTextColor(primary?(dark?0xff10212a:Color.WHITE):AppDialogs.text(dark));
             b.setMinHeight(AppDialogs.dp(a,44));b.setMinimumHeight(AppDialogs.dp(a,44));b.setPadding(AppDialogs.dp(a,12),AppDialogs.dp(a,8),AppDialogs.dp(a,12),AppDialogs.dp(a,8));
-            b.setBackground(new RippleDrawable(ColorStateList.valueOf(dark?0x22ffffff:0x22000000),AppDialogs.bg(a,primary?AppDialogs.accent(dark):AppDialogs.raised(dark),10),null));
+            b.setBackground(new RippleDrawable(ColorStateList.valueOf(dark?0x22ffffff:0x22000000),AppDialogs.bg(a,primary?AppDialogs.accent(dark):AppDialogs.raised(dark),10),null));UiMotion.press(b,.97f);
         }
     }
 }
