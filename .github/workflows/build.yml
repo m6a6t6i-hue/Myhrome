@@ -1,6 +1,7 @@
 name: Build APK + EXE
 on:
   push:
+    branches-ignore: ['qa/youtube-native-api-0915']
     paths-ignore:
       - 'docs/**'
       - 'desktop/test/**'
