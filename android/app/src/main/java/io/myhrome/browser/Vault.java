@@ -23,7 +23,7 @@ final class Vault {
     private static boolean jsonValid(String name,String value){
         try{
             if("notes".equals(name))new org.json.JSONObject(value);
-            else if(java.util.Arrays.asList("history","bookmarks","tabs","downloads","tabs-pinned").contains(name))new org.json.JSONArray(value);
+            else if(java.util.Arrays.asList("history","bookmarks","tabs","downloads","tabs-pinned","tabs-groups").contains(name))new org.json.JSONArray(value);
             return true;
         }catch(Exception e){return false;}
     }

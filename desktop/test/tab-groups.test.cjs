@@ -1,0 +1,3 @@
+const test=require("node:test"),assert=require("node:assert/strict"),g=require("../src/tab-groups.cjs");
+test("group names reject controls and remain literal",()=>{assert.equal(g.clean("  Łódź & Work  "),"Łódź & Work");assert.equal(g.clean("x\nz"),"");assert.equal(g.clean("x".repeat(41)),"");assert.equal(g.clean(null),"");});
+test("stable group order, consistent collapse, no private or pinned grouping",()=>{const tabs=[{id:1,groupName:"A",groupCollapsed:true},{id:2},{id:3,groupName:"B"},{id:4,groupName:"A"},{id:5,pinned:true,groupName:"A"},{id:6,priv:true,groupName:"A"}];assert.deepEqual(g.order(tabs).map(x=>x.id),[5,1,4,2,3,6]);assert.equal(tabs[3].groupCollapsed,true);assert.equal(g.encode(tabs[4]),null);assert.equal(g.encode(tabs[5]),null);});

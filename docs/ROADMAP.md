@@ -24,7 +24,9 @@ Every phase must pass APK/EXE build, existing tests and platform smoke tests bef
 - 0.6.25: bounded favicon cache, avoid redundant native view layout and encrypted session writes, coalesce diagnostics.
 - 0.7 workstream closed by product decision 2026-11-30; 0.6.25–0.6.29 implemented startup, DOM, preview and storage optimizations. No further speculative optimization or loaded-page sleeping. Physical acceptance, native stress harness and signing remain outstanding quality tasks, not claimed complete.
 - 0.8.0 development: local tab search (desktop menu/right-click/Ctrl+Shift+A; Android menu/long-press tab count); same privacy context only, no saved query or extra permanent toolbar controls. First development build, not a stable release.
-- 0.8 next: contextual pinning and tab groups, audit existing PiP/PDF/reader/translation capabilities before adding missing functionality, optional split view, offline pages and PWA if feasible. Preserve current UI and downloader.
+- 0.8.1 development: persistent contextual pinned tabs.
+- 0.8.2 development: named local tab groups with collapse/expand, active tab remains visible, encrypted per-tab session metadata; pinned and private tabs excluded. Native acceptance pending.
+- 0.8 next: audit existing PiP/PDF/reader/translation capabilities before adding missing functionality, optional split view, offline pages and PWA if feasible. Preserve current UI and downloader.
 - 0.9: site compatibility, accessibility, sync stability, backup improvements, security, long-running tests and signed installers. Optional durable notes/group sync and password sync only after explicit security review.
 - 1.0: stable public release, signed distribution, safe upgrades, open-source documentation and no known critical regressions.
 

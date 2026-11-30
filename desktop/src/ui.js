@@ -93,7 +93,7 @@ function formatBytes(bytes) {
         : bytes + " B";
 }
 // tabs are kept as elements between updates, so they can grow in, shrink out and keep hover state
-const tabEls = new Map();
+const tabEls = new Map(),groupEls=new Map();
 function makeTab(id) {
   const el = node("div", null, "tab");
   const main = button("", () => cmd("select", id), "tab-main");
@@ -144,8 +144,17 @@ function letterOf(a) {
 }
 function renderTabs(s) {
   const strip = $("tabs"),
-    seen = new Set();
-  s.tabs.forEach((a, i) => {
+    seen = new Set(),seenGroups=new Set();
+  let position=0;
+  function place(el){const live=[...strip.children].filter(c=>!c.classList.contains("leave"));if(live[position]!==el)strip.insertBefore(el,live[position]||null);position++;}
+  s.tabs.forEach((a) => {
+    if(a.groupName&&!seenGroups.has(a.groupName)){
+      const name=a.groupName,members=s.tabs.filter(t=>t.groupName===name);
+      let header=groupEls.get(name);
+      if(!header){header=button("",()=>cmd("tab-group-toggle",name),"tab-group-chip");groupEls.set(name,header);}
+      header.textContent=(a.groupCollapsed?"▸ ":"▾ ")+name+" · "+members.length;
+      header.title=name;header.setAttribute("aria-expanded",String(!a.groupCollapsed));seenGroups.add(name);place(header);
+    }
     let el = tabEls.get(a.id);
     if (!el) {
       el = makeTab(a.id);
@@ -168,9 +177,11 @@ function renderTabs(s) {
     main.title = title;
     main.setAttribute("aria-selected", String(a.id === s.active));
     el.lastChild.setAttribute("aria-label", tr("Zamknij kartę ") + title);
-    const live = [...strip.children].filter((c) => !c.classList.contains("leave"));
-    if (live[i] !== el) strip.insertBefore(el, live[i] || null);
+    el.hidden=!!a.groupName&&a.groupCollapsed&&a.id!==s.active;
+    el.classList.toggle("grouped",!!a.groupName);
+    place(el);
   });
+  for(const [name,el] of groupEls)if(!seenGroups.has(name)){el.remove();groupEls.delete(name);}
   for (const [id, el] of tabEls)
     if (!seen.has(id)) {
       tabEls.delete(id);
@@ -272,11 +283,21 @@ function renderTabSearch(body){
  input.addEventListener("keydown",e=>{if(e.key==="Enter"&&matches.length){e.preventDefault();cmd("tab-search-open",matches[0].id);}else if(e.key==="Escape"){e.preventDefault();cmd("panel","");}});
  input.focus();refresh(true);
 }
+function renderGroupEditor(body){
+ const id=state.groupTarget,root=node("div",null,"tab-group-editor"),input=node("input",null,"find-input");
+ if(id===null){body.append(node("p",tr("Karta nie jest już dostępna."),"muted"));return;}
+ input.maxLength=40;input.placeholder=tr("Nazwa grupy");input.setAttribute("aria-label",tr("Nazwa grupy"));input.autocomplete="off";
+ root.dataset.target=String(id);root.append(input);
+ const save=async()=>{if(!input.value.trim())return;const ok=await cmd("tab-group-save",{id,name:input.value});if(ok===false)error(tr("Nie można zapisać grupy."));};
+ root.append(button(tr("Zapisz"),save));body.append(root);
+ input.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();save();}else if(e.key==="Escape")cmd("panel","");});input.focus();
+}
 function renderPanel() {
-  if (!state?.panel) {const b=$("sidebody");if(b.querySelector(".form-profile,.backup-panel,.tab-search-panel"))b.replaceChildren();return;}
+  if (!state?.panel) {const b=$("sidebody");if(b.querySelector(".form-profile,.backup-panel,.tab-search-panel,.tab-group-editor"))b.replaceChildren();return;}
   const body = $("sidebody"),
     p = state.panel,
     t = active();
+  if(p==="tab-group"&&body.querySelector(".tab-group-editor")?.dataset.target===String(state.groupTarget))return;
   if(p==="tab-search"&&body.querySelector(".tab-search-panel")){body.querySelector(".tab-search-panel").refresh?.();return;}
   if (p === "find" && body.querySelector(".find-input")) return;
   if(p==="form-profile"&&body.querySelector(".form-profile"))return;
@@ -297,6 +318,7 @@ function renderPanel() {
     shield: tr("Ochrona witryny"),
     find: tr("Znajdź na stronie"),
     "tab-search":tr("Szukaj kart"),
+    "tab-group":tr("Nowa grupa"),
     passwords: tr("Hasła"),
     settings: tr("Ustawienia"),
     about: tr("O Myhrome"),
@@ -308,6 +330,7 @@ function renderPanel() {
     backup:tr("Kopia zapasowa"),
   }[p];
   if(p==="tab-search")renderTabSearch(body);
+  if(p==="tab-group")renderGroupEditor(body);
   if (p === "settings") renderSettings(body);
   if(p==="sync-center")renderSyncCenter(body);
   if(p==="remote-tabs")renderRemoteTabs(body);

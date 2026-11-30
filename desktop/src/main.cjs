@@ -151,7 +151,7 @@ function load() {
       history: Array.isArray(s.history) ? s.history.slice(0, 300) : [],
       autoHistory:s.autoHistory===true&&Number.isSafeInteger(s.autoHistorySince)&&s.autoHistorySince>0,autoHistorySince:Number.isSafeInteger(s.autoHistorySince)?s.autoHistorySince:0,autoHistoryDeleted:Array.isArray(s.autoHistoryDeleted)?s.autoHistoryDeleted.slice(0,5000):[],autoHistoryUnsafe:s.autoHistoryUnsafe===true||(s.autoHistoryDeleted!==undefined&&(!Array.isArray(s.autoHistoryDeleted)||s.autoHistoryDeleted.length>5000||s.autoHistoryDeleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))),
       allow: Array.isArray(s.allow) ? s.allow.filter((x) => typeof x === "string").slice(0, 1000) : [],
-      ...sessionState.restore(s.session,Number(s.active)||0,s.notes,s.pinned),
+      ...sessionState.restore(s.session,Number(s.active)||0,s.notes,s.pinned,s.groups),
       manual: Array.isArray(s.manual) ? s.manual : [],
       lowMotion: !!s.lowMotion,
       memorySaver:s.memorySaver!==false,
@@ -178,7 +178,7 @@ function syncFilters() {
   for (const h of store.manual) filters.manual.add(h);
   filters.consentMode = store.consentMode;
 }
-const VAULT = ["history", "bookmarks", "autoSyncDeleted","autoHistoryDeleted","bookmarkConflictDecisions","syncReceived", "session", "active", "pinned", "allow", "manual", "logins", "neverSave", "notes"];
+const VAULT = ["history", "bookmarks", "autoSyncDeleted","autoHistoryDeleted","bookmarkConflictDecisions","syncReceived", "session", "active", "pinned", "groups", "allow", "manual", "logins", "neverSave", "notes"];
 // --- Windows Hello: passwords (and optionally the browser itself) open only after PIN, fingerprint or face
 let unlockedUntil = 0,
   helloState = "";
@@ -260,6 +260,7 @@ function emit() {
   win.webContents.send("state", {
     active,
     panel,
+    groupTarget:panel==="tab-group"&&canGroup(tabs.get(groupTarget))?groupTarget:null,
     remoteTabs:panel==="remote-tabs"?remoteTabView():null,
     syncDevices:panel==="sync-center"?syncDeviceViews():null,
     syncBusy:libraryBusy,
@@ -281,10 +282,12 @@ function emit() {
     lang: store.lang,
     helloMissing: helloState === "unavailable",
     insecure: !!t?.insecure,
-    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv, favicon, sync, note, pinned }) => ({
+    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv, favicon, sync, note, pinned, groupName, groupCollapsed }) => ({
       sync: sync?.peer.name || "",
       note: !!note,
       pinned: !priv&&pinned===true,
+      groupName: !priv&&!pinned?tabGroups.clean(groupName):"",
+      groupCollapsed: !priv&&!pinned&&groupCollapsed===true,
       id,
       title,
       priv,
@@ -335,7 +338,7 @@ async function select(id, opts = {}) {
   const from = tab(),
     to = tabs.get(id);
   active = id;
-  if(from!==to&&panel==="tab-search"){panel="";layout();}
+  if(from!==to&&(panel==="tab-search"||panel==="tab-group")){panel="";groupTarget=null;layout();}
   if(from!==to){if(from)from.permissionSelection=(from.permissionSelection||0)+1;to.permissionSelection=(to.permissionSelection||0)+1;}
   if(to.shot)to.previewAt=Date.now();trimPreviews();
   const pending=lazyRestore.take(to,!restoringSession||restoreProtectionSettled);
@@ -408,8 +411,14 @@ function setLocation(t, url) {
   t.allowed = allowed(t);
 }
 const tabSearch=require("./tab-search.cjs");
-function sortPinnedTabs(){const ordered=[...tabs.values()].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned));tabs.clear();for(const t of ordered)tabs.set(t.id,t);}
-function togglePinned(t){if(!t||tabs.get(t.id)!==t||t.priv||!tabURL(t.url))return;t.pinned=!t.pinned;sortPinnedTabs();save();push();}
+const tabGroups=require("./tab-groups.cjs");
+let groupTarget=null;
+function sortPinnedTabs(){const ordered=tabGroups.order(tabs.values());tabs.clear();for(const t of ordered)tabs.set(t.id,t);}
+function canGroup(t){return !!t&&tabs.get(t.id)===t&&!t.priv&&!t.pinned&&!!tabURL(t.url);}
+function setTabGroup(t,name){if(!canGroup(t)||typeof name!=="string")return false;const clean=tabGroups.clean(name);if(name!==""&&!clean)return false;const existing=[...tabs.values()].find(x=>x!==t&&!x.priv&&!x.pinned&&x.groupName===clean);const same=t.groupName===clean;t.groupName=clean;t.groupCollapsed=!!clean&&(same?t.groupCollapsed===true:existing?.groupCollapsed===true);sortPinnedTabs();save();push();return true;}
+function toggleGroup(name){const members=[...tabs.values()].filter(t=>!t.priv&&!t.pinned&&t.groupName===name);if(!tabGroups.clean(name)||!members.length)return false;const next=!members[0].groupCollapsed;for(const t of members)t.groupCollapsed=next;save();push();return true;}
+function openGroupEditor(t){if(!canGroup(t))return;groupTarget=t.id;panel="tab-group";layout();push();win?.webContents.focus();}
+function togglePinned(t){if(!t||tabs.get(t.id)!==t||t.priv||!tabURL(t.url)||t.groupName)return;t.pinned=!t.pinned;sortPinnedTabs();save();push();}
 function showTabSearch(){if(!tab())return;panel="tab-search";layout();push();win?.webContents.focus();}
 function shortcut(wc, event, input) {
   if (input.type !== "keyDown") return;
@@ -1005,9 +1014,18 @@ async function command(event, cmd, arg) {
       if(panel!=="tab-search"||!tabSearch.canOpen(tab(),target))return false;
       panel="";select(target.id);layout();push();return true;
     }
+    case "tab-group-save": {
+      if(panel!=="tab-group"||!Number.isInteger(arg?.id)||arg.id!==groupTarget||!tabGroups.clean(arg?.name))return false;
+      if(!setTabGroup(tabs.get(groupTarget),arg.name))return false;groupTarget=null;panel="";layout();push();return true;
+    }
+    case "tab-group-toggle":
+      return typeof arg==="string"&&toggleGroup(arg);
     case "tab-menu": {
       const target=Number.isInteger(arg)?tabs.get(arg):null;if(!target)return;
-      Menu.buildFromTemplate([{label:tr(target.pinned?"Odepnij kartę":"Przypnij kartę"),enabled:!target.priv&&tabURL(target.url),click:()=>togglePinned(target)},{label:tr("Szukaj kart"),accelerator:"CmdOrCtrl+Shift+A",click:showTabSearch}]).popup({window:win});break;
+      const names=[...new Set([...tabs.values()].filter(x=>!x.priv&&!x.pinned).map(x=>tabGroups.clean(x.groupName)).filter(Boolean))];
+      const items=[{label:tr(target.pinned?"Odepnij kartę":"Przypnij kartę"),enabled:!target.priv&&!target.groupName&&!!tabURL(target.url),click:()=>togglePinned(target)}];
+      if(canGroup(target)){items.push({label:tr("Dodaj do grupy"),submenu:[{label:tr("Nowa grupa"),click:()=>openGroupEditor(target)},...names.map(name=>({label:name.replace(/&/g,"&&"),type:"radio",checked:target.groupName===name,click:()=>setTabGroup(target,name)}))]});if(target.groupName)items.push({label:tr("Usuń z grupy"),click:()=>setTabGroup(target,"")});}
+      items.push({label:tr("Szukaj kart"),accelerator:"CmdOrCtrl+Shift+A",click:showTabSearch});Menu.buildFromTemplate(items).popup({window:win});break;
     }
     case "new":
       newTab();
@@ -1914,7 +1932,7 @@ app.whenReady().then(async () => {
   win.webContents.once("did-finish-load", () => {
     mark("uiReady");
     setTimeout(()=>{if(win&&!win.isDestroyed())void checkForUpdate(false).catch(()=>{});},2500);
-    const urls=[...store.session],selected=store.active,pins=Array.isArray(store.pinned)?[...store.pinned]:[];
+    const urls=[...store.session],selected=store.active,pins=Array.isArray(store.pinned)?[...store.pinned]:[],savedGroups=Array.isArray(store.groups)?[...store.groups]:[];
     const placeholder=newTab(undefined,{instant:true});
     focusAddress();
     void initShield().finally(()=>{
@@ -1927,7 +1945,7 @@ app.whenReady().then(async () => {
           if(restored.length===0&&untouched){prepareRestoredTab(placeholder,url);restored.push(placeholder.id);}
           else if(tabs.size<sessionState.LIMIT){const t=newTab(url,{instant:true,background:true,deferRestore:true});restored.push(t.id);}
           else break;
-          const restoredTab=tabs.get(restored.at(-1));if(restoredTab)restoredTab.pinned=pins[restored.length-1]===url;
+          const restoredTab=tabs.get(restored.at(-1));if(restoredTab){const i=restored.length-1;restoredTab.pinned=pins[i]===url;const g=restoredTab.pinned?null:tabGroups.decode(url,savedGroups[i]);restoredTab.groupName=g?.name||"";restoredTab.groupCollapsed=g?.collapsed===true;}
         }
         sortPinnedTabs();
         if(launch&&tabs.size<sessionState.LIMIT)newTab(launch,{instant:true});

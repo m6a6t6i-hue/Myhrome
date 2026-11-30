@@ -805,5 +805,13 @@
   "Szukaj kart": "Search tabs",
   "Tytuł lub adres": "Title or address",
   "Przypnij kartę": "Pin tab",
-  "Odepnij kartę": "Unpin tab"
+  "Odepnij kartę": "Unpin tab",
+  "Nowa grupa": "New group",
+  "Dodaj do grupy": "Add to group",
+  "Usuń z grupy": "Remove from group",
+  "Nazwa grupy": "Group name",
+  "Nie można zapisać grupy.": "Cannot save group.",
+  "Karta nie jest już dostępna.": "Tab is no longer available.",
+  "Rozwiń grupę": "Expand group",
+  "Zwiń grupę": "Collapse group"
 }

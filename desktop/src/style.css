@@ -160,3 +160,6 @@ a.link:hover{text-decoration:underline}
 .site{display:flex;align-items:center;gap:12px;padding:10px 12px}
 .site .stat{font-size:26px}
 .site .t{flex:1;min-width:0;display:grid}.site .t b{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis}.site .t small{color:var(--muted);font-size:11.5px}
+
+.tab[hidden]{display:none!important}.tab.grouped{box-shadow:inset 0 2px var(--accent)}.tab-group-chip{flex:0 1 auto;min-width:32px;max-width:128px;height:26px;margin:0 3px 3px;padding:3px 7px;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);background:var(--raised);font-size:11px;border-bottom:2px solid var(--accent)}
+.tab-group-editor{display:grid;gap:8px}
