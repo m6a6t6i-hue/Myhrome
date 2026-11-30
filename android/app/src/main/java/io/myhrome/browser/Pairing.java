@@ -7,7 +7,8 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.security.MessageDigest;
 final class Pairing {
- static final String PAIR="library-pair-v1",TRUSTED="library-paired-v1",PREF="sync-pairs";
+ static final String PAIR="library-pair-v1",TRUSTED="library-paired-v1",DEVICE="device-pair-v1",PREF="sync-pairs";
+ static boolean deviceScope(JSONObject o){return DEVICE.equals(o.optString("kind"))&&o.opt("bookmarks") instanceof Boolean&&o.opt("history") instanceof Boolean;}
  static boolean validId(String id){return id!=null&&id.matches("[A-Za-z0-9_-]{1,100}");}
  static boolean validSecret(String s){return s!=null&&s.matches("[0-9a-f]{64}");}
  static String hex(byte[] b){StringBuilder s=new StringBuilder();for(byte x:b)s.append(String.format(Locale.ROOT,"%02x",x&255));return s.toString();}

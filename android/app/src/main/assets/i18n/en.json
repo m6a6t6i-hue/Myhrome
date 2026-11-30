@@ -704,5 +704,19 @@
  "Zapisz kopię": "Save backup",
  "Sparowane": "Paired",
  "Urządzenie uwierzytelnione": "Authenticated device",
- "Połączenie jednorazowe (bez weryfikacji urządzenia)": "One-time connection (device not verified)"
+ "Połączenie jednorazowe (bez weryfikacji urządzenia)": "One-time connection (device not verified)",
+ "Urządzenia": "Devices",
+ "Synchronizacja": "Sync",
+ "Karty i notatki": "Tabs and notes",
+ "Sparuj urządzenie": "Pair device",
+ "Wybierz zakres parowania": "Choose pairing permissions",
+ "Tylko karty i notatki": "Tabs and notes only",
+ "Karty, notatki i zakładki": "Tabs, notes and bookmarks",
+ "Karty, notatki i historia": "Tabs, notes and history",
+ "Wszystkie powyższe": "All of the above",
+ "Karty i notatki nadal wymagają osobnej akceptacji.": "Tabs and notes still require separate approval.",
+ "Nie znaleziono nowych urządzeń.": "No new devices found.",
+ "Urządzenie sparowane": "Device paired",
+ "Nie udało się sparować urządzenia. Jeśli widnieje na drugim urządzeniu, usuń tam parowanie i spróbuj ponownie.": "Pairing failed. If the pairing appears on the other device, remove it there and try again.",
+ "Wyślij zakładki lub historię": "Send bookmarks or history"
 }

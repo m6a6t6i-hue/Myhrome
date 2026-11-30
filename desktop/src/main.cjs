@@ -1058,6 +1058,8 @@ async function command(event, cmd, arg) {
       return sendLibrary();
     case "library-pairs":
       return managePairs();
+    case "device-pair":
+      return pairDevice();
     case "settings-transfer":
       return sendSettings();
     case "backup-export":
@@ -1132,7 +1134,7 @@ async function command(event, cmd, arg) {
       break;
     case "panel":
       if (arg === "passwords" && panel !== "passwords" && !(await unlock(tr("Pokaż zapisane hasła")))) throw Error(tr("Nie potwierdzono tożsamości."));
-      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about", "sync", "form-profile","backup"].includes(arg) ? arg : "";
+      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about", "sync", "form-profile","backup","sync-center"].includes(arg) ? arg : "";
       layout();
       push();
       break;
@@ -1911,8 +1913,9 @@ function receiveAuto(link,offer){if(!autoAllowed(link.peer,offer)||link.closed){
 const pairStore=()=>pairing.create(path.join(app.getPath("userData"),"sync-pairs.bin"),safeStorage);
 function livePair(peer){try{return pairStore().get(peer.id)||null;}catch{return null;}}
 function revokeLive(id){for(const t of tabs.values())if(t.sync?.link.authenticatedLive&&t.sync.peer.id===id)t.sync.link.close();}
-async function managePairs(){if(libraryBusy)return;try{const rows=pairStore().read();if(!rows.length){status(tr("Brak sparowanych urządzeń"));return;}const r=await dialog.showMessageBox(win,{type:"question",title:tr("Sparowane urządzenia"),message:tr("Wybierz urządzenie, aby cofnąć zaufanie."),buttons:[tr("Anuluj"),...rows.map(p=>p.name+" · "+libraryDescription(p))],defaultId:0,cancelId:0,noLink:true});if(r.response>0&&!libraryBusy){pairStore().remove(rows[r.response-1].id);revokeLive(rows[r.response-1].id);status(tr("Usunięto parowanie"));}}catch{status(tr("Nie udało się odczytać parowania."));}}
+async function managePairs(){if(libraryBusy)return;try{const rows=pairStore().read();if(!rows.length){status(tr("Brak sparowanych urządzeń"));return;}const r=await dialog.showMessageBox(win,{type:"question",title:tr("Sparowane urządzenia"),message:tr("Wybierz urządzenie, aby cofnąć zaufanie."),buttons:[tr("Anuluj"),...rows.map(p=>p.name+" · "+deviceDescription(p))],defaultId:0,cancelId:0,noLink:true});if(r.response>0&&!libraryBusy){pairStore().remove(rows[r.response-1].id);revokeLive(rows[r.response-1].id);status(tr("Usunięto parowanie"));}}catch{status(tr("Nie udało się odczytać parowania."));}}
 function libraryDescription(c){return [c.bookmarks?tr("Zakładki"):"",c.history?tr("Historia"):""].filter(Boolean).join(" + ");}
+function deviceDescription(c){return [tr("Karty i notatki"),libraryDescription(c)].filter(Boolean).join(" + ");}
 async function verifyLibrary(peer,code,c,receive){
  if(!win||win.isDestroyed())return false;
  const r=await dialog.showMessageBox(win,{type:"question",title:tr("Myhrome Sync"),message:code,detail:(receive?tr("Odbierz dane od "):tr("Wyślij dane do "))+String(peer.name||"Myhrome").slice(0,60)+"\n"+libraryDescription(c)+(c.kind===pairing.PAIR?"\n"+tr("Zapamiętaj urządzenie i zezwól na kolejne transfery tych danych."):"")+"\n"+tr("Porównaj kod na obu urządzeniach. Potwierdź tylko, jeśli jest identyczny."),buttons:[tr("Anuluj"),tr("Kod jest zgodny")],defaultId:0,cancelId:0,noLink:true});
@@ -1986,6 +1989,17 @@ function receiveSettings(link){if(!settingsReady()||link.closed){link.close();li
  link.on("message",async msg=>{if(received||msg.link!==link.id)return;received=true;try{if(msg.t!=="settings-data"||!settingsReady()||JSON.stringify(msg.data).length>1024)throw Error();const p=settingsTransfer.validate(msg.data),next=settingsTransfer.apply(p,ENGINES);const r=await dialog.showMessageBox(win,{type:"question",title:tr("Zastosować ustawienia?"),message:settingsDescription(p),detail:tr("Pozostałe ustawienia pozostaną bez zmian."),buttons:[tr("Anuluj"),tr("Zastosuj")],defaultId:0,cancelId:0,noLink:true});
  if(r.response!==1||link.closed||!settingsReady())throw Error();const old={theme:store.theme,engine:store.engine,lowMotion:store.lowMotion};Object.assign(store,next);if(!saveNow()){Object.assign(store,old);throw Error();}nativeTheme.themeSource=store.theme;push();link.send({t:"settings-ack"});status(tr("Ustawienia przeniesione"));
  }catch{link.send({t:"settings-reject"});}finally{link.close();}});}
+async function verifyDevice(peer,code,c){if(!settingsReady())return false;const r=await dialog.showMessageBox(win,{type:"question",title:tr("Sparuj urządzenie"),message:code,detail:String(peer.name||"Myhrome").slice(0,60)+"\n"+deviceDescription(c)+"\n"+tr("Porównaj kod na obu urządzeniach. Potwierdź tylko, jeśli jest identyczny.")+"\n"+tr("Karty i notatki nadal wymagają osobnej akceptacji."),buttons:[tr("Anuluj"),tr("Kod jest zgodny")],defaultId:0,cancelId:0,noLink:true});return r.response===1&&settingsReady();}
+async function pairDevice(){if(libraryBusy||!settingsReady())return false;libraryBusy=true;let link;try{
+ const r=await dialog.showMessageBox(win,{type:"question",title:tr("Sparuj urządzenie"),message:tr("Wybierz zakres parowania"),buttons:[tr("Anuluj"),tr("Tylko karty i notatki"),tr("Karty, notatki i zakładki"),tr("Karty, notatki i historia"),tr("Wszystkie powyższe")],defaultId:0,cancelId:0,noLink:true});if(!r.response||!settingsReady())return false;
+ const c={kind:pairing.DEVICE,bookmarks:r.response===2||r.response===4,history:r.response===3||r.response===4};
+ const known=pairStore().read();const devices=(await syncHub().scan()).filter(d=>pairing.validId(d.id)&&!known.some(p=>p.id===d.id)).slice(0,30);
+ if(!settingsReady())return false;if(!devices.length){status(tr("Nie znaleziono nowych urządzeń."));return false;}
+ const pick=await dialog.showMessageBox(win,{type:"question",title:tr("Sparuj urządzenie"),message:tr("Wybierz urządzenie"),buttons:[tr("Anuluj"),...devices.map(d=>String(d.name).slice(0,60)+" · "+d.platform)],defaultId:0,cancelId:0,noLink:true});if(!pick.response||!settingsReady())return false;
+ const d=devices[pick.response-1];link=await syncHub().offer(d,c,l=>l.peer.id===d.id&&verifyDevice(l.peer,l.verificationCode(),c));if(!settingsReady()||link.closed)return false;
+ await new Promise((resolve,reject)=>{let done=false;const finish=e=>{if(done)return;done=true;clearTimeout(timer);e?reject(e):resolve();};const timer=setTimeout(()=>finish(Error("timeout")),30000);link.on("message",msg=>{if(done||msg.link!==link.id)return;try{if(msg.t!=="device-pair-ack"||!settingsReady()||pairStore().get(d.id))throw Error();pairStore().put(link.peer,link.pairSecret(),c);finish();}catch(e){finish(e);}});link.once("close",()=>finish(Error("closed")));if(link.closed)finish(Error("closed"));else link.send({t:"device-pair-save"});});status(tr("Urządzenie sparowane"));return true;
+ }catch{status(tr("Nie udało się sparować urządzenia. Jeśli widnieje na drugim urządzeniu, usuń tam parowanie i spróbuj ponownie."));return false;}finally{link?.close();libraryBusy=false;}}
+function receiveDevicePair(link,offer){const c=pairing.deviceScope(offer);if(!c||!settingsReady()||link.closed){link.close();libraryBusy=false;return;}let done=false;const timer=setTimeout(()=>link.close(),30000);link.once("close",()=>{clearTimeout(timer);libraryBusy=false;});link.on("message",msg=>{if(done||msg.link!==link.id)return;done=true;try{if(msg.t!=="device-pair-save"||!settingsReady()||pairStore().get(link.peer.id))throw Error();pairStore().put(link.peer,link.pairSecret(),c);link.send({t:"device-pair-ack"});status(tr("Urządzenie sparowane"));}catch{link.send({t:"device-pair-error"});}finally{link.close();}});}
 function syncHub() {
   if (hub) return hub;
   hub = createSync({
@@ -1996,6 +2010,7 @@ function syncHub() {
     log: (...a) => console.warn(...a),
     onOffer: async (offer, peer, link) => {
       if (!win || win.isDestroyed()) return false;
+      if(offer.kind===pairing.DEVICE){const c=pairing.deviceScope(offer);if(!c||libraryBusy||!settingsReady()||!pairing.validId(peer.id)||pairStore().get(peer.id))return false;libraryBusy=true;let ok=false;try{ok=await verifyDevice(peer,link.verificationCode(),c);return ok&&!link.closed;}finally{if(!ok||link.closed)libraryBusy=false;}}
       if(offer.kind===settingsTransfer.KIND){if(libraryBusy||!settingsReady())return false;libraryBusy=true;let ok=false;try{ok=await verifySettings(peer,link.verificationCode(),true);return ok&&!link.closed;}finally{if(!ok||link.closed)libraryBusy=false;}}
       if(autoSync.valid(offer)||autoHistory.valid(offer)){if(libraryBusy||!autoAllowed(peer,offer))return false;libraryBusy=true;return true;}
       if(librarySync.isLibrary(offer.kind)){const c=librarySync.categories(offer);if(!c||!pairing.validId(peer.id)||libraryBusy||vaultReadFailed||!safeStorage.isEncryptionAvailable())return false;libraryBusy=true;let ok=false;try{ok=offer.kind===pairing.TRUSTED?pairing.allows(pairStore().get(peer.id),c):await verifyLibrary(peer,link.verificationCode(),{...c,kind:offer.kind},true);return ok&&!link.closed;}finally{if(!ok||link.closed)libraryBusy=false;}}
@@ -2017,6 +2032,7 @@ function syncHub() {
       return r.response === 0&&tabs.size<32&&!link.closed;
     },
     onLink: (link, offer) => {
+      if(offer.kind===pairing.DEVICE){receiveDevicePair(link,offer);return;}
       if(offer.kind===settingsTransfer.KIND){receiveSettings(link);return;}
       if(autoSync.valid(offer)||autoHistory.valid(offer)){receiveAuto(link,offer);return;}
       if(librarySync.isLibrary(offer.kind)){receiveLibrary(link,offer);return;}

@@ -18,7 +18,8 @@ Every phase must pass APK/EXE build, existing tests and platform smoke tests bef
 - 0.6.4: explicit settings transfer (theme, search engine, animations), code verification and receiver preview; no changes to security settings.
 - 0.6.5: portable password-encrypted library backup and additive restore, AES-256-GCM and PBKDF2-SHA256; history optional, no credentials.
 - 0.6.6: existing live tab and note sync uses the same paired device identity with mutual proof before any page or note content is sent; explicit per-session receiver consent and legacy one-time links retained; shared discovery coalesced.
-- 0.6.x: standalone pairing/QR, edit conflict resolution, password sync after review.
+- 0.6.7: unified Sync settings panel and standalone verified device pairing without library transfer, including live-only permission scope.
+- 0.6.x: QR using existing standalone pairing, edit conflict resolution, password sync after review.
 - 0.7: sleeping tabs, session restoration and memory/battery benchmarks; never suspend active downloads/media or dirty forms.
 - 0.8: profiles, PiP, tab groups/pinning, PDF viewer, PWA support, DNS over HTTPS where platform permits, constrained extension compatibility after security review.
 - 0.9: site compatibility, accessibility, offline/error conditions, long-running tests and signed installers.

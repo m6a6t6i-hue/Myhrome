@@ -278,10 +278,12 @@ function renderPanel() {
     settings: tr("Ustawienia"),
     about: tr("O Myhrome"),
     sync: tr("Synchronizuj kartę"),
+    "sync-center":tr("Myhrome Sync"),
     "form-profile":tr("Dane formularzy"),
     backup:tr("Kopia zapasowa"),
   }[p];
   if (p === "settings") renderSettings(body);
+  if(p==="sync-center")renderSyncCenter(body);
   if(p==="form-profile")renderFormProfile(body);
   if(p==="backup")renderBackup(body);
   if (p === "about") renderAbout(body);
@@ -603,12 +605,8 @@ function renderSettings(body) {
   });
   row(safe, tr("Hasła"), null, String(state.passwords.length) + "  ›", () => cmd("panel", "passwords"));
   row(safe,tr("Dane formularzy"),null,"›",()=>cmd("panel","form-profile"));
-  row(safe,tr("Myhrome Sync"),null,"›",()=>cmd("library-sync"));
-  row(safe,tr("Sparowane urządzenia"),null,"›",()=>cmd("library-pairs"));
-  row(safe,tr("Przenieś ustawienia"),null,"›",()=>cmd("settings-transfer"));
+  row(safe,tr("Myhrome Sync"),null,"›",()=>cmd("panel","sync-center"));
   row(safe,tr("Kopia zapasowa"),null,"›",()=>cmd("panel","backup"));
-  toggle(safe,tr("Automatyczna synchronizacja zakładek"),null,!!state.autoSync,on=>cmd("library-auto",on));
-  toggle(safe,tr("Automatyczna synchronizacja historii"),null,!!state.autoHistory,on=>cmd("library-auto-history",on));
   row(safe,tr("Ochrona przed phishingiem"),null,"›",async()=>{const info=await cmd("threat-info");if(!info)return;const stateText=info.count?tr("Adresy na liście: ")+info.count+" · "+new Date(info.updated).toLocaleDateString():info.running?tr("Aktualizuję listę zagrożeń…"):tr("Lista zagrożeń niedostępna");if(confirm(stateText+"\n"+tr("Sprawdź listę zagrożeń")))await cmd("threat-refresh");});
   const wipe = group(body, tr("Czyszczenie"));
   row(wipe, tr("Historia"), null, String(state.history.length) + "  ›", () => confirm(tr("Wyczyścić historię?")) && cmd("clear-history"));
@@ -753,6 +751,17 @@ $("recstop").onclick = () => cmd("record-stop");
 $("insecure").onclick = () => cmd("insecure");
 
 // Sync panel: find Myhrome on other devices in this network and link the current tab with one of them.
+function renderSyncCenter(body){
+ const devices=group(body,tr("Urządzenia"));
+ row(devices,tr("Sparuj urządzenie"),null,"›",async()=>{await cmd("device-pair");if(state.panel==="sync-center")renderPanel();});
+ row(devices,tr("Sparowane urządzenia"),null,"›",async()=>{await cmd("library-pairs");if(state.panel==="sync-center")renderPanel();});
+ const transfers=group(body,tr("Synchronizacja"));
+ if(active()&&!active().priv)row(transfers,tr("Synchronizuj kartę"),null,"›",()=>cmd("panel","sync"));
+ row(transfers,tr("Wyślij zakładki lub historię"),null,"›",()=>cmd("library-sync"));
+ row(transfers,tr("Przenieś ustawienia"),null,"›",()=>cmd("settings-transfer"));
+ toggle(transfers,tr("Automatyczna synchronizacja zakładek"),null,!!state.autoSync,on=>cmd("library-auto",on));
+ toggle(transfers,tr("Automatyczna synchronizacja historii"),null,!!state.autoHistory,on=>cmd("library-auto-history",on));
+}
 async function renderSync(body, t) {
   body.dataset.tab = String(t?.id);
   body.dataset.sync = String(t?.sync || "");
