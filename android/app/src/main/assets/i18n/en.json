@@ -638,5 +638,6 @@
  "Miasto": "City",
  "Region": "Region",
  "Kod pocztowy": "Postal code",
- "Kraj": "Country"
+ "Kraj": "Country",
+ "Anuluj wpisywanie adresu": "Cancel address editing"
 }
