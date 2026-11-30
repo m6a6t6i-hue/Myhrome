@@ -6,6 +6,7 @@ import java.util.regex.Matcher;
 final class UpdateAssets {
     private static final Pattern APK=Pattern.compile("Myhrome-([0-9]{1,8}\\.[0-9]{1,8}\\.[0-9]{1,8})-arm64\\.apk");
     private static final String BASE="https://github.com/m6a6t6i-hue/Myhrome/releases/download/build-latest/";
+    static boolean isDirectApk(String url){return url!=null&&url.startsWith(BASE)&&APK.matcher(url.substring(BASE.length())).matches();}
     static final class Entry {
         final String name,state,digest;final long size;
         Entry(String n,String s,long z,String d){name=n;state=s;size=z;digest=d;}

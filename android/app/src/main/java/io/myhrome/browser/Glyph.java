@@ -150,12 +150,14 @@ final class Glyph extends Drawable {
                 break;
             case "check": line(p, 5, 12.5f, 10, 17.5f, 19, 7); break;
             case "sync":
-                // two arrows chasing each other round a circle
-                p.arcTo(new android.graphics.RectF(5, 5, 19, 19), 200, 140, true);
-                line(p, 19.6f, 5.6f, 18.6f, 9.6f, 14.6f, 8.8f);
-                p.arcTo(new android.graphics.RectF(5, 5, 19, 19), 20, 140, true);
-                line(p, 4.4f, 18.4f, 5.4f, 14.4f, 9.4f, 15.2f);
+                round(p, 2.5f, 4, 15.5f, 13.5f, 1.5f);
+                line(p, 6, 16, 11, 16);line(p, 9, 13.5f, 9, 16);
+                round(p, 16.5f, 9, 22, 21, 1.3f);
+                line(p, 18.5f, 18.5f, 20, 18.5f);
+                line(p, 12, 20, 14, 20);line(p, 13, 19, 14, 20, 13, 21);
                 break;
+            case "edit":
+                line(p, 5, 15, 15, 5, 19, 9, 9, 19, 5, 19, 5, 15);line(p, 13, 7, 17, 11);break;
             case "note":
                 round(p, 5, 3, 19, 21, 2);
                 line(p, 8.5f, 8.5f, 15.5f, 8.5f);

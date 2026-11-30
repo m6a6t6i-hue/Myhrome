@@ -27,19 +27,20 @@ public final class DownloadService extends Service {
     private final Handler speedHandler=new Handler(Looper.getMainLooper());
     private final Runnable speedTick=new Runnable(){public void run(){Task t=foregroundTask;if(t!=null&&!t.cancelled)notifyProgress(t);speedHandler.postDelayed(this,1000);}};
     private static final class Task {
-        int id;String url,referer,kind,mode,variant;long expectedDurationUs=-1;boolean expectedAudio;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
+        int id;String url,referer,kind,mode,variant;long expectedDurationUs=-1;boolean expectedAudio;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;Runnable onFinished;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
     }
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response){enqueue(context,url,referer,name,kind,mode,response,null);}
-    public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant){
-        if(!MediaRules.http(url)){close(response);return;}
-        if(TASKS.size()>=8){close(response);android.widget.Toast.makeText(context,L.t("Kolejka pobierania jest pełna"),android.widget.Toast.LENGTH_SHORT).show();return;}
-        Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;task.variant=variant;
+    public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant){enqueueOwned(context,url,referer,name,kind,mode,response,variant,null);}
+    static boolean enqueueOwned(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant,Runnable finished){
+        if(!MediaRules.http(url)){close(response);if(finished!=null)finished.run();return false;}
+        if(TASKS.size()>=8){close(response);android.widget.Toast.makeText(context,L.t("Kolejka pobierania jest pełna"),android.widget.Toast.LENGTH_SHORT).show();if(finished!=null)finished.run();return false;}
+        Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;task.variant=variant;task.onFinished=finished;
         if(!"original".equals(mode)||"stream".equals(kind)||"extract".equals(kind))name=MediaRules.filename("https://download.invalid/"+Uri.encode(name));
         else name=DownloadFilename.resolve(url,response==null?null:response.headers,name);
         if("audio".equals(mode))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".m4a";
         else if("stream".equals(kind))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".mp4";
         task.name=name;task.status=L.t("W kolejce");TASKS.put(task.id,task);
-        try{context.startForegroundService(new Intent(context,DownloadService.class).putExtra("id",task.id));}catch(Exception e){TASKS.remove(task.id);close(response);android.widget.Toast.makeText(context,L.t("Nie można uruchomić pobierania"),android.widget.Toast.LENGTH_SHORT).show();}
+        try{context.startForegroundService(new Intent(context,DownloadService.class).putExtra("id",task.id));}catch(Exception e){TASKS.remove(task.id);close(response);android.widget.Toast.makeText(context,L.t("Nie można uruchomić pobierania"),android.widget.Toast.LENGTH_SHORT).show();if(finished!=null)finished.run();return false;}return true;
     }
     static final class DownloadState {
         final int id,percent;final String name,status;final boolean cancelled;final long received,total,eta;final double speed;final boolean etaStage;
@@ -314,7 +315,7 @@ public final class DownloadService extends Service {
                 .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentIntent(fileIntent).setAutoCancel(true);
             notifications.notify("completed:"+destination.toString(),task.id,completed.build());
         }catch(Exception error){if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).setAutoCancel(true).build());}
-        finally{task.rate.stop();if(foregroundTask==task)foregroundTask=null;close(task.response);deleteTree(workspace);TASKS.remove(task.id);if(TASKS.isEmpty()){stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}}
+        finally{task.rate.stop();if(foregroundTask==task)foregroundTask=null;close(task.response);deleteTree(workspace);TASKS.remove(task.id);if(task.onFinished!=null)task.onFinished.run();if(TASKS.isEmpty()){stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}}
     }
     static synchronized void remember(Context context,String name,Uri uri,String mime){try{android.content.SharedPreferences prefs=context.getSharedPreferences("myhrome",MODE_PRIVATE);JSONArray entries=new JSONArray(Vault.read(prefs,"downloads","[]"));JSONObject item=new JSONObject();item.put("name",name);item.put("uri",uri.toString());item.put("mime",mime);JSONArray next=new JSONArray();next.put(item);for(int i=0;i<entries.length()&&next.length()<100;i++)next.put(entries.get(i));Vault.write(prefs,"downloads",next.toString());}catch(Exception ignored){}}
     @Override public IBinder onBind(Intent intent){return null;}

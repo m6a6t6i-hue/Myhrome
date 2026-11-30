@@ -900,5 +900,7 @@
   "Grupa": "Group",
   "Przytrzymaj i przeciągnij, aby grupować · Przesuń w górę, aby zamknąć": "Hold and drag to group · Swipe up to close",
   "Wibracje przy dotknięciu": "Touch feedback",
-  "Przeciągnij tutaj, aby wyjąć z grupy": "Drag here to remove from group"
+  "Przeciągnij tutaj, aby wyjąć z grupy": "Drag here to remove from group",
+  "Zmień nazwę grupy": "Rename group",
+  "Grupa o tej nazwie już istnieje.": "A group with this name already exists."
 }
