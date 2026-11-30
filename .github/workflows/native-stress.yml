@@ -3,6 +3,10 @@ on:
   push:
     paths:
       - 'desktop/test/native-stress.cjs'
+      - 'desktop/src/main.cjs'
+      - 'desktop/src/session-state.cjs'
+      - 'desktop/src/split-view.cjs'
+      - 'desktop/src/tab-groups.cjs'
       - '.github/workflows/native-stress.yml'
   workflow_dispatch:
 permissions:
@@ -26,13 +30,20 @@ jobs:
         shell: pwsh
         timeout-minutes: 6
         run: |
-          $electron = (node -p "require('electron')").Trim()
-          if (!(Test-Path -LiteralPath $electron)) { throw "Electron executable missing: $electron" }
-          $test = (Resolve-Path "test/native-stress.cjs").Path
-          $p = Start-Process -FilePath $electron -ArgumentList ('"' + $test + '"') -Wait -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\native-stress.log" -RedirectStandardError "$env:RUNNER_TEMP\native-stress-errors.log"
-          Get-Content "$env:RUNNER_TEMP\native-stress.log"
-          Get-Content "$env:RUNNER_TEMP\native-stress-errors.log"
-          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          $electron = (Resolve-Path -LiteralPath "node_modules/electron/dist/electron.exe").Path
+          $test = (Resolve-Path -LiteralPath "test/native-stress.cjs").Path
+          $stdout = Join-Path $env:RUNNER_TEMP "native-stress.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "native-stress-errors.log"
+          New-Item -ItemType File -Path $stdout,$stderr -Force | Out-Null
+          Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+          try {
+            $p = Start-Process -FilePath $electron -ArgumentList ('"' + $test + '"') -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            if ($p.ExitCode -ne 0) { throw "Electron stress test failed: $($p.ExitCode)" }
+            if (!(Select-String -LiteralPath $stdout -SimpleMatch "NATIVE STRESS PASSED" -Quiet)) { throw "No native stress success marker" }
+          } finally {
+            Get-Content -LiteralPath $stdout
+            Get-Content -LiteralPath $stderr
+          }
       - uses: actions/upload-artifact@v5
         if: always()
         with:

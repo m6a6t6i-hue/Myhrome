@@ -10,6 +10,8 @@ tylko bez tego, co przeszkadza, i z tym, czego naprawdę potrzebujesz.
 - Synchronizacja karty z innym Myhrome w sieci lokalnej (telefon i PC, w obie strony).
 - Ochrona prywatności: usuwanie parametrów śledzących, GPC, izolacja cookies stron trzecich, blokada odciskiem palca lub Windows Hello.
 - Polski i angielski.
+- Wyszukiwanie kart, przypinanie i grupowanie kart, dzielony widok Windows (seria 0.8, testy natywne w toku).
+- Tryb czytania, tłumaczenie przez Google Translate, zapis PDF do czytania offline. Nie jest to instalacja PWA ani pełna kopia interaktywnej strony.
 
 Pobieranie: strona Myappz. Autor: Mateusz Kanik, [kanik.dev](https://kanik.dev). Opis funkcji: [docs/OPIS.md](docs/OPIS.md).
 
