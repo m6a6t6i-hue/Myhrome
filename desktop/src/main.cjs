@@ -213,8 +213,11 @@ async function unlock(reason) {
   // without Windows Hello set up there is nothing to check against: the lock cannot apply
   return r !== "denied";
 }
+let storageWarningShown=false;
+function storageWarning(){if(!storageWarningShown&&win&&!win.isDestroyed()){storageWarningShown=true;status(tr("Nie można bezpiecznie zapisać danych. Poprzedni zapis pozostaje bez zmian."));}}
 function saveNow() {
-  if (!store||vaultReadFailed||(vaultWasEncrypted&&!safeStorage.isEncryptionAvailable())) return false;
+  if (!store)return false;
+  if(vaultReadFailed||!safeStorage.isEncryptionAvailable()){storageWarning();return false;}
   clearTimeout(saveTimer);
   // Do not replace the previous session with the temporary startup tab while filters load.
   if(!restoringSession){
@@ -224,21 +227,15 @@ function saveNow() {
   }
   try {
     const tmp = file() + ".tmp";
-    let data = store;
-    if (safeStorage.isEncryptionAvailable()) {
-      const vault = {},
-        rest = { ...store };
-      for (const k of VAULT) {
-        vault[k] = store[k];
-        delete rest[k];
-      }
-      data = { ...rest, vault: safeStorage.encryptString(JSON.stringify(vault)).toString("base64") };
-    }
+    const vault={},rest={...store};
+    for(const k of VAULT){vault[k]=store[k];delete rest[k];}
+    const data={...rest,vault:safeStorage.encryptString(JSON.stringify(vault)).toString("base64")};
     fs.writeFileSync(tmp, JSON.stringify(data));
     fs.renameSync(tmp, file());
-    if(typeof data.vault==="string")vaultWasEncrypted=true;
+    vaultWasEncrypted=true;
+    storageWarningShown=false;
     return true;
-  } catch {return false;}
+  } catch {storageWarning();return false;}
 }
 function save() {
   clearTimeout(saveTimer);

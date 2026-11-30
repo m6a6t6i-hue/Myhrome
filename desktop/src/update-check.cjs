@@ -16,10 +16,19 @@ function releaseVersion(r) {
     .map(a => /^Myhrome-(\d{1,8}\.\d{1,8}\.\d{1,8})-Setup\.exe$/.exec(a.name)?.[1]).filter(Boolean);
   return versions.reduce((best,v)=>!best||newer(v,best)?v:best,null);
 }
+const MAX_RESPONSE=1024*1024;
+async function readRelease(response){
+ const size=response.headers.get("content-length");
+ if(size!==null&&(!/^\d+$/.test(size)||Number(size)>MAX_RESPONSE)){await response.body?.cancel();throw Error("Response too large");}
+ if(!response.body)throw Error("Missing response");
+ const reader=response.body.getReader(),chunks=[];let total=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>MAX_RESPONSE)throw Error("Response too large");chunks.push(Buffer.from(value));}return JSON.parse(Buffer.concat(chunks,total).toString("utf8"));}
+ catch(e){try{await reader.cancel();}catch{}throw e;}finally{reader.releaseLock();}
+}
 async function check(local, request=fetch) {
   const r=await request(RELEASE,{headers:{"Accept":"application/vnd.github+json","User-Agent":"Myhrome-update-check"},signal:AbortSignal.timeout(8000),redirect:"error",cache:"no-store"});
   if(!r.ok) throw Error("HTTP "+r.status);
-  const version=releaseVersion(await r.json());
+  const version=releaseVersion(await readRelease(r));
   return !version ? {status:"building"} : {status:newer(version,local)?"available":"current",version};
 }
 module.exports={check,newer,releaseVersion,PAGE};

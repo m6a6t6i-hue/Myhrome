@@ -16,6 +16,17 @@ import javax.crypto.spec.GCMParameterSpec;
 final class Vault {
     private static final String ALIAS = "myhrome-data", MARK = "v1:";
     private static SecretKey key;
+    private static final java.util.Set<String> unreadable=new java.util.HashSet<>();
+    private static volatile boolean failed;
+    static boolean hasFailure(){return failed;}
+    private static void warn(){failed=true;android.util.Log.w("MyhromeVault","Encrypted storage operation failed; previous data retained");}
+    private static boolean jsonValid(String name,String value){
+        try{
+            if("notes".equals(name))new org.json.JSONObject(value);
+            else if(java.util.Arrays.asList("history","bookmarks","tabs","downloads").contains(name))new org.json.JSONArray(value);
+            return true;
+        }catch(Exception e){return false;}
+    }
 
     private static synchronized SecretKey key() throws Exception {
         if (key != null) return key;
@@ -28,18 +39,22 @@ final class Vault {
         return key = g.generateKey();
     }
 
-    static String read(SharedPreferences prefs, String name, String fallback) {
-        String stored = prefs.getString(name, null);
-        if (stored == null) return fallback;
-        if (!stored.startsWith(MARK)) return stored;
-        try {
-            byte[] all = Base64.decode(stored.substring(MARK.length()), Base64.NO_WRAP);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, all, 0, 12));
-            return new String(cipher.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            return fallback;
-        }
+    static synchronized String read(SharedPreferences prefs,String name,String fallback){
+        if(unreadable.contains(name))return fallback;
+        try{
+            String stored=prefs.getString(name,null);
+            if(stored==null)return fallback;
+            String value=stored;
+            if(stored.startsWith(MARK)){
+                byte[] all=Base64.decode(stored.substring(MARK.length()),Base64.NO_WRAP);
+                if(all.length<28)throw new IllegalArgumentException();
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,all,0,12));
+                value=new String(cipher.doFinal(all,12,all.length-12),StandardCharsets.UTF_8);
+            }
+            if(!jsonValid(name,value))throw new IllegalArgumentException();
+            return value;
+        }catch(Exception e){unreadable.add(name);warn();return fallback;}
     }
 
     static String seal(String value) {
@@ -52,12 +67,23 @@ final class Vault {
             System.arraycopy(body, 0, all, iv.length, body.length);
             return MARK + Base64.encodeToString(all, Base64.NO_WRAP);
         } catch (Exception e) {
-            return value;
+            warn();
+            return "";
         }
     }
 
-    static void write(SharedPreferences prefs, String name, String value) {
-        prefs.edit().putString(name, seal(value)).apply();
+    static boolean write(SharedPreferences prefs,String name,String value){
+        return writeAll(prefs,java.util.Collections.singletonMap(name,value));
+    }
+    static synchronized boolean writeAll(SharedPreferences prefs,java.util.Map<String,String> values){
+        try{
+            java.util.Map<String,String> staged=VaultWritePolicy.stage(values,
+                name->!unreadable.contains(name)&&(!prefs.contains(name)||read(prefs,name,null)!=null),Vault::seal);
+            if(staged==null){warn();return false;}
+            SharedPreferences.Editor editor=prefs.edit();
+            for(java.util.Map.Entry<String,String> entry:staged.entrySet())editor.putString(entry.getKey(),entry.getValue());
+            editor.apply();return true;
+        }catch(Exception e){warn();return false;}
     }
 
     // encrypts whatever is still stored in the clear
