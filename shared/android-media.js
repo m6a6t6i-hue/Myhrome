@@ -43,8 +43,10 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
     audioFormat: 'M4A',
     enterPip: async (v) => {
       if (!v.isConnected || v.readyState === 0) throw Error(tr('Ten odtwarzacz nie pozwala na obraz w obrazie.'));
-      if (v.paused) await v.play();
-      if (document.fullscreenElement !== v && !document.fullscreenElement?.contains(v)) await enterFullscreen(v);
+      // Invoke fullscreen during the trusted tap, not after an asynchronous play() settles.
+      const fullscreen = document.fullscreenElement === v || document.fullscreenElement?.contains(v) ? Promise.resolve() : enterFullscreen(v);
+      const playing = v.paused ? v.play() : Promise.resolve();
+      await Promise.all([fullscreen, playing]);
       if (document.fullscreenElement !== v && !document.fullscreenElement?.contains(v)) throw Error(tr('Ten odtwarzacz nie pozwala na obraz w obrazie.'));
       port.postMessage({ type: 'explicit-pip', width: v.videoWidth, height: v.videoHeight });
     },

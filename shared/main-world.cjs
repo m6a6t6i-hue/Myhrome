@@ -146,6 +146,8 @@ function pageGuard() {
     const frameFor = (video) => {
       const frame = document.createElement('myhrome-fs');
       Object.assign(frame.style, { position: 'fixed', inset: '0', margin: '0', padding: '0', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '2147483647', visibility: 'hidden', pointerEvents: 'none' });
+      frame.style.setProperty('visibility','hidden','important');
+      frame.style.setProperty('pointer-events','none','important');
       const marker = document.createComment('myhrome-fs');
       const playing = !video.paused;
       video.before(marker);

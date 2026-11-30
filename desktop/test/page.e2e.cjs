@@ -135,10 +135,10 @@ function makeClip() {
   return (clip = fs.readFileSync(f));
 }
 
-async function open(browser, url, extra = '', shield = defaultShield) {
+async function open(browser, url, extra = '', shield = defaultShield, beforeGuard = '') {
   const context = await browser.newContext({ locale: process.env.E2E_LOCALE || 'pl-PL' });
   const scripts = scriptletBundle(shield.scripts(url, url));
-  await context.addInitScript({ content: pageGuardSource + '\n' + scripts + '\n' + extra + '\n' + bundle });
+  await context.addInitScript({ content: beforeGuard + '\n' + pageGuardSource + '\n' + scripts + '\n' + extra + '\n' + bundle });
   await context.exposeFunction('__myh_status', (u) => shield.status(u));
   await context.exposeFunction('__myh_cosmetics', (u, m) => shield.cosmetics({ url: u, pageUrl: u, ...m }));
   await context.exposeFunction('__myh_consent', (u, top) => initResponse(filterCompactRules, rules, { url: u, mainFrame: top, mode: 'accept' }));
@@ -354,10 +354,32 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       assert.equal(await inline(),true,'playing remains embedded');
       const pip=await page.evaluate(async()=>{const v=document.getElementById('v');if(!v.requestPictureInPicture)return 'unsupported';try{await v.requestPictureInPicture();return 'entered';}catch(e){return e.name;}});
       assert.ok(pip==='unsupported'||pip==='NotAllowedError','page cannot automatically enter PiP');
-      await page.evaluate(async()=>{const v=document.getElementById('v');try{await v.requestFullscreen();}catch{}});
-      await page.waitForTimeout(150);
-      assert.equal(await inline(),true,'rejected fullscreen does not move video');
+      // Playwright evaluate can itself grant transient user activation. Do not treat
+      // an actual successful fullscreen as a rejected request.
+      await page.evaluate(()=>window.scrollTo(0,200));
+      assert.equal(await inline(),true,'scroll remains embedded');
       await context.close();
+      for(const mode of ['reject','throw']){
+        const pre='Element.prototype.requestFullscreen=function(){window.__fsAttempts=(window.__fsAttempts||0)+1;'+
+          (mode==='reject'?'return Promise.reject(new Error("fixture denied"));':'throw new Error("fixture denied");')+'}';
+        const {page:p,context:c}=await open(browser,SITE+'video','',defaultShield,pre);
+        try{
+          await p.waitForFunction(()=>document.getElementById('v').readyState>=1);
+          await p.evaluate(()=>{const v=document.getElementById('v');v.setAttribute('style','object-fit:cover;opacity:0.9');window.__originalParent=v.parentNode;window.__originalNext=v.nextSibling;const b=document.createElement('button');b.id='rejectfs';b.textContent='Fullscreen';b.onclick=async()=>{try{await v.requestFullscreen();window.__fsResult='unexpected success';}catch(e){window.__fsResult=e.message;}};document.body.prepend(b);});
+          await p.click('#rejectfs');
+          await p.waitForFunction(()=>window.__fsResult!==undefined);
+          assert.equal(await p.evaluate(()=>window.__fsAttempts),1,'engine actually received the request');
+          assert.equal(await p.evaluate(()=>window.__fsResult),'fixture denied');
+          await p.waitForFunction(()=>!document.querySelector('myhrome-fs,myhrome-controls'));
+          assert.equal(await p.evaluate(()=>{const v=document.getElementById('v');return v.parentNode===window.__originalParent&&v.nextSibling===window.__originalNext&&v.getAttribute('style')==='object-fit:cover;opacity:0.9'&&!document.fullscreenElement;}),true,'original DOM restored after '+mode);
+          // Exercise the trusted Myhrome context menu, not just page-world API.
+          await p.mouse.click(300,180,{button:'right'});
+          const xy=await p.evaluate(()=>{const h=[...document.querySelectorAll('div[popover]')].pop();const b=[...h.shadowRoot.querySelectorAll('button')].find(x=>x.textContent.includes('pełnym ekranie'));const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];});
+          await p.mouse.click(...xy);
+          await p.waitForFunction(()=>window.__fsAttempts===2&&!document.querySelector('myhrome-fs,myhrome-controls'));
+          assert.equal(await p.evaluate(()=>document.getElementById('v').parentNode===window.__originalParent),true,'menu rollback after '+mode);
+        }finally{await c.close();}
+      }
     });
     await t.test('video: right click through an overlay opens the classic menu; download, full screen, record', { skip: !ffmpegPath() }, async () => {
       const { page, context } = await open(browser, SITE + 'video');

@@ -106,13 +106,15 @@ function clock(sec) {
 }
 
 const FRAME_STYLE = { position: 'fixed', inset: '0', margin: '0', padding: '0', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '2147483647' };
+// Even a stalled fullscreen request may never paint above an ordinary page.
+function hidePendingFrame(frame){frame.style.setProperty('visibility','hidden','important');frame.style.setProperty('pointer-events','none','important');}
 const VIDEO_STYLE = { width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: '0', objectFit: 'contain', position: 'static', transform: 'none', inset: 'auto' };
 let framed = null;
 // moves the video into a fresh frame (no fullscreen yet); undone by unframe()
 function frameVideo(video) {
   unframe();
   const frame = document.createElement('myhrome-fs');
-  Object.assign(frame.style, FRAME_STYLE, { visibility: 'hidden', pointerEvents: 'none' });
+  Object.assign(frame.style, FRAME_STYLE);hidePendingFrame(frame);
   const marker = document.createComment('myhrome-fs');
   const playing = !video.paused;
   video.before(marker);
