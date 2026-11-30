@@ -44,7 +44,7 @@ const librarySync=require("./library-sync.cjs");
 const pairing=require("./pairing.cjs");
 const pairQR=require("./pair-qr.cjs");
 const autoSync=require("./auto-sync.cjs");
-const bookmarkConflicts=require("./bookmark-conflicts.cjs").create();
+const conflictPolicy=require("./bookmark-conflicts.cjs"),bookmarkConflicts=conflictPolicy.create();
 const autoHistory=require("./auto-history.cjs");
 const settingsTransfer=require("./settings-transfer.cjs");
 const backupCrypto=require("./backup-crypto.cjs"),backupLibrary=require("./backup-library.cjs");
@@ -136,6 +136,7 @@ function load() {
       lock: ["off", "passwords", "start"].includes(s.lock) ? s.lock : "passwords",
       window: s.window && [s.window.x, s.window.y, s.window.width, s.window.height].every(Number.isFinite) ? s.window : null,
       bookmarks: Array.isArray(s.bookmarks) ? s.bookmarks.slice(0, 1000) : [],
+      bookmarkConflictDecisions:conflictPolicy.decisions(s.bookmarkConflictDecisions),
       autoSync: s.autoSync===true,autoSyncUnsafe:s.autoSyncUnsafe===true||(s.autoSyncDeleted!==undefined&&(!Array.isArray(s.autoSyncDeleted)||s.autoSyncDeleted.length>5000||s.autoSyncDeleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))),autoSyncDeleted:Array.isArray(s.autoSyncDeleted)?s.autoSyncDeleted.slice(0,5000):[],
       history: Array.isArray(s.history) ? s.history.slice(0, 300) : [],
       autoHistory:s.autoHistory===true&&Number.isSafeInteger(s.autoHistorySince)&&s.autoHistorySince>0,autoHistorySince:Number.isSafeInteger(s.autoHistorySince)?s.autoHistorySince:0,autoHistoryDeleted:Array.isArray(s.autoHistoryDeleted)?s.autoHistoryDeleted.slice(0,5000):[],autoHistoryUnsafe:s.autoHistoryUnsafe===true||(s.autoHistoryDeleted!==undefined&&(!Array.isArray(s.autoHistoryDeleted)||s.autoHistoryDeleted.length>5000||s.autoHistoryDeleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))),
@@ -166,7 +167,7 @@ function syncFilters() {
   for (const h of store.manual) filters.manual.add(h);
   filters.consentMode = store.consentMode;
 }
-const VAULT = ["history", "bookmarks", "autoSyncDeleted","autoHistoryDeleted", "session", "active", "allow", "manual", "logins", "neverSave", "notes"];
+const VAULT = ["history", "bookmarks", "autoSyncDeleted","autoHistoryDeleted","bookmarkConflictDecisions", "session", "active", "allow", "manual", "logins", "neverSave", "notes"];
 // --- Windows Hello: passwords (and optionally the browser itself) open only after PIN, fingerprint or face
 let unlockedUntil = 0,
   helloState = "";
@@ -1906,7 +1907,7 @@ function autoReady(){return !!win&&!win.isDestroyed()&&win.isVisible()&&!win.isM
 function autoEnabled(c){return autoHistory.valid(c)?store.autoHistory===true&&!store.autoHistoryUnsafe&&store.autoHistorySince>0&&store.autoHistorySince<=Date.now():autoSync.valid(c)&&store.autoSync===true&&!store.autoSyncUnsafe;}
 function autoAllowed(peer,offer){try{return autoEnabled(offer)&&autoReady()&&pairing.allows(pairStore().get(peer.id),offer);}catch{return false;}}
 function autoPayload(c){return autoHistory.valid(c)?autoHistory.payload(store):librarySync.payload(store,c);}
-function applyAuto(payload,c,peer){const oldB=store.bookmarks,oldH=store.history,merged=autoHistory.valid(c)?autoHistory.merge(store,payload):autoSync.merge(store,payload,store.autoSyncDeleted||[]);if(merged.added){store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error("Save failed");}push();}if(autoSync.valid(c)&&peer){bookmarkConflicts.observe(store.bookmarks,payload,store.autoSyncDeleted||[],peer);push();}return merged.added;}
+function applyAuto(payload,c,peer){const oldB=store.bookmarks,oldH=store.history,merged=autoHistory.valid(c)?autoHistory.merge(store,payload):autoSync.merge(store,payload,store.autoSyncDeleted||[]);if(merged.added){store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error("Save failed");}push();}if(autoSync.valid(c)&&peer){bookmarkConflicts.observe(store.bookmarks,payload,store.autoSyncDeleted||[],peer,store.bookmarkConflictDecisions);push();}return merged.added;}
 async function autoExchange(){if(libraryBusy||!autoReady()||["sync","sync-center","sync-qr"].includes(panel))return;libraryBusy=true;let link;try{
  const pairs=pairStore().read(),scopes=[autoSync.scope,autoHistory.scope].filter(c=>autoEnabled(c)&&pairs.some(p=>pairing.allows(p,c)&&store.deviceId<p.id));if(!scopes.length)return;
  const devices=await syncHub().scan(),candidates=devices.flatMap(d=>scopes.filter(c=>store.deviceId<d.id&&autoAllowed(d,c)).map(scope=>({device:d,scope}))).sort((a,b)=>(a.device.id+a.scope.kind).localeCompare(b.device.id+b.scope.kind));if(!candidates.length)return;
@@ -1929,6 +1930,7 @@ async function reviewBookmarkConflicts(){
  const describe=v=>v.title+"\n"+tr("Folder")+": "+(v.folder||tr("Bez folderu"));
  const choice=await dialog.showMessageBox(win,{type:"question",title:tr("Konflikty zakładek"),message:c.url.slice(0,500),detail:tr("Na tym urządzeniu")+"\n"+describe(c.before)+"\n\n"+c.name+"\n"+describe(c.after),buttons:[tr("Anuluj"),tr("Zachowaj lokalną"),tr("Użyj wersji z urządzenia")],defaultId:0,cancelId:0,noLink:true});
  if(!choice.response||!settingsReady()||!conflictAllowed(c.peer))return;
+ if(choice.response===1){if(!bookmarkConflicts.current(c,store.bookmarks)){status(tr("Zakładka zmieniła się. Porównaj ponownie."));return;}const old=store.bookmarkConflictDecisions;store.bookmarkConflictDecisions=conflictPolicy.remember(old,c);if(!saveNow()){store.bookmarkConflictDecisions=old;return;}}
  if(choice.response===2){const next=bookmarkConflicts.resolve(c,store.bookmarks,conflictAllowed);if(!next){status(tr("Zakładka zmieniła się. Porównaj ponownie."));return;}const old=store.bookmarks;store.bookmarks=next;if(!saveNow()){store.bookmarks=old;return;}}
  bookmarkConflicts.dismiss(c);push();
 }
