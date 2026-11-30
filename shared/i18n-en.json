@@ -885,5 +885,9 @@
   "Nie udało się otworzyć pobierania.": "Could not open the download.",
   "aktywna": "active",
   "Cookies: automatycznie": "Cookies: automatic",
-  "historii": "history"
+  "historii": "history",
+  "Do dodania": "To add",
+  "Już istnieją": "Already present",
+  "Poza limitem": "Over limit",
+  "Dane zmieniły się podczas podglądu. Otwórz kopię ponownie.": "Data changed during preview. Open the backup again."
 }

@@ -80,6 +80,8 @@ jobs:
           java -cp /tmp/myhrome-tests io.myhrome.browser.ThreatRulesTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/BackupCrypto.java android/tests/BackupCryptoTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.BackupCryptoTest
+          javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/BackupCounts.java android/tests/BackupCountsTest.java
+          java -cp /tmp/myhrome-tests io.myhrome.browser.BackupCountsTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/{HlsCatalog,MediaTimeline}.java android/tests/VideoDownloadTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.VideoDownloadTest
       - name: SDK components

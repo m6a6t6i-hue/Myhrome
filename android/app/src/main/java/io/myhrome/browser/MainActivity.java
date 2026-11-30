@@ -983,7 +983,23 @@ public class MainActivity extends Activity {
         new Thread(()->{try{if(exp){byte[] data=BackupCrypto.encrypt(snapshot,pass);try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new java.io.IOException();out.write(data);}main.post(()->{backupBusy=false;if(!isDestroyed())toast(L.t("Kopia zapisana"));});}
             else{JSONObject data=BackupLibrary.unpack(BackupCrypto.decrypt(BackupCrypto.read(getContentResolver().openInputStream(uri)),pass));main.post(()->previewBackup(data));}
         }catch(Exception e){main.post(()->{backupBusy=false;if(!isDestroyed())toast(L.t("Nie udało się wykonać kopii. Sprawdź hasło i plik."));});}finally{Arrays.fill(pass,'\0');}},"Myhrome backup").start();}
-    void previewBackup(JSONObject data){if(!settingsReady()){backupBusy=false;return;}JSONArray h=data.optJSONArray("history");AlertDialog d=new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Przywróć kopię zapasową")).setMessage(L.t("Zakładki")+": "+data.optJSONArray("bookmarks").length()+"\n"+L.t("Historia")+": "+(h==null?0:h.length())+"\n\n"+L.t("Istniejące dane pozostaną bez zmian. Dodane zostaną brakujące wpisy w ramach limitów.")).setNegativeButton(L.t("Anuluj"),null).setPositiveButton(L.t("Przywróć"),(x,w)->{if(!settingsReady())return;try{if(prefs.contains("bookmarks")&&Vault.read(prefs,"bookmarks",null)==null||prefs.contains("history")&&Vault.read(prefs,"history",null)==null)throw new IllegalStateException();JSONArray[] next=BackupLibrary.merge(bookmarks,history,data);int count=next[0].length()-bookmarks.length()+next[1].length()-history.length();String b=Vault.seal(next[0].toString()),hh=Vault.seal(next[1].toString());if(!b.startsWith("v1:")||!hh.startsWith("v1:")||!prefs.edit().putString("bookmarks",b).putString("history",hh).commit())throw new IllegalStateException();bookmarks=next[0];history=next[1];update();toast(L.t("Przywrócono wpisy: ")+count);}catch(Exception e){toast(L.t("Nie udało się wykonać kopii. Sprawdź hasło i plik."));}}).create();d.setOnDismissListener(x->backupBusy=false);d.show();}
+    String backupSummary(String title,BackupCounts.Count c){return L.t(title)+"\n"+L.t("Do dodania")+": "+c.added+" · "+L.t("Już istnieją")+": "+c.duplicates+(c.limited>0?" · "+L.t("Poza limitem")+": "+c.limited:"");}
+    void previewBackup(JSONObject data){
+        if(!settingsReady()){backupBusy=false;return;}
+        BackupCounts.Count[] preview=BackupLibrary.preview(bookmarks,history,data);
+        String message=backupSummary("Zakładki",preview[0])+(data.has("history")?"\n\n"+backupSummary("Historia",preview[1]):"")+"\n\n"+L.t("Istniejące dane pozostaną bez zmian. Dodane zostaną brakujące wpisy w ramach limitów.");
+        Dialog d=AppDialogs.message(this,dark,L.t("Przywróć kopię zapasową"),message,L.t("Przywróć"),()->{
+            if(!settingsReady())return;
+            if(!Arrays.equals(preview,BackupLibrary.preview(bookmarks,history,data))){toast(L.t("Dane zmieniły się podczas podglądu. Otwórz kopię ponownie."));return;}
+            try{
+                if(prefs.contains("bookmarks")&&Vault.read(prefs,"bookmarks",null)==null||prefs.contains("history")&&Vault.read(prefs,"history",null)==null)throw new IllegalStateException();
+                JSONArray[] next=BackupLibrary.merge(bookmarks,history,data);int count=next[0].length()-bookmarks.length()+next[1].length()-history.length();
+                String b=Vault.seal(next[0].toString()),hh=Vault.seal(next[1].toString());if(!b.startsWith("v1:")||!hh.startsWith("v1:")||!prefs.edit().putString("bookmarks",b).putString("history",hh).commit())throw new IllegalStateException();
+                bookmarks=next[0];history=next[1];update();toast(L.t("Przywrócono wpisy: ")+count);
+            }catch(Exception e){toast(L.t("Nie udało się wykonać kopii. Sprawdź hasło i plik."));}
+        },L.t("Anuluj"),null);
+        d.setOnDismissListener(x->backupBusy=false);
+    }
     void chooseHistoryFile(boolean export){
         Intent i=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(export?"application/json":"*/*");
         if(export)i.putExtra(Intent.EXTRA_TITLE,"Myhrome-history.json");
