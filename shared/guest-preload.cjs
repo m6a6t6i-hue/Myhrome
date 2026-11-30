@@ -40,7 +40,7 @@ function mainWorld(code) {
 }
 
 // 2. Cosmetic filters, cleanup, consent.
-const motionReady=()=>{if(window.top===window)ipcRenderer.send('myhrome:veil-ready',location.href);};
+const motionReady=()=>{if(window.top===window)ipcRenderer.send('myhrome:veil-ready',{url:location.href,domReady:document.readyState!=='loading'});};
 if(web&&window.top===window)window.addEventListener('pageshow',e=>{if(e.persisted)motionReady();});
 if (web)
   startContent({

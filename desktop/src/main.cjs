@@ -357,7 +357,7 @@ function layout() {
 // Switching tabs blends: the outgoing page (a fresh snapshot) fades into the incoming one (its last snapshot) in the
 // window's own layer, then the live page takes over. Native page views cannot fade themselves.
 // Keep the outgoing view visible while both snapshots are prepared and decoded.
-function pageReady(t){return !!t&&(!!t.error||(!t.pendingRestore&&(httpURL(t.url)?t.veilReady===true:!t.loading)));}
+function pageReady(t){return !!t&&(!!t.error||(!t.pendingRestore&&(httpURL(t.url)?t.veilReady===true&&t.domReady===true:!t.loading)));}
 function captureTabShot(t){
   if(!t||t.priv||!t.url||t.error||t.wc.isDestroyed()||!pageReady(t))return Promise.resolve(null);
   const url=t.url,epoch=t.permissionEpoch||0;
@@ -382,7 +382,7 @@ async function select(id, opts = {}) {
   const shown=[...tabs.values()].find(t=>t.lastViewVisible&&!t.priv);
   // A fast second switch cancels the previous transition, without leaving a hidden view.
   releaseColdBlend();
-  if(blending){blending=false;blendHold=null;layout();win?.webContents.send("blend-end");}
+  if(blending){blending=false;blendHold=null;win?.webContents.send("blend-end");}
   blendHold=null;blendWaiting=null;active=id;
   if(splitPair){if(!splitPair.includes(id)){splitPair=null;splitVisible=false;}opts={...opts,instant:true};}
   if(from!==to&&(panel==="tab-search"||panel==="tab-group")){panel="";groupTarget=null;}
@@ -431,6 +431,7 @@ async function tryColdReveal(){
   c.finishing=true;
   const shot=await shotWithin(captureTabShot(c.tab),250);
   if(blendCold!==c||c.n!==blendSeq||blending!==c.n)return;
+  if(!pageReady(c.tab)){c.finishing=false;return;}
   if(!shot){endBlend(c.n);return;}
   win.webContents.send("blend",{n:c.n,phase:"reveal",to:shot});
   setTimeout(()=>{if(blendCold===c)endBlend(c.n);},400);
@@ -584,7 +585,7 @@ function newTab(url, opts = {}) {
   });
   wc.on("did-start-navigation", (_e, url, inPlace, main) => {
     if (main && !inPlace) {
-      t.permissionEpoch=(t.permissionEpoch||0)+1;t.veilReady=false;t.shot=null;clearTabPermissions(t.id);clearBlockedBatch(t);
+      t.permissionEpoch=(t.permissionEpoch||0)+1;t.veilReady=false;t.domReady=false;t.shot=null;clearTabPermissions(t.id);clearBlockedBatch(t);
       t.iconRequest=null;t.favicon="";
       recorder.stop(t.wc);
       t.media.clear();
@@ -640,6 +641,7 @@ function newTab(url, opts = {}) {
     t.loading = true;
     push();
   });
+  wc.on("dom-ready",()=>{t.domReady=true;if(blendCold?.tab===t)tryColdReveal();});
   wc.on("did-stop-loading", () => {
     t.loading = false;
     if(blendCold?.tab===t)tryColdReveal();
@@ -766,6 +768,7 @@ function navigate(t, url) {
     return;
   }
   if (!t || !httpURL(url)) return;
+  t.veilReady=false;t.domReady=false;t.shot=null;
   t.url = url;
   t.title = new URL(url).hostname;
   t.error = "";
@@ -1957,9 +1960,9 @@ app.whenReady().then(async () => {
     const t = wcTab(e.sender.id);
     if (t) t.tapUntil = on ? Date.now() + 1600 : 0;
   });
-  ipcMain.on("myhrome:veil-ready",(e,href)=>{
-    const c=frameContext(e);if(!c?.top||httpURL(href)!==c.url||httpURL(c.t.url)!==c.url)return;
-    const t=c.t;t.veilReady=true;if(blendCold?.tab===t)tryColdReveal();
+  ipcMain.on("myhrome:veil-ready",(e,message)=>{
+    const c=frameContext(e);if(!c?.top||!message||httpURL(message.url)!==c.url||httpURL(c.t.url)!==c.url)return;
+    const t=c.t;t.veilReady=true;if(message.domReady===true)t.domReady=true;if(blendCold?.tab===t)tryColdReveal();
     if(t.id===active&&!t.priv&&!blending&&!blendWaiting)setTimeout(()=>{if(t.id===active&&!t.wc.isDestroyed()&&pageReady(t)&&!blending&&!blendWaiting)void captureTabShot(t).then(trimPreviews);},250);
   });
   ipcMain.on("myhrome:frame-start", (e, href) => {

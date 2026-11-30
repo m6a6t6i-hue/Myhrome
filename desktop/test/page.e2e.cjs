@@ -269,6 +269,9 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await page.waitForFunction(() => !document.documentElement.hasAttribute('data-myhrome-veil') && !document.querySelector('myhrome-veil'), null, { timeout: 6000 });
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).filter), 'none', 'no filter left behind');
       assert.equal(await page.$eval('#ad1', (e) => e.getBoundingClientRect().height), 0, 'ads were gone by the reveal');
+      await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+      await page.waitForTimeout(350);
+      assert.equal(await page.evaluate(()=>getComputedStyle(document.body).filter),'none','returning to ready page never starts another blur');
       await context.close();
     });
 
