@@ -29,3 +29,6 @@ Desktop media grants distinguish audio and video, require an active tab and same
 
 ## Pass 8 (0.6.24) – publication integrity
 Build jobs upload artifacts; a separate publisher with explicit write permission and a fresh token serially promotes either successful platform, and can be retried without recompiling. Publication retries release operations, computes per-file SHA-256 sidecars and compares every published asset against GitHub's SHA-256 metadata before pruning earlier files. Existing same-name assets are not overwritten. A different binary requires a new version. Release checksums are not a publisher signature, and the GitHub 403 root permission cause is not proven. Production signing remains open. Test publication and recovery in Actions before declaring resolved.
+
+## Release candidate acceptance
+See [RELEASE-0.7-CHECKLIST.md](RELEASE-0.7-CHECKLIST.md) for evidence and pending hardware scenarios. Recovery workflow can promote existing trusted main-branch artifacts without recompilation. No version bump or repeated compilation for this documentation and recovery-only change.

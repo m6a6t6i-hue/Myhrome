@@ -1,0 +1,56 @@
+name: Recover publication from existing build
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Completed Build APK + EXE run ID (main branch)
+        required: true
+        type: string
+      platform:
+        description: Platform to republish
+        required: true
+        type: choice
+        options: [windows, android]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: build-latest
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN: ${{ inputs.run_id }}
+      PLATFORM: ${{ inputs.platform }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Recover existing trusted build
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN")
+          sha=$(jq -er 'select(.status=="completed" and .head_branch=="main" and .path==".github/workflows/build.yml" and (.event=="push" or .event=="workflow_dispatch"))|.head_sha' <<<"$info")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          export GITHUB_SHA="$sha"
+          if [[ "$PLATFORM" == windows ]]; then
+            gh run download "$SOURCE_RUN" -n "Myhrome-Windows-$sha" -D out
+            v=$(gh api "repos/$GITHUB_REPOSITORY/contents/desktop/package.json?ref=$sha" -q .content | base64 -d | jq -er .version)
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            cp "out/Myhrome-$v-Setup.exe" "out/Myhrome-$v-Windows-x64.zip" .
+            bash tools/publish-build.sh windows "$v" "Myhrome-$v-Setup.exe" "Myhrome-$v-Windows-x64.zip"
+          elif [[ "$PLATFORM" == android ]]; then
+            gh run download "$SOURCE_RUN" -n "Myhrome-Android-$sha" -D out
+            v=$(gh api "repos/$GITHUB_REPOSITORY/contents/android/app/build.gradle?ref=$sha" -q .content | base64 -d | awk '/versionName /{gsub(/\047/,"",$2);print $2}')
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            shopt -s nullglob
+            files=(out/*.apk)
+            test "${#files[@]}" = 1
+            cp "${files[0]}" "Myhrome-$v-arm64.apk"
+            bash tools/publish-build.sh android "$v" "Myhrome-$v-arm64.apk"
+          else exit 1; fi
