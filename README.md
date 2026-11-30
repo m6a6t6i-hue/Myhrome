@@ -19,7 +19,7 @@ Pobieranie: strona Myappz. Autor: Mateusz Kanik, [kanik.dev](https://kanik.dev).
 
 - Zasoby wspólne: `cd desktop && npm ci && cd .. && node tools/prepare-assets.cjs`.
 - Android (GeckoView, arm64): `cd android && gradle assembleDebug`. Klucz podpisu nie jest w repozytorium;
-  w CI pochodzi z sekretu `MYHROME_DEBUG_KEYSTORE`.
+  w CI wymagany jest sekret `MYHROME_DEBUG_KEYSTORE` oraz zmienna repozytorium `MYHROME_ANDROID_CERT_SHA256`. Brak klucza lub inny certyfikat blokuje APK. Szczegóły: [Android signing](docs/ANDROID_SIGNING.md).
 - Windows (Electron): `python tools/package-windows.py`, instalator `tools/installer.nsi` (NSIS).
 - Testy: `cd desktop && npm test && npm run test:e2e`.
 

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Reject temporary, rotated or unexpected APK signing certificates, also during publication recovery.
+set -euo pipefail
+apk=${1:?APK required}
+expected=$(printf '%s' "${MYHROME_ANDROID_CERT_SHA256:-}" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then echo "::error::Missing or invalid established Android certificate SHA-256"; exit 1; fi
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+signer=${APKSIGNER:-}
+if [[ -z "$signer" ]]; then
+  if [[ -z "$sdk" || ! -d "$sdk/build-tools" ]]; then echo "::error::Android SDK build tools required for signing verification"; exit 1; fi
+  signer=$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -1)
+fi
+if [[ -z "$signer" || ! -x "$signer" ]]; then echo "::error::apksigner not available"; exit 1; fi
+report=$("$signer" verify --print-certs "$apk")
+actual=$(printf '%s\n' "$report" | awk '/^Signer #[0-9]+ certificate SHA-256 digest: /{print tolower($NF)}')
+if [[ "$actual" != "$expected" ]]; then echo "::error::APK certificate mismatch; refusing to distribute an incompatible update"; exit 1; fi
+echo "APK verified against established signing certificate: $actual"

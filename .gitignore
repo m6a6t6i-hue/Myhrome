@@ -8,3 +8,6 @@ android/build/
 out/
 *.log
 tools/__pycache__/
+
+*.keystore
+*.jks

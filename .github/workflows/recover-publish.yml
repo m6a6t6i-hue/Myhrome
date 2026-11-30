@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 18
     env:
       GH_TOKEN: ${{ github.token }}
+      MYHROME_ANDROID_CERT_SHA256: ${{ vars.MYHROME_ANDROID_CERT_SHA256 }}
       SOURCE_RUN: ${{ inputs.run_id }}
       PLATFORM: ${{ inputs.platform }}
     steps:
