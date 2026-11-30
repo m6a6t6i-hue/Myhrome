@@ -133,3 +133,5 @@ jobs:
           cd android/app/build/outputs/apk/debug
           tag="android-youtube-test-${GITHUB_SHA:0:12}"
           gh release create "$tag" Myhrome-0.9.14-youtube-test-arm64.apk Myhrome-0.9.14-youtube-test-arm64.apk.sha256 --target "$GITHUB_SHA" --prerelease --latest=false --title "Myhrome 0.9.14 – Android YouTube QA" --notes "Manual QA only. Signed with the established Android certificate. YouTube playback on a physical phone remains unverified. No Windows release, no build-latest update."
+
+# Manual QA only; no production auto-update publication.
