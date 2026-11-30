@@ -22,11 +22,12 @@ public class MainActivity extends Activity {
     int BG=0xff10131c,PANEL=0xff181c27,RAISED=0xff242a39,TEXT=0xfff0f3fa,MUTED=0xffa1adc1,ACCENT=0xff55e2cb;
     final ArrayList<Tab> tabs=new ArrayList<>();
     final Handler main=new Handler(Looper.getMainLooper());
+    TabPreviewStore previewStore;boolean prunePreviewsAfterSave;
     GeckoRuntime runtime;Tab notePick;ImageView star,syncIcon;SyncHub syncHub;JSONObject notes=new JSONObject();boolean consentReject;long listsDate;String listsState="",listsError="";PopupWindow suggest;LinearLayout suggestBox;SwipeGeckoView web;View menuButton;boolean dark;Uri pendingDelete;FrameLayout under;ImageView underShot;TextView underTitle,underDots;Tab swipeTarget;int swipeDir;boolean swipeAnimating;Tab current;LinearLayout root,top,bottom;FrameLayout content;View home;EditText address;TextView shield,media,tabsButton,back,forward,effects;ProgressBar progress;SharedPreferences prefs;
     WebExtension ublock,bridge;WebExtension.Port shieldPort;int blockedTotal=0;final HashSet<String> manualHosts=new HashSet<>();final HashSet<String> allowedHosts=new HashSet<>();WebExtension.Action defaultAction;boolean blockerReady=false,extensionsSettled=false,lowMotion=false;String blockerError="";long tapGuardUntil=0,tapToastAt=0;
     final ArrayDeque<String> closedTabs=new ArrayDeque<>();
     JSONArray history=new JSONArray(),bookmarks=new JSONArray();GeckoSession.PromptDelegate.FilePrompt filePrompt;GeckoResult<GeckoSession.PromptDelegate.PromptResponse> fileResult;
-    static final class Tab { GeckoSession session;String url="",title=L.t("Nowa karta"),pendingUrl;boolean canBack,canForward,loading,deferredRestore;long previewAt,permissionEpoch;final LinkedHashMap<String,String> media=new LinkedHashMap<>();final ArrayList<WebExtension.Port> ports=new ArrayList<>();WebExtension.Action action;Bitmap thumb;String thumbUrl;boolean thumbPending;long thumbRequest;boolean priv,desktop,playing,pinned,groupCollapsed;String groupName="";long crashedAt=-1;boolean recoveryPending;MediaSession mediaSession;String mediaTitle;String note;SyncHub.Link sync;long syncQuiet;String syncRemote;JSONObject syncApply; }
+    static final class Tab { GeckoSession session;String url="",title=L.t("Nowa karta"),pendingUrl;boolean canBack,canForward,loading,deferredRestore;long previewAt,permissionEpoch;final LinkedHashMap<String,String> media=new LinkedHashMap<>();final ArrayList<WebExtension.Port> ports=new ArrayList<>();WebExtension.Action action;Bitmap thumb;String thumbUrl;String previewId=UUID.randomUUID().toString().replace("-","");boolean thumbPending,previewPainted;long thumbRequest;boolean priv,desktop,playing,pinned,groupCollapsed;String groupName="";long crashedAt=-1;boolean recoveryPending;MediaSession mediaSession;String mediaTitle;String note;SyncHub.Link sync;long syncQuiet;String syncRemote;JSONObject syncApply; }
     int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
     GradientDrawable background(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     TextView label(String text,int size,int color){TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(color);return v;}
@@ -87,7 +88,7 @@ public class MainActivity extends Activity {
         promptCover();}
     void promptCover(){unlockedUntil=0;unlock(L.t("Odblokuj Myhrome"),()->{if(lockCover!=null){((ViewGroup)getWindow().getDecorView()).removeView(lockCover);lockCover=null;showPendingUpdate();}},null);}
     final long perfStart=SystemClock.elapsedRealtime();long perfUi=-1,perfShield=-1,perfPage=-1;
-    @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("myhrome",MODE_PRIVATE);Vault.migrate(prefs,"history","bookmarks","tabs","downloads","notes","tabs-active","tabs-pinned","tabs-groups");if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(!"start".equals(lockMode()));lowMotion=prefs.getBoolean("lowMotion",false);try{history=new JSONArray(Vault.read(prefs,"history","[]"));bookmarks=new JSONArray(Vault.read(prefs,"bookmarks","[]"));}catch(Exception ignored){}
+    @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("myhrome",MODE_PRIVATE);previewStore=new TabPreviewStore(this);Vault.migrate(prefs,"history","bookmarks","tabs","downloads","notes","tabs-active","tabs-pinned","tabs-groups");if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(!"start".equals(lockMode()));lowMotion=prefs.getBoolean("lowMotion",false);try{history=new JSONArray(Vault.read(prefs,"history","[]"));bookmarks=new JSONArray(Vault.read(prefs,"bookmarks","[]"));}catch(Exception ignored){}
         dark=wantsDark(getResources().getConfiguration());
         systemRefresh();catchCrashes();main.postDelayed(this::reportCrash,1500);
         palette();
@@ -177,13 +178,13 @@ public class MainActivity extends Activity {
                 if(request.target==TARGET_WINDOW_NEW&&MediaRules.http(url)){if(request.hasUserGesture&&tabs.size()<24){Tab n=createTab(true,t.priv);n.url=url;select(n);navigate(n,url);}return GeckoResult.fromValue(AllowOrDeny.DENY);}return GeckoResult.fromValue(AllowOrDeny.ALLOW);}
         @Override public GeckoResult<String> onLoadError(GeckoSession session,String url,WebRequestError error){return GeckoResult.fromValue(errorPage(url,error));}
     });t.session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
-        @Override public void onPageStart(GeckoSession session,String url){if(!ownsSession(t,session))return;t.permissionEpoch++;t.thumbRequest++;t.thumbPending=false;if(t==current){pageFullscreen=false;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.GONE);}t.loading=true;t.media.clear();if(t==current)beginTransition(url);if(t==current){progress.setVisibility(View.VISIBLE);progress.setProgress(5);}}
+        @Override public void onPageStart(GeckoSession session,String url){if(!ownsSession(t,session))return;t.permissionEpoch++;t.thumbRequest++;t.thumbPending=false;t.previewPainted=false;if(t==current){pageFullscreen=false;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.GONE);}t.loading=true;t.media.clear();if(t==current)beginTransition(url);if(t==current){progress.setVisibility(View.VISIBLE);progress.setProgress(5);}}
         @Override public void onProgressChange(GeckoSession session,int value){if(!ownsSession(t,session))return;if(t==current)progress.setProgress(value);}
-        @Override public void onPageStop(GeckoSession session,boolean success){if(!ownsSession(t,session))return;t.loading=false;if(t==current)main.postDelayed(this_::endTransition,300);if(MediaRules.http(t.url))remember(t,"history");if(t==current){progress.setVisibility(View.GONE);update();schedulePreview(t,250);schedulePreview(t,1100);}}
+        @Override public void onPageStop(GeckoSession session,boolean success){if(!ownsSession(t,session))return;t.loading=false;t.previewPainted=success;if(t==current)main.postDelayed(this_::endTransition,300);if(MediaRules.http(t.url))remember(t,"history");if(t==current){progress.setVisibility(View.GONE);update();schedulePreview(t,250);schedulePreview(t,1100);}}
     });t.session.setContentDelegate(new GeckoSession.ContentDelegate(){
         @Override public void onTitleChange(GeckoSession session,String title){if(!ownsSession(t,session))return;if(title!=null&&!title.isEmpty())t.title=title.length()>180?title.substring(0,180):title;}
         @Override public void onCloseRequest(GeckoSession session){if(!ownsSession(t,session))return;if(tabs.contains(t))close(t);}
-        @Override public void onFirstContentfulPaint(GeckoSession session){if(!ownsSession(t,session))return;if(t==current){if(perfPage<0&&!t.priv&&MediaRules.http(t.url))perfPage=SystemClock.elapsedRealtime()-perfStart;main.postDelayed(this_::endTransition,60);schedulePreview(t,180);}}
+        @Override public void onFirstContentfulPaint(GeckoSession session){if(!ownsSession(t,session))return;t.previewPainted=true;if(t==current){if(perfPage<0&&!t.priv&&MediaRules.http(t.url))perfPage=SystemClock.elapsedRealtime()-perfStart;main.postDelayed(this_::endTransition,60);schedulePreview(t,180);}}
         @Override public void onCrash(GeckoSession session){main.post(()->revive(t,session));}
         @Override public void onKill(GeckoSession session){main.post(()->revive(t,session));}
         @Override public void onFullScreen(GeckoSession session,boolean full){if(t!=current||t.session!=session)return;pageFullscreen=full;if(!full)setLevel("brightness",-1);boolean hide=full;top.setVisibility(hide?View.GONE:View.VISIBLE);bottom.setVisibility(View.GONE);refreshFullscreenLayout(t,session,full);}
@@ -451,18 +452,23 @@ public class MainActivity extends Activity {
     }
     boolean restoringTabs;
     void restoreSavedTabs(String launch){restoringTabs=true;try{
-        JSONArray saved=new JSONArray(Vault.read(prefs,"tabs","[]"));try{notes=new JSONObject(Vault.read(prefs,"notes","{}"));}catch(Exception e){notes=new JSONObject();}
+        String savedRaw=Vault.read(prefs,"tabs",null),idRaw=Vault.read(prefs,"tabs-preview-ids",null);
+        JSONArray saved=new JSONArray(savedRaw==null?"[]":savedRaw),previewIds=new JSONArray(idRaw==null?"[]":idRaw);
+        prunePreviewsAfterSave=(savedRaw!=null||!prefs.contains("tabs"))&&(idRaw!=null||!prefs.contains("tabs-preview-ids"));
+        HashSet<String> restoredIds=new HashSet<>();try{notes=new JSONObject(Vault.read(prefs,"notes","{}"));}catch(Exception e){notes=new JSONObject();}
         JSONArray pins;try{pins=new JSONArray(Vault.read(prefs,"tabs-pinned","[]"));}catch(Exception e){pins=new JSONArray();}
         JSONArray groups;try{groups=new JSONArray(Vault.read(prefs,"tabs-groups","[]"));}catch(Exception e){groups=new JSONArray();}
         int wanted=-1;try{wanted=Integer.parseInt(Vault.read(prefs,"tabs-active","-1"));}catch(Exception ignored){}Tab selected=null;
         for(int i=0;i<saved.length()&&tabs.size()<24;i++){String entry=saved.optString(i);boolean note=entry.startsWith("note:")&&entry.substring(5).matches("[A-Za-z0-9_-]{1,64}")&&notes.opt(entry.substring(5)) instanceof String;if(!note&&!MediaRules.http(entry))continue;
             Tab t=createTab(false);t.deferredRestore=true;if(note){t.note=entry.substring(5);t.title=L.t("Notatka");String u=noteUrl(t.note);if(u!=null){t.url=u;t.pendingUrl=u;}}else{t.url=entry;t.pendingUrl=entry;t.title=Uri.parse(entry).getHost();if(t.title==null)t.title=entry;}
+            String restoredId=previewIds.optString(i,"");if(SnapshotPolicy.validId(restoredId)&&restoredIds.add(restoredId))t.previewId=restoredId;
+            t.thumb=previewStore.read(t.previewId,entry);if(t.thumb!=null){t.thumbUrl=t.url;t.previewAt=SystemClock.elapsedRealtime();}
             t.pinned=entry.equals(pins.optString(i,""));JSONObject g=groups.optJSONObject(i);if(!t.pinned&&g!=null&&entry.equals(g.optString("url"))){t.groupName=TabGroups.clean(g.optString("name"));t.groupCollapsed=!t.groupName.isEmpty()&&g.optBoolean("collapsed",false);}if(i==wanted)selected=t;
         }
         sortPinnedTabs();
         // External launch is a new tab; preserve saved tabs if capacity permits.
         if(MediaRules.http(launch)&&tabs.size()<24)newTab(launch);else if(!tabs.isEmpty())select(selected!=null?selected:tabs.get(tabs.size()-1));else newTab(null);
-    }catch(Exception e){if(current==null){if(tabs.isEmpty())newTab(null);else select(tabs.get(0));}}finally{restoringTabs=false;saveTabs();}}
+    }catch(Exception e){prunePreviewsAfterSave=false;if(current==null){if(tabs.isEmpty())newTab(null);else select(tabs.get(0));}}finally{restoringTabs=false;saveTabs();}}
     void activateRestoredTab(Tab t){if(t==null||!t.deferredRestore)return;t.deferredRestore=false;if(!t.session.isOpen())t.session.open(runtime);if(t.note!=null&&t.pendingUrl==null){String url=noteUrl(t.note);if(url!=null){t.url=url;t.pendingUrl=url;}}if(extensionsSettled&&t.pendingUrl!=null){String url=t.pendingUrl;t.pendingUrl=null;navigate(t,url);}}
     void newEditableTab(boolean priv){if(tabs.size()>=24){toast(L.t("Możesz otworzyć do 24 kart"));return;}final Tab t=createTab(true,priv);select(t);address.setText("");address.requestFocus();address.setSelection(0);address.post(()->{if(!isDestroyed()&&current==t&&address.hasFocus()&&address.getWindowToken()!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);});main.postDelayed(()->{if(!isDestroyed()&&current==t&&address.hasFocus()&&address.getWindowToken()!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);},180);}
     void newTab(String url){if(tabs.size()>=24){toast(L.t("Możesz otworzyć do 24 kart"));return;}Tab t=createTab(true);if(MediaRules.http(url))t.url=url;select(t);if(MediaRules.http(url))navigate(t,url);}
@@ -479,7 +485,7 @@ public class MainActivity extends Activity {
     void addressIcons(){if(address.hasFocus())return;boolean sv=syncIcon.getVisibility()==View.VISIBLE,st=star.getVisibility()==View.VISIBLE;FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)star.getLayoutParams();int m=sv?dp(38):0;if(lp.rightMargin!=m){lp.rightMargin=m;star.setLayoutParams(lp);}int end=(sv?dp(38):0)+(st?dp(40):0);address.setPadding(dp(16),0,Math.max(dp(14),end+dp(6)),0);}
     void go(String input){if(suggest!=null)suggest.dismiss();String url=MediaRules.address(input);if(url==null){toast(L.t("Nieprawidłowy lub nieobsługiwany adres"));return;}((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();if(current==null)newTab(url);else{navigate(current,url);update();}}
     void showThreatWarning(Tab t,String url){main.post(()->{if(!isDestroyed()&&current==t){String host=SecurityBoundaries.origin(url);new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Zablokowano zgłoszony adres phishingowy.")).setMessage(host==null?"":host).setPositiveButton(L.t("Zamknij"),null).show();}});}
-    void navigate(Tab t,String url){if(url==null)return;if(t.deferredRestore){t.url=url;t.pendingUrl=url;return;}if(ThreatProtection.matches(url)){t.pendingUrl=null;showThreatWarning(t,url);return;}t.recoveryPending=false;if(!Objects.equals(t.url,url))dropPreview(t);t.thumbRequest++;t.thumbPending=false;t.url=url;if(!extensionsSettled){t.pendingUrl=url;saveTabs();return;}t.pendingUrl=null;saveTabs();t.session.loadUri(url);}
+    void navigate(Tab t,String url){if(url==null)return;if(t.deferredRestore){t.url=url;t.pendingUrl=url;return;}if(ThreatProtection.matches(url)){t.pendingUrl=null;showThreatWarning(t,url);return;}t.recoveryPending=false;if(!Objects.equals(t.url,url))dropPreview(t);t.thumbRequest++;t.thumbPending=false;t.previewPainted=false;t.url=url;if(!extensionsSettled){t.pendingUrl=url;saveTabs();return;}t.pendingUrl=null;saveTabs();t.session.loadUri(url);}
     void loadPendingTabs(){for(Tab t:tabs){if(!t.deferredRestore&&t.pendingUrl!=null){String url=t.pendingUrl;t.pendingUrl=null;if(ThreatProtection.matches(url))showThreatWarning(t,url);else t.session.loadUri(url);}}}
     // every tab goes; one new empty tab stays, like a fresh start
     void rememberClosed(Tab t){if(t!=null&&!t.priv&&MediaRules.http(t.url)){closedTabs.addLast(t.url);while(closedTabs.size()>20)closedTabs.removeFirst();}}
@@ -863,7 +869,8 @@ public class MainActivity extends Activity {
         candidates.sort(Comparator.comparingLong(t->t.previewAt));
         for(Tab t:candidates){if(pressure||total>PREVIEW_LIMIT){total-=previewBytes(t);dropPreview(t);}}
     }
-    boolean canCapturePreview(Tab t){return t!=null&&!isDestroyed()&&!isFinishing()&&updateResumed&&lockCover==null&&!authenticating&&!pageFullscreen&&t==current&&!t.priv&&tabs.contains(t)&&web.getVisibility()==View.VISIBLE&&web.getSession()==t.session&&(MediaRules.http(t.url)||t.note!=null);}
+    String previewPage(Tab t){return t.note!=null?"note:"+t.note:MediaRules.http(t.url)?t.url:null;}
+    boolean canCapturePreview(Tab t){return t!=null&&!isDestroyed()&&!isFinishing()&&updateResumed&&lockCover==null&&!authenticating&&!pageFullscreen&&t==current&&!t.priv&&tabs.contains(t)&&web.getVisibility()==View.VISIBLE&&web.getSession()==t.session&&!t.deferredRestore&&t.previewPainted&&previewPage(t)!=null;}
     void fitTabPreview(Tab t,ImageView shot){
         if(t.priv||t.thumb==null||!Objects.equals(t.thumbUrl,t.url)||shot.getWidth()<=0)return;
         float scale=shot.getWidth()/(float)t.thumb.getWidth();Matrix matrix=new Matrix();matrix.setScale(scale,scale);shot.setImageMatrix(matrix);
@@ -880,6 +887,8 @@ public class MainActivity extends Activity {
         Bitmap small=Bitmap.createBitmap(size[0],size[1],Bitmap.Config.RGB_565);
         new Canvas(small).drawBitmap(b,null,new Rect(0,0,size[0],size[1]),new Paint(Paint.FILTER_BITMAP_FLAG));
         t.thumb=small;t.thumbUrl=t.url;t.previewAt=SystemClock.elapsedRealtime();trimPreviews(false);
+        // Save immediately after a valid capture, not only in onDestroy (Android may kill the process).
+        saveTabs();previewStore.write(t.previewId,previewPage(t),small);
         ImageView shot=tabGridImages.get(t);if(shot!=null)renderTabPreview(t,shot);
     }
     final Runnable previewTick=new Runnable(){public void run(){if(isDestroyed())return;trimPreviews(false);main.postDelayed(this,60000);}};
@@ -1118,7 +1127,7 @@ public class MainActivity extends Activity {
     Tab openNote(String id){Tab t=createTab(true);t.note=id;t.title=L.t("Notatka");String u=noteUrl(id);if(u!=null){t.url=u;navigate(t,u);}select(t);return t;}
     Tab newNote(String html){if(tabs.size()>=24){toast(L.t("Możesz otworzyć do 24 kart"));return null;}String id=UUID.randomUUID().toString().replace("-","").substring(0,16);try{notes.put(id,html==null?"":html);}catch(Exception ignored){}saveNotes();return openNote(id);}
     void saveNotes(){if(prefs==null)return;Vault.write(prefs,"notes",notes.toString());}
-    void endTab(Tab t){dropPreview(t);if(t.sync!=null){SyncHub.Link l=t.sync;t.sync=null;l.close(true);}if(t.note!=null){notes.remove(t.note);saveNotes();}}
+    void endTab(Tab t){t.thumbRequest++;t.thumbPending=false;if(!t.priv)previewStore.delete(t.previewId);dropPreview(t);if(t.sync!=null){SyncHub.Link l=t.sync;t.sync=null;l.close(true);}if(t.note!=null){notes.remove(t.note);saveNotes();}}
     void toPorts(Tab t,JSONObject m){for(WebExtension.Port p:new ArrayList<>(t.ports))try{p.postMessage(m);}catch(Exception ignored){}}
     // ---- tab sync over the local network ----
     String deviceId(){String id=prefs.getString("deviceId",null);if(id==null){id=UUID.randomUUID().toString();prefs.edit().putString("deviceId",id).apply();}return id;}
@@ -1293,12 +1302,12 @@ public class MainActivity extends Activity {
     void offerTab(Tab t,SyncHub.Device d){if(!tabs.contains(t)||t.priv)return;try{JSONObject saved=Pairing.get(prefs,d.id);String secret=saved==null?null:saved.optString("secret");JSONObject offer=new JSONObject();offer.put("kind",t.note!=null?"note":"web");offer.put("title",t.title);if(t.note!=null)offer.put("note",notes.optString(t.note,""));else offer.put("url",t.url);toast(L.t("Czekam na akceptację na ")+d.name+"…");
         syncHub.offer(d,offer,null,secret,(link,err)->main.post(()->{if(link==null){toast("rejected".equals(err)?d.name+L.t(" odrzucił synchronizację."):L.t("Nie udało się połączyć z ")+d.name+".");return;}if(!tabs.contains(t)||t.priv||secret!=null&&(livePair(d.id)==null||!secret.equals(livePair(d.id).optString("secret")))){link.close(true);return;}if(t.sync!=null)t.sync.close(true);attachSync(t,link);toast(L.t("Karta zsynchronizowana z ")+d.name);}));}catch(Exception ignored){toast(L.t("Nie udało się połączyć z ")+d.name+".");}}
     final SessionWriteMemo sessionWriteMemo=new SessionWriteMemo();
-    void saveTabs(){if(prefs==null||restoringTabs)return;JSONArray result=new JSONArray(),pins=new JSONArray(),groups=new JSONArray();int selected=-1;for(Tab t:tabs)if(!t.priv&&result.length()<24){String entry=t.note!=null?"note:"+t.note:MediaRules.http(t.url)?t.url:null;if(entry!=null){if(t==current)selected=result.length();result.put(entry);pins.put(t.pinned?entry:JSONObject.NULL);JSONObject g=null;if(!t.pinned&&!TabGroups.clean(t.groupName).isEmpty())try{g=new JSONObject().put("url",entry).put("name",t.groupName).put("collapsed",t.groupCollapsed);}catch(Exception ignored){}groups.put(g==null?JSONObject.NULL:g);}}
-        String list=result.toString(),index=String.valueOf(selected),pinList=pins.toString(),groupList=groups.toString(),signature=list+"\n"+pinList+"\n"+groupList;
-        if(sessionWriteMemo.unchanged(signature,index,prefs.getString("tabs",null)+"\n"+prefs.getString("tabs-pinned",null)+"\n"+prefs.getString("tabs-groups",null),prefs.getString("tabs-active",null),prefs.getString("notes",null)))return;
+    void saveTabs(){if(prefs==null||restoringTabs)return;JSONArray result=new JSONArray(),pins=new JSONArray(),groups=new JSONArray(),previewIds=new JSONArray();int selected=-1;for(Tab t:tabs)if(!t.priv&&result.length()<24){String entry=t.note!=null?"note:"+t.note:MediaRules.http(t.url)?t.url:null;if(entry!=null){if(t==current)selected=result.length();result.put(entry);previewIds.put(t.previewId);pins.put(t.pinned?entry:JSONObject.NULL);JSONObject g=null;if(!t.pinned&&!TabGroups.clean(t.groupName).isEmpty())try{g=new JSONObject().put("url",entry).put("name",t.groupName).put("collapsed",t.groupCollapsed);}catch(Exception ignored){}groups.put(g==null?JSONObject.NULL:g);}}
+        String list=result.toString(),index=String.valueOf(selected),pinList=pins.toString(),groupList=groups.toString(),previewList=previewIds.toString(),signature=list+"\n"+pinList+"\n"+groupList+"\n"+previewList;
+        if(sessionWriteMemo.unchanged(signature,index,prefs.getString("tabs",null)+"\n"+prefs.getString("tabs-pinned",null)+"\n"+prefs.getString("tabs-groups",null)+"\n"+prefs.getString("tabs-preview-ids",null),prefs.getString("tabs-active",null),prefs.getString("notes",null)))return;
         if(prefs.contains("notes")&&Vault.read(prefs,"notes",null)==null){warnStorage();return;}
-        java.util.Map<String,String> values=new java.util.LinkedHashMap<>();values.put("tabs",list);values.put("tabs-active",index);values.put("tabs-pinned",pinList);values.put("tabs-groups",groupList);
-        if(Vault.writeAll(prefs,values))sessionWriteMemo.saved(signature,index,prefs.getString("tabs",null)+"\n"+prefs.getString("tabs-pinned",null)+"\n"+prefs.getString("tabs-groups",null),prefs.getString("tabs-active",null),prefs.getString("notes",null));else warnStorage();
+        java.util.Map<String,String> values=new java.util.LinkedHashMap<>();values.put("tabs",list);values.put("tabs-active",index);values.put("tabs-pinned",pinList);values.put("tabs-groups",groupList);values.put("tabs-preview-ids",previewList);
+        if(Vault.writeAll(prefs,values)){sessionWriteMemo.saved(signature,index,prefs.getString("tabs",null)+"\n"+prefs.getString("tabs-pinned",null)+"\n"+prefs.getString("tabs-groups",null)+"\n"+prefs.getString("tabs-preview-ids",null),prefs.getString("tabs-active",null),prefs.getString("notes",null));if(prunePreviewsAfterSave){prunePreviewsAfterSave=false;HashSet<String> live=new HashSet<>();for(Tab t:tabs)if(!t.priv)live.add(t.previewId);previewStore.prune(live);}}else warnStorage();
     }
     boolean storageWarned;
     void warnStorage(){if(!storageWarned&&!isDestroyed()&&updateResumed){storageWarned=true;toast(L.t("Nie można bezpiecznie zapisać danych. Poprzedni zapis pozostaje bez zmian."));}}

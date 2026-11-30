@@ -23,7 +23,7 @@ final class Vault {
     private static boolean jsonValid(String name,String value){
         try{
             if("notes".equals(name))new org.json.JSONObject(value);
-            else if(java.util.Arrays.asList("history","bookmarks","tabs","downloads","tabs-pinned","tabs-groups").contains(name))new org.json.JSONArray(value);
+            else if(java.util.Arrays.asList("history","bookmarks","tabs","downloads","tabs-pinned","tabs-groups","tabs-preview-ids").contains(name))new org.json.JSONArray(value);
             return true;
         }catch(Exception e){return false;}
     }
@@ -55,6 +55,16 @@ final class Vault {
             if(!jsonValid(name,value))throw new IllegalArgumentException();
             return value;
         }catch(Exception e){unreadable.add(name);warn();return fallback;}
+    }
+
+    // Separate encrypted atomic preview files use the same Keystore key, never plaintext.
+    static String openSealed(String stored)throws Exception{
+        if(stored==null||!stored.startsWith(MARK))throw new IllegalArgumentException();
+        byte[] all=Base64.decode(stored.substring(MARK.length()),Base64.NO_WRAP);
+        if(all.length<28)throw new IllegalArgumentException();
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,all,0,12));
+        return new String(cipher.doFinal(all,12,all.length-12),StandardCharsets.UTF_8);
     }
 
     static String seal(String value) {
