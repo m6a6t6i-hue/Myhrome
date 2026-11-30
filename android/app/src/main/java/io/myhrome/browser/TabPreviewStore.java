@@ -12,7 +12,11 @@ import org.json.JSONObject;
 // One encrypted, atomically replaced file per open ordinary tab. No history of previews.
 final class TabPreviewStore {
     private static final int MAX_FILE=512*1024;
+    private static final java.util.concurrent.ExecutorService IO=java.util.concurrent.Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"Myhrome tab previews");t.setDaemon(true);return t;});
     private final File dir;
+    void writeAsync(String id,String page,Bitmap bitmap){IO.execute(()->write(id,page,bitmap));}
+    void deleteAsync(String id){IO.execute(()->delete(id));}
+    void pruneAsync(Set<String> live){IO.execute(()->prune(live));}
     TabPreviewStore(Context context){dir=new File(context.getNoBackupFilesDir(),"tab-previews");}
     private AtomicFile file(String id){if(!SnapshotPolicy.validId(id))throw new IllegalArgumentException();return new AtomicFile(new File(dir,id+".preview"));}
     void write(String id,String page,Bitmap bitmap){
