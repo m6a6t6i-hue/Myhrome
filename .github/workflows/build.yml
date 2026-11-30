@@ -88,15 +88,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/dl
           key: windows-vendor-v3-${{ hashFiles('tools/build-inputs.json') }}-${{ steps.vendor-week.outputs.week }}
-      - name: Install dependencies and run tests
+      - name: Install dependencies
         timeout-minutes: 5
-        run: |
-          cd desktop
-          npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=90000
-          node --test --test-timeout=30000 test/*.test.cjs
+        run: cd desktop && npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=90000
       - name: Prepare filters
         timeout-minutes: 3
         run: node tools/prepare-assets.cjs
+      - name: Run tests against freshly generated assets
+        timeout-minutes: 3
+        run: cd desktop && node --test --test-timeout=30000 test/*.test.cjs
       - name: Package Windows
         timeout-minutes: 10
         env: { MYHROME_BUILD_CACHE: "${{ runner.temp }}/dl", MYHROME_OUTPUT: "${{ runner.temp }}/out" }

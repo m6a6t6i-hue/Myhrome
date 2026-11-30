@@ -148,7 +148,12 @@ test('unknown cookie banner: accept mode clicks accept, reject mode clicks rejec
   }
 });
 
-test('Android shield: native handshake, two engines, collapse notice, cosmetics and site exception', async () => {
+test('Android shield: native handshake, two engines, collapse notice, cosmetics and site exception', async (t) => {
+  // The extension schedules a weekly list refresh with an initial 90s timer.
+  // Dispose of its timers after this test, just like shutting down the extension.
+  const timers = new Set();
+  const trackTimer = (timer) => { timers.add(timer); return timer; };
+  t.after(() => { for (const timer of timers) { clearTimeout(timer); clearInterval(timer); } timers.clear(); });
   const listeners = {},
     sent = [],
     stored = {},
@@ -190,10 +195,10 @@ test('Android shield: native handshake, two engines, collapse notice, cosmetics 
     URL,
     TextEncoder,
     TextDecoder,
-    setTimeout,
-    clearTimeout,
-    setInterval: (fn, ms) => setInterval(fn, ms).unref(),
-    clearInterval,
+    setTimeout: (fn, ms, ...args) => trackTimer(setTimeout(fn, ms, ...args)),
+    clearTimeout: (timer) => { timers.delete(timer); clearTimeout(timer); },
+    setInterval: (fn, ms, ...args) => trackTimer(setInterval(fn, ms, ...args)),
+    clearInterval: (timer) => { timers.delete(timer); clearInterval(timer); },
     AbortSignal,
     fetch: async (u) => {
       const b = files[u.split('/').pop()];
