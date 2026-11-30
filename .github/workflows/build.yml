@@ -37,6 +37,8 @@ jobs:
           java -cp /tmp/myhrome-tests io.myhrome.browser.VaultWritePolicyTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/SessionWriteMemo.java android/tests/SessionWriteMemoTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.SessionWriteMemoTest
+          javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/SnapshotPolicy.java android/tests/SnapshotPolicyTest.java
+          java -cp /tmp/myhrome-tests io.myhrome.browser.SnapshotPolicyTest
           javac -encoding UTF-8 -cp /tmp/myhrome-tests -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/ThreatRules.java android/tests/ThreatRulesTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.ThreatRulesTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/BackupCrypto.java android/tests/BackupCryptoTest.java

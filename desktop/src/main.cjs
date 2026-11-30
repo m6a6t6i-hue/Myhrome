@@ -517,7 +517,7 @@ function newTab(url, opts = {}) {
   });
   wc.on("did-start-navigation", (_e, url, inPlace, main) => {
     if (main && !inPlace) {
-      t.permissionEpoch=(t.permissionEpoch||0)+1;clearTabPermissions(t.id);
+      t.permissionEpoch=(t.permissionEpoch||0)+1;clearTabPermissions(t.id);clearBlockedBatch(t);
       t.iconRequest=null;t.favicon="";
       recorder.stop(t.wc);
       t.media.clear();
@@ -1760,7 +1760,7 @@ app.whenReady().then(async () => {
   });
   win.on("closed", () => {
     clearTimeout(pushTimer);clearTimeout(saveTimer);
-    for (const t of tabs.values()) {t.sync?.link.close(false);if(!t.wc.isDestroyed())t.wc.close();}
+    for (const t of tabs.values()) {clearBlockedBatch(t);t.iconRequest=null;t.shot=null;t.sync?.link.close(false);if(!t.wc.isDestroyed())t.wc.close();}
     tabs.clear();tabsByContents.clear();
     privateContexts?.retire();
     win = null;
