@@ -236,7 +236,7 @@ test('Android shield: native handshake, two engines, collapse notice, cosmetics 
  test('disposed cleanup does not hide newly inserted blocked resources',async()=>{const dom=new JSDOM('<main></main>',{url:'https://news.example/'});const d=dom.window.document,stop=startCleanup(d,{ads:true,cookies:false});stop();try{d.querySelector('main').innerHTML='<div id="later"><iframe src="https://ads.example/later"></iframe></div>';stop.collapse(['https://ads.example/later']);await wait(250);assert.notEqual(d.querySelector('#later').style.display,'none');}finally{dom.window.close();}});
 
 test('YouTube compatibility profile is shared across Android and Windows and restricted to actual domains', () => {
-  const {isComplexVideoSite}=require('../../shared/content-core.cjs');
+  const {isComplexVideoSite}=require('../../shared/site-compatibility.cjs');
   for(const h of ['youtube.com','www.youtube.com','m.youtube.com','www.youtube-nocookie.com'])assert.equal(isComplexVideoSite(h),true,h);
   for(const h of ['notyoutube.com','youtube.com.example.org','wp.pl'])assert.equal(isComplexVideoSite(h),false,h);
 });
@@ -244,6 +244,32 @@ test('Essential YouTube thumbnail requests are not blocked by bundled filters',(
   const page='https://www.youtube.com/results?search_query=big+buck+bunny';
   for(const url of ['https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg','https://i.ytimg.com/vi_webp/aqz-KE-bpKQ/mqdefault.webp']){
     const v=shield.request({url,type:'image',sourceUrl:page},page);
+    assert.ok(!v.cancel&&!v.redirect,JSON.stringify({url,v}));
+  }
+});
+
+test('YouTube keeps ad filtering and consent but isolates the independent annoyance engine',()=>{
+  const a=FiltersEngine.parse('||ads.example^');
+  const n=FiltersEngine.parse('||api.example^');
+  const filter=createShield({Request,parse,ads:a,annoyances:n});
+  const youtube='https://www.youtube.com/watch?v=test';
+  const ordinary='https://example.org/';
+  const request=(url,page)=>filter.request({url,type:'xmlhttprequest',sourceUrl:page},page);
+  assert.equal(request('https://ads.example/script',youtube).cancel,true);
+  assert.equal(request('https://api.example/data',youtube).cancel,undefined);
+  assert.equal(request('https://api.example/data',ordinary).cancel,true);
+  assert.equal(filter.status(youtube).cookies,true);
+  assert.equal(filter.status(youtube).ads,true);
+});
+test('Bundled filters preserve first-party YouTube API requests and media segments',()=>{
+  const page='https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+  for(const [url,type] of [
+    ['https://www.youtube.com/youtubei/v1/player?prettyPrint=false','xmlhttprequest'],
+    ['https://www.youtube.com/youtubei/v1/next?prettyPrint=false','xmlhttprequest'],
+    ['https://www.youtube.com/youtubei/v1/browse?prettyPrint=false','xmlhttprequest'],
+    ['https://rr1---sn-example.googlevideo.com/videoplayback?mime=video%2Fmp4','media'],
+  ]){
+    const v=shield.request({url,type,sourceUrl:page},page);
     assert.ok(!v.cancel&&!v.redirect,JSON.stringify({url,v}));
   }
 });

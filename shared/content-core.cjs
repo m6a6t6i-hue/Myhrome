@@ -6,6 +6,7 @@ const { startConsent } = require('./consent.cjs');
 const { startVideoGuard } = require('./video-guard.cjs');
 const { startVeil, softLeave } = require('./page-veil.cjs');
 const { later } = require('./calm.cjs');
+const { isComplexVideoSite } = require('./site-compatibility.cjs');
 
 // host: {
 //   status() -> Promise<{ads, cookies, consentMode} | null>
@@ -17,9 +18,6 @@ const { later } = require('./calm.cjs');
 //   AutoConsent                            (the library class)
 //   armTap?(on)                            (host refuses new windows / cross-site navigation while on)
 // }
-function isComplexVideoSite(host) {
-  return /(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$/i.test(host);
-}
 function startContent(host) {
   if (!/^https?:$/.test(location.protocol)) return;
   let stopped = false,

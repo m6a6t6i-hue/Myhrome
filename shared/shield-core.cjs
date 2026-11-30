@@ -4,6 +4,8 @@
 // A site in "allow" gets no filtering at all. A site in "manual" keeps its cookie banner: annoyances and the
 // consent automation are skipped there, ad blocking stays on.
 
+const { isComplexVideoSite } = require('./site-compatibility.cjs');
+
 function hostOf(url) {
   try {
     return new URL(url).hostname;
@@ -25,7 +27,10 @@ function createShield({ Request, parse, ads, annoyances }) {
     if (!h || allow.has(h)) return [];
     const list = [];
     if (ads) list.push(ads);
-    if (annoyances && !manual.has(h)) list.push(annoyances);
+    // On complex video applications the independent annoyance engine can break essential
+    // first-party APIs or override an exception from the ad engine. Keep ads/privacy
+    // filtering and dedicated consent automation; skip only the optional annoyance list.
+    if (annoyances && !manual.has(h) && !isComplexVideoSite(h)) list.push(annoyances);
     return list;
   }
 
