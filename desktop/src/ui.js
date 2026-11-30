@@ -149,7 +149,7 @@ function renderTabs(s) {
     if (!el) {
       el = makeTab(a.id);
       tabEls.set(a.id, el);
-      if (!s.lowMotion) {
+      if (!s.reducedEffects) {
         el.classList.add("enter");
         requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("enter")));
       }
@@ -173,7 +173,7 @@ function renderTabs(s) {
   for (const [id, el] of tabEls)
     if (!seen.has(id)) {
       tabEls.delete(id);
-      if (s.lowMotion) {
+      if (s.reducedEffects) {
         el.remove();
         continue;
       }
@@ -186,7 +186,7 @@ function render(s) {
   state = s;
   $("recstop").hidden = !s.downloads.some((d) => d.status === "recording");
   const t = active();
-  document.body.classList.toggle("low-motion", s.lowMotion);
+  document.body.classList.toggle("low-motion", s.reducedEffects);
   $("motion").setAttribute("aria-pressed", String(s.lowMotion));
   renderTabs(s);
   // the address follows the page unless the user is typing something else into it
@@ -587,6 +587,7 @@ function renderSettings(body) {
   toggle(look, tr("Animacje"), tr("Przejścia między kartami i panelami"), !state.lowMotion, (on) => cmd("set", { key: "lowMotion", value: !on }));
   const perf=group(body,tr("Wydajność"));
   toggle(perf,tr("Oszczędzanie pamięci"),tr("Usuwa nieużywane podglądy, nie zamyka stron"),state.memorySaver!==false,on=>cmd("set",{key:"memorySaver",value:on}));
+  toggle(perf,tr("Oszczędzanie energii"),tr("Ogranicza efekty interfejsu, nie odtwarzanie stron"),!!state.batterySaver,on=>cmd("set",{key:"batterySaver",value:on}));
   const search = group(body, tr("Wyszukiwanie"));
   choice(search, tr("Wyszukiwarka"), state.engines.map((n, i) => [i, n]), state.engine, (v) => cmd("set", { key: "engine", value: Number(v) }));
   const safe = group(body, tr("Prywatność i ochrona"));

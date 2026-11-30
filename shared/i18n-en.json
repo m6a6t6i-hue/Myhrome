@@ -795,5 +795,7 @@
   "Wydajność": "Performance",
   "Oszczędzanie pamięci": "Memory saver",
   "Usuwa nieużywane podglądy, nie zamyka stron": "Removes unused previews, does not close pages",
-  "Pamięć podglądów": "Preview memory"
+  "Pamięć podglądów": "Preview memory",
+  "Oszczędzanie energii": "Energy saver",
+  "Ogranicza efekty interfejsu, nie odtwarzanie stron": "Reduces interface effects, not page playback"
 }

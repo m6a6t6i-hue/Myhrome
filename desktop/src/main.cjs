@@ -154,6 +154,7 @@ function load() {
       manual: Array.isArray(s.manual) ? s.manual : [],
       lowMotion: !!s.lowMotion,
       memorySaver:s.memorySaver!==false,
+      batterySaver:s.batterySaver===true,
       consentMode: s.consentMode === "reject" ? "reject" : "accept",
       logins: Array.isArray(s.logins) ? s.logins.filter((l) => l && typeof l.origin === "string" && typeof l.secret === "string").slice(0, 2000) : [],
       neverSave: Array.isArray(s.neverSave) ? s.neverSave.filter((x) => typeof x === "string") : [],
@@ -270,6 +271,8 @@ function emit() {
     manual: !!t?.url && store.manual.includes(new URL(t.url).hostname),
     consentMode: store.consentMode,
     lowMotion: store.lowMotion,
+    batterySaver:store.batterySaver===true,
+    reducedEffects:store.lowMotion||store.batterySaver===true,
     memorySaver:store.memorySaver!==false,
     ffmpeg: !!ffmpegPath(),
     passwords: store.logins.map((l) => ({ id: l.id, origin: l.origin, username: l.username })),
@@ -344,7 +347,7 @@ async function select(id, opts = {}) {
   push();
   save();
   const keys = () => (to.url && !to.error ? to.wc.focus() : focusAddress());
-  if (pending || from === to || store.lowMotion || opts.instant || !win || from?.priv || to.priv) {
+  if (pending || from === to || store.lowMotion || store.batterySaver===true || opts.instant || !win || from?.priv || to.priv) {
     ++blendSeq;blending=false;
     if(win&&!win.isDestroyed())win.webContents.send("blend-end");
     layout();
@@ -1009,6 +1012,7 @@ async function command(event, cmd, arg) {
       } else if (key === "engine" && Number.isInteger(value) && value >= 0 && value < ENGINES.length) store.engine = value;
       else if (key === "lowMotion") store.lowMotion = !!value;
       else if (key === "memorySaver" && typeof value==="boolean") {store.memorySaver=value;trimPreviews();}
+      else if (key === "batterySaver" && typeof value==="boolean") store.batterySaver=value;
       else if (key === "httpsOnly") store.httpsOnly = !!value;
       else if (key === "lang" && ["system", "pl", "en"].includes(value)) {
         store.lang = value;
@@ -1427,7 +1431,7 @@ async function dirSize(dir) {
   }
   return sum;
 }
-function performanceSnapshot(metrics=app.getAppMetrics()){const all=[...tabs.values()].map(t=>({priv:t.priv,sync:!!t.sync,deferred:!!t.pendingRestore,audible:!t.wc.isDestroyed()&&t.wc.isCurrentlyAudible()}));return {...performanceReport.collect(metrics,startup,all,require("node:os").availableParallelism()),previewBytesEstimate:[...tabs.values()].reduce((n,t)=>n+previewPolicy.bytes(t),0),previewReleasedBytesEstimate:previewReleased,memorySaver:store.memorySaver!==false,version:require("../package.json").version,platform:process.platform};}
+function performanceSnapshot(metrics=app.getAppMetrics()){const all=[...tabs.values()].map(t=>({priv:t.priv,sync:!!t.sync,deferred:!!t.pendingRestore,audible:!t.wc.isDestroyed()&&t.wc.isCurrentlyAudible()}));return {...performanceReport.collect(metrics,startup,all,require("node:os").availableParallelism()),previewBytesEstimate:[...tabs.values()].reduce((n,t)=>n+previewPolicy.bytes(t),0),previewReleasedBytesEstimate:previewReleased,memorySaver:store.memorySaver!==false,batterySaver:store.batterySaver===true,version:require("../package.json").version,platform:process.platform};}
 async function about() {
   const os = require("node:os");
   const metrics = app.getAppMetrics();
