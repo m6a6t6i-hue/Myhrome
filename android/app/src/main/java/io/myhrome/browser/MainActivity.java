@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
         address=new EditText(this);address.setSingleLine(true);address.setSelectAllOnFocus(true);address.setTextColor(TEXT);address.setTextSize(15);address.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);address.setIncludeFontPadding(false);address.setHintTextColor(MUTED);address.setHint(L.t("Wyszukaj lub wpisz adres"));address.setPadding(dp(12),0,dp(12),0);address.setBackground(background(RAISED,21));address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);address.setImeOptions(EditorInfo.IME_ACTION_GO);FrameLayout field=new FrameLayout(this);field.addView(address,new FrameLayout.LayoutParams(-1,-1));address.setPadding(dp(16),0,dp(82),0);star=new ImageView(this);star.setImageDrawable(new Glyph("star",MUTED,dp(20)));star.setScaleType(ImageView.ScaleType.CENTER);star.setContentDescription(L.t("Dodaj do zakładek"));star.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RAISED),null,null));star.setOnClickListener(v->toggleBookmark());FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(dp(40),-1,Gravity.END|Gravity.CENTER_VERTICAL);sp.rightMargin=dp(38);field.addView(star,sp);syncIcon=new ImageView(this);syncIcon.setImageDrawable(new Glyph("sync",MUTED,dp(20)));syncIcon.setScaleType(ImageView.ScaleType.CENTER);syncIcon.setContentDescription(L.t("Synchronizuj kartę"));syncIcon.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RAISED),null,null));syncIcon.setOnClickListener(v->showSync());field.addView(syncIcon,new FrameLayout.LayoutParams(dp(40),-1,Gravity.END|Gravity.CENTER_VERTICAL));LinearLayout.LayoutParams fl=new LinearLayout.LayoutParams(0,dp(42),1);fl.setMargins(dp(2),0,dp(2),0);addressRow.addView(field,fl);
         address.setOnKeyListener((v,key,event)->{if(key==KeyEvent.KEYCODE_ESCAPE&&event.getAction()==KeyEvent.ACTION_DOWN&&address.hasFocus()){cancelAddressEdit();return true;}return false;});
         address.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_GO||action==EditorInfo.IME_ACTION_DONE||action==EditorInfo.IME_ACTION_SEARCH||action==EditorInfo.IME_ACTION_SEND||(event!=null&&event.getAction()==KeyEvent.ACTION_DOWN&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER)){go(address.getText().toString());return true;}return false;});
-        media=action("↓",L.t("Zapisz wideo lub audio"),this::showMedia);media.setTextColor(ACCENT);addressRow.addView(barIcon("plus",L.t("Nowa karta"),()->newTab(null)),new LinearLayout.LayoutParams(dp(44),dp(44)));
+        media=action("↓",L.t("Zapisz wideo lub audio"),this::showMedia);media.setTextColor(ACCENT);addressRow.addView(barIcon("plus",L.t("Nowa karta"),()->newEditableTab(false)),new LinearLayout.LayoutParams(dp(44),dp(44)));
         LinearLayout navigation=horizontal();navigation.setPadding(dp(6),0,dp(6),dp(4));back=action("‹",L.t("Wstecz"),()->{if(current!=null&&current.canBack)current.session.goBack();});forward=action("›",L.t("Dalej"),()->{if(current!=null&&current.canForward)current.session.goForward();});TextView reload=action("↻",L.t("Odśwież"),()->{reloadTab(current);});tabsButton=action("▢",L.t("Otwarte karty"),this::showTabs);
         tabsButton.setGravity(Gravity.CENTER);tabsButton.setIncludeFontPadding(false);tabsButton.setOnTouchListener(null);tabsButton.setOnLongClickListener(v->{showTabSearch();return true;});addressRow.addView(tabsButton,new LinearLayout.LayoutParams(dp(44),dp(44)));menuButton=barIcon("more",L.t("Menu"),this::showMenu);addressRow.addView(menuButton,new LinearLayout.LayoutParams(dp(40),dp(44)));top.addView(addressRow,new LinearLayout.LayoutParams(-1,dp(56)));
         // While typing, replace Home with Cancel; keep clear and copy at the field's end.
@@ -333,6 +333,7 @@ public class MainActivity extends Activity {
         switchRow(safe,L.t("Tylko HTTPS"),L.t("Ostrzegaj przed stronami bez szyfrowania"),prefs.getBoolean("httpsOnly",true),on->{prefs.edit().putBoolean("httpsOnly",on).apply();applyBrowsingPrefs();});
         String lists="updating".equals(listsState)?L.t("pobieram…"):"error".equals(listsState)?L.t("błąd"):listsDate>0?android.text.format.DateFormat.getMediumDateFormat(this).format(new Date(listsDate)):L.t("brak");
         valueRow(safe,L.t("Filtry reklam"),"error".equals(listsState)?listsError:L.t("Aktualizują się same co tydzień. Dotknij, żeby teraz."),lists,()->{if(shieldPort==null){toast(L.t("Ochrona jeszcze się uruchamia"));return;}try{shieldPort.postMessage(new JSONObject().put("type","update-lists"));}catch(Exception ignored){}listsState="updating";again.run();});
+        valueRow(safe,L.t("Ochrona witryny"),null,"›",()->{dialog.dismiss();showShield();});
         valueRow(safe,L.t("Hasła"),null,String.valueOf(Passwords.load(this).length()),()->{dialog.dismiss();showPasswords();});
         valueRow(safe,L.t("Dane formularzy"),null,"›",()->{dialog.dismiss();strictFormAuth(L.t("Dane formularzy"),this::editFormProfile);});
         valueRow(safe,L.t("Myhrome Sync"),null,"›",()->{dialog.dismiss();showSyncCenter();});
@@ -463,6 +464,7 @@ public class MainActivity extends Activity {
         if(MediaRules.http(launch)&&tabs.size()<24)newTab(launch);else if(!tabs.isEmpty())select(selected!=null?selected:tabs.get(tabs.size()-1));else newTab(null);
     }catch(Exception e){if(current==null){if(tabs.isEmpty())newTab(null);else select(tabs.get(0));}}finally{restoringTabs=false;saveTabs();}}
     void activateRestoredTab(Tab t){if(t==null||!t.deferredRestore)return;t.deferredRestore=false;if(!t.session.isOpen())t.session.open(runtime);if(t.note!=null&&t.pendingUrl==null){String url=noteUrl(t.note);if(url!=null){t.url=url;t.pendingUrl=url;}}if(extensionsSettled&&t.pendingUrl!=null){String url=t.pendingUrl;t.pendingUrl=null;navigate(t,url);}}
+    void newEditableTab(boolean priv){if(tabs.size()>=24){toast(L.t("Możesz otworzyć do 24 kart"));return;}final Tab t=createTab(true,priv);select(t);address.setText("");address.requestFocus();address.setSelection(0);address.post(()->{if(!isDestroyed()&&current==t&&address.hasFocus()&&address.getWindowToken()!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);});main.postDelayed(()->{if(!isDestroyed()&&current==t&&address.hasFocus()&&address.getWindowToken()!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);},180);}
     void newTab(String url){if(tabs.size()>=24){toast(L.t("Możesz otworzyć do 24 kart"));return;}Tab t=createTab(true);if(MediaRules.http(url))t.url=url;select(t);if(MediaRules.http(url))navigate(t,url);}
     void select(Tab t){if(!tabs.contains(t))return;if(current!=t&&tabSearchDialog!=null)tabSearchDialog.dismiss();
         // Clear transient bitmaps before releasing the protected window state.
@@ -510,8 +512,8 @@ public class MainActivity extends Activity {
         TextView closeAll=label(L.t("Zamknij wszystkie"),14,ACCENT);closeAll.setGravity(Gravity.CENTER);closeAll.setPadding(dp(12),0,dp(12),0);closeAll.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RAISED),null,background(0xff000000,20)));closeAll.setContentDescription(L.t("Zamknij wszystkie karty"));
         closeAll.setOnClickListener(v->new AlertDialog.Builder(this,dialogTheme()).setTitle(tabs.size()==1?L.t("Zamknąć kartę?"):L.t("Zamknąć wszystkie karty (")+tabs.size()+")?").setPositiveButton(L.t("Zamknij"),(d,w)->{dialog.dismiss();closeAllTabs();}).setNegativeButton(L.t("Anuluj"),null).show());
         head.addView(closeAll,new LinearLayout.LayoutParams(-2,dp(40)));
-        head.addView(barIcon("private",L.t("Nowa karta prywatna"),()->{dialog.dismiss();select(createTab(true,true));}),new LinearLayout.LayoutParams(dp(48),dp(48)));
-        head.addView(barIcon("tab",L.t("Nowa karta"),()->{dialog.dismiss();newTab(null);}),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        head.addView(barIcon("private",L.t("Nowa karta prywatna"),()->{dialog.dismiss();newEditableTab(true);}),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        head.addView(barIcon("tab",L.t("Nowa karta"),()->{dialog.dismiss();newEditableTab(false);}),new LinearLayout.LayoutParams(dp(48),dp(48)));
         page.addView(head,new LinearLayout.LayoutParams(-1,dp(56)));
         // Android 15 draws this window edge to edge: the toolbar grows under the status bar, the grid ends above the navigation bar
         page.setOnApplyWindowInsetsListener((v,ins)->{int topInset=ins.getSystemWindowInsetTop(),bottomInset=ins.getSystemWindowInsetBottom();head.setPadding(dp(4),topInset,dp(6),0);head.getLayoutParams().height=dp(56)+topInset;head.requestLayout();page.setPadding(0,0,0,bottomInset);return ins;});View shade=new View(this);shade.setBackgroundColor(RAISED);page.addView(shade,new LinearLayout.LayoutParams(-1,1));
@@ -640,25 +642,15 @@ public class MainActivity extends Activity {
         icons.addView(menuIcon(pop,"reload",L.t("Odśwież"),page||t!=null&&t.note!=null,()->reloadTab(current)),new LinearLayout.LayoutParams(0,dp(52),1));
         box.addView(icons);
         menuDivider(box);
-        menuRow(box,pop,"tab",L.t("Nowa karta"),null,false,()->newTab(null));
+        menuRow(box,pop,"tab",L.t("Nowa karta"),null,false,()->newEditableTab(false));
         menuRow(box,pop,"note",L.t("Nowa notatka"),null,false,()->newNote(""));
-        menuRow(box,pop,"find",L.t("Szukaj kart"),null,false,this::showTabSearch);
-        menuRow(box,pop,"private",L.t("Nowa karta prywatna"),null,false,()->{Tab p=createTab(true,true);select(p);toast(L.t("Karta prywatna: bez historii i bez zapisanych danych po zamknięciu"));});
-        if(page){menuDivider(box);
-            menuRow(box,pop,"reader",L.t("Tryb czytania"),null,false,()->{for(WebExtension.Port p:new ArrayList<>(current.ports))try{p.postMessage(new JSONObject().put("type","reader"));}catch(Exception ignored){}});
-            menuRow(box,pop,"translate",L.t("Przetłumacz stronę"),null,false,()->translatePage(t));
-            menuRow(box,pop,"media",L.t("Pobierz wideo i audio"),null,false,this::showMedia);
-            menuRow(box,pop,"print",L.t("Drukuj lub zapisz PDF"),null,false,()->printPage(current));
-            if(!t.priv)menuRow(box,pop,"download",L.t("Zapisz stronę offline (PDF)"),null,false,()->saveOfflinePdf(t));
-            if(!t.priv&&t.url.startsWith("https:"))menuRow(box,pop,"note",L.t("Uzupełnij formularz"),null,false,this::fillCurrentForm);
-            menuRow(box,pop,"desktop",L.t("Wersja na komputer"),null,t.desktop,()->desktopMode(current,!current.desktop));
-            String host=Uri.parse(t.url).getHost();menuRow(box,pop,"shield",L.t("Ochrona witryny"),!blockerReady?"startuje":host!=null&&allowedHosts.contains(host)?L.t("wyłączona"):L.t("włączona"),false,this::showShield);}
+        menuRow(box,pop,"private",L.t("Nowa karta prywatna"),null,false,()->newEditableTab(true));
+        if(page)menuRow(box,pop,"reader",L.t("Narzędzia strony"),"›",false,()->showPageTools(t));
         menuDivider(box);
         menuRow(box,pop,"star",L.t("Zakładki"),null,false,()->showLibrary("bookmarks"));
         menuRow(box,pop,"history",L.t("Historia"),null,false,()->showLibrary("history"));
         if(!closedTabs.isEmpty())menuRow(box,pop,"tab",L.t("Przywróć zamkniętą kartę"),null,false,this::reopenClosedTab);
         menuRow(box,pop,"download",L.t("Pobrane"),null,false,this::showDownloads);
-        menuRow(box,pop,"key",L.t("Hasła"),null,false,this::showPasswords);
         menuDivider(box);
         menuRow(box,pop,"settings",L.t("Ustawienia"),null,false,this::showSettings);
         // Screen coordinates throughout: intersect the visible window with the root's
@@ -678,6 +670,17 @@ public class MainActivity extends Activity {
         View.OnLayoutChangeListener changed=(view,l,tt,rr,bb,ol,ot,orr,ob)->{if(l!=ol||tt!=ot||rr!=orr||bb!=ob)pop.dismiss();};
         root.addOnLayoutChangeListener(changed);pop.setOnDismissListener(()->root.removeOnLayoutChangeListener(changed));
         try{pop.showAtLocation(root,Gravity.TOP|Gravity.LEFT,bounds[0],bounds[1]);}catch(RuntimeException e){root.removeOnLayoutChangeListener(changed);}
+    }
+    void showPageTools(Tab t){
+        if(t!=current||!MediaRules.http(t.url))return;
+        final String url=t.url;ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
+        labels.add(L.t("Tryb czytania"));actions.add(()->{for(WebExtension.Port p:new ArrayList<>(t.ports))try{p.postMessage(new JSONObject().put("type","reader"));}catch(Exception ignored){}});
+        labels.add(L.t("Przetłumacz stronę"));actions.add(()->translatePage(t));
+        labels.add(L.t("Pobierz wideo i audio"));actions.add(this::showMedia);
+        labels.add(L.t("Drukuj lub zapisz PDF"));actions.add(()->printPage(t));
+        if(!t.priv){labels.add(L.t("Zapisz stronę offline (PDF)"));actions.add(()->saveOfflinePdf(t));if(url.startsWith("https:")){labels.add(L.t("Uzupełnij formularz"));actions.add(this::fillCurrentForm);}}
+        labels.add(L.t("Wersja na komputer")+(t.desktop?" ✓":""));actions.add(()->desktopMode(t,!t.desktop));
+        new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Narzędzia strony")).setItems(labels.toArray(new String[0]),(d,i)->{if(current==t&&url.equals(t.url))actions.get(i).run();}).setNegativeButton(L.t("Zamknij"),null).show();
     }
     void strictFormAuth(String reason,Runnable run){
         if(!secureDevice()||authenticating){toast(L.t("Nie potwierdzono tożsamości."));return;}authenticating=true;

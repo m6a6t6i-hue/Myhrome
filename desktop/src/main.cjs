@@ -1010,8 +1010,8 @@ async function command(event, cmd, arg) {
         { label: tr("Zakładki"), click: open("bookmarks") },
         { label: tr("Historia"), click: open("history") },
         { label: tr("Pobrane"), click: open("downloads") },
-        { label: tr("Hasła"), click: open("passwords") },
         { type: "separator" },
+        { label: tr("Narzędzia strony"), enabled: page, submenu:[
         { label: tr("Tryb czytania"), enabled: page, click: () => tab()?.wc.send("myhrome:reader") },
         { label: tr("Przetłumacz stronę"), enabled: page, submenu: translationPolicy.languages.map(([code,label])=>({label:tr(label),click:()=>void translate(t,code).catch(()=>status(tr("Nie udało się otworzyć tłumaczenia.")))})) },
         { label: tr("Pobierz wideo i audio"), enabled: page, click: open("media") },
@@ -1019,10 +1019,9 @@ async function command(event, cmd, arg) {
         { label: tr("Znajdź na stronie"), accelerator: "CmdOrCtrl+F", enabled: page, click: open("find") },
         { label: tr("Drukuj…"), accelerator: "CmdOrCtrl+P", enabled: page, click: () => tab()?.wc.print({}) },
         { label: tr("Zapisz jako PDF…"), enabled: page, click: () => savePdf(tab()) },
+        ]},
         { type: "separator" },
-        { label: tr("Ochrona witryny"), enabled: page, click: open("settings") },
         { label: tr("Ustawienia"), accelerator: "CmdOrCtrl+,", click: open("settings") },
-        { label: "O Myhrome", click: open("about") },
       ]).popup({ window: win });
       break;
     }

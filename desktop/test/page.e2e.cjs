@@ -518,6 +518,29 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       assert.equal(await page.evaluate(()=>document.getElementById('v').playbackRate),1.5);
       for(let i=0;i<3;i++)await page.mouse.click(x,y);
       assert.equal(await page.evaluate(()=>document.getElementById('v').style.transform),'none');
+      // Advanced playback and image controls, including reset and independent loop.
+      const panel=page.locator('myhrome-controls');
+      await panel.locator('.adjust').click();
+      await panel.locator('.loop-all').click();
+      assert.equal(await page.evaluate(()=>document.getElementById('v').loop),true);
+      await panel.locator('.loop-off').click();
+      await page.evaluate(()=>document.getElementById('v').currentTime=4);
+      await panel.locator('.mark-a').click();
+      await page.evaluate(()=>document.getElementById('v').currentTime=7);
+      await panel.locator('.mark-b').click();
+      assert.equal(await panel.locator('.segment').isVisible(),true);
+      await page.evaluate(async()=>{const v=document.getElementById('v');v.currentTime=8;await v.play();});
+      await page.waitForFunction(()=>{const v=document.getElementById('v');return v.currentTime>=4&&v.currentTime<7;});
+      await panel.locator('.loop-off').click();await page.evaluate(()=>document.getElementById('v').pause());
+      await panel.locator('.flip').click();
+      assert.match(await page.evaluate(()=>document.getElementById('v').style.transform),/scaleX\(-1\)/);
+      await panel.locator('[data-color="contrast"]').evaluate(e=>{e.value=150;e.dispatchEvent(new Event('input',{bubbles:true}));});
+      await panel.locator('[data-color="hue"]').evaluate(e=>{e.value=45;e.dispatchEvent(new Event('input',{bubbles:true}));});
+      assert.match(await page.evaluate(()=>document.getElementById('v').style.filter),/contrast\(1.5\).*hue-rotate\(45deg\)/);
+      await panel.locator('.reset').click();
+      assert.equal(await page.evaluate(()=>document.getElementById('v').style.filter),'');
+      assert.doesNotMatch(await page.evaluate(()=>document.getElementById('v').style.transform),/scaleX/);
+      await panel.locator('.adjust').click();
       // seek bar: drag to the middle
       const [tx, ty, tw] = await at('.track');
       await page.mouse.move(tx - tw / 2 + 4, ty);

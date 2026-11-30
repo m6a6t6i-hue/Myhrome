@@ -1,6 +1,7 @@
 'use strict';
 const { tr } = require('./i18n.cjs');
 const { fitFullscreenVideo } = require('./fullscreen-fit.cjs');
+const { createColorControls, validSegment } = require('./fullscreen-adjustments.cjs');
 // Our own controls over any fullscreen video: seek bar, play and pause, 10 s back and forward, speed, exit.
 // They sit inside the fullscreen element: everything outside it is inert while it is fullscreen. A bare <video>
 // cannot hold anything, so a video never goes fullscreen alone: it moves into our black frame <myhrome-fs> and the
@@ -20,6 +21,7 @@ const ICON = {
   fwd: 'M12.5 7V3.5L18 8l-5.5 4.5V9a5.5 5.5 0 1 0 5.5 5.5H20A7.5 7.5 0 1 1 12.5 7z',
   exit: 'M9 4v5H4v2h7V4zm6 0h-2v7h7V9h-5zM4 13v2h5v5h2v-7zm9 0v7h2v-5h5v-2z',
   rotate: 'M12 5a7 7 0 1 1-7 7H3a9 9 0 1 0 9-9V0L6.5 5.5 12 11z',
+  adjust: 'M3 5h9v2H3zm15 0h3v2h-3zM12 3h4v6h-4zM3 11h3v2H3zm9 0h9v2h-9zM6 9h4v6H6zM3 17h12v2H3zm18 0h-2v2h2zM15 15h4v6h-4z',
   volume: 'M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 8.3a5 5 0 0 1 0 7.4l-1.1-1.1a3.5 3.5 0 0 0 0-5.2zM17.8 6a8.2 8.2 0 0 1 0 12l-1.1-1.1a6.7 6.7 0 0 0 0-9.8z',
   mute: 'M4 9.5v5h3.5L12 19V5L7.5 9.5zM15 9.6l1-1 2.4 2.4 2.4-2.4 1 1-2.4 2.4 2.4 2.4-1 1-2.4-2.4-2.4 2.4-1-1 2.4-2.4z',
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-6 1 3h-2zm0 20-1-3h2zM2 12l3-1v2zm20 0-3 1v-2zM4.9 4.9l2.8 1.4-1.4 1.4zm14.2 14.2-2.8-1.4 1.4-1.4zM4.9 19.1l1.4-2.8 1.4 1.4zM19.1 4.9l-1.4 2.8-1.4-1.4z',
@@ -61,8 +63,15 @@ svg{width:26px;height:26px;fill:currentColor;filter:drop-shadow(0 1px 2px rgba(0
 .live{color:#ff6b6b;font-weight:700;letter-spacing:.5px}
 .grow{flex:1}
 .speed{padding:0 12px;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
-.speed.on,.rotate.on{color:#9dc1d4}
+.speed.on,.rotate.on,.adjust.on{color:#9dc1d4}
+.segment{position:absolute;height:100%;background:#e8bc70;border-radius:2px;pointer-events:none}
+.segment[hidden]{display:none}
+.tools{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(78px,calc(env(safe-area-inset-bottom) + 70px));width:min(330px,calc(100vw - 24px));max-height:calc(100vh - 100px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:12px;border-radius:14px;background:rgba(20,22,26,.97);color:#fff;font:500 13px/1.3 system-ui,sans-serif;box-shadow:0 8px 30px #0008;z-index:2}
+.tools[hidden]{display:none}.tools h3{margin:0 0 6px;font-size:13px;font-weight:650}.tools .section{border-top:1px solid #ffffff24;margin-top:8px;padding-top:8px}
+.tools .actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tools button{background:#ffffff12;border-radius:8px;min-width:0;height:36px;padding:0 9px;font-size:12px}.tools button.on{background:#9dc1d4;color:#10212a}.tools button:disabled{opacity:.35;cursor:default}
+.tools .slider{display:grid;grid-template-columns:85px 1fr 42px;align-items:center;gap:6px;min-height:34px}.tools input{width:100%;min-width:0;accent-color:#9dc1d4;touch-action:pan-y}.tools output{text-align:right;font-variant-numeric:tabular-nums}.tools .marks{font-variant-numeric:tabular-nums;opacity:.8}.tools .reset{width:100%;box-sizing:border-box;margin-top:8px}
 .row .grow{min-width:0}
+@media (max-width:380px){.row .time{font-size:11px;max-width:94px;overflow:hidden;text-overflow:ellipsis}.row button{flex-shrink:0}}
 @media (max-width:480px){.bar{padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}.row{gap:0}.row button{min-width:36px}.row .speed{padding:0 3px}.row .time{padding:0 3px;font-size:12px}.row svg{width:24px;height:24px}}
 @media (max-width:340px){.row button{min-width:32px}.row .speed{padding:0 1px}.row .time{font-size:11px;padding:0 2px}.row svg{width:22px;height:22px}}
 .speeds{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(76px,calc(env(safe-area-inset-bottom) + 64px));display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:min(92vw,560px);padding:8px;border-radius:14px;background:rgba(20,22,26,.94);box-shadow:0 8px 30px rgba(0,0,0,.5);transform-origin:bottom right;transition:opacity .16s,transform .16s}
@@ -249,7 +258,9 @@ function startFullscreenControls(opts = {}) {
 
   function build(video, parent) {
     let fitted=opts.fitVideo ? fitFullscreenVideo(video,parent) : null;
-    let angle=0;
+    let angle=0,flipped=false;
+    const colors=createColorControls(video);
+    let loopMode='off',pointA=null,pointB=null,loopTimer=0,loopOriginal=video.loop,loopApplied=null;
     // a custom element name: the video guard and the cleanup leave it alone, and it can hold a shadow root
     const host = document.createElement('myhrome-controls');
     Object.assign(host.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible', zIndex: '2147483647', display: 'block', pointerEvents: 'auto', opacity: '1', visibility: 'visible' });
@@ -276,26 +287,65 @@ function startFullscreenControls(opts = {}) {
     const fill = el('div', 'fill'),
       buf = el('div', 'buf'),
       knob = el('div', 'knob'),
-      track = el('div', 'track', buf, fill, knob),
+      segment = el('div','segment'),
+      track = el('div', 'track', buf, fill, segment, knob),
       tip = el('div', 'tip'),
       seek = el('div', 'seek', track, tip);
     const playBtn = btn('pause', tr('Odtwórz lub wstrzymaj'), toggle),
       bigPlay = btn('pause', tr('Odtwórz lub wstrzymaj'), toggle, 'big'),
       time = el('span', 'time'),
-      speedBtn = btn('1×', tr('Szybkość odtwarzania'), () => speeds.classList.toggle('closed'), 'speed'),
+      speedBtn = btn('1×', tr('Szybkość odtwarzania'), () => {tools.hidden=true;speeds.classList.toggle('closed');}, 'speed'),
       speeds = el('div', 'speeds closed');
     const rotateBtn=btn('rotate',tr('Obróć wideo o 90°'),rotateVideo,'rotate');
     rotateBtn.setAttribute('aria-pressed','false');
-    function rotateVideo(){
-      const next=(angle+90)%360;
-      if(!fitted&&next!==0)fitted=fitFullscreenVideo(video,parent);
-      if(!fitted)return;
-      angle=next;
-      if(!angle&&!opts.fitVideo){fitted.restore();fitted=null;}
-      else fitted.setRotation(angle);
+    function geometry(){
+      if(!fitted&&(angle||flipped))fitted=fitFullscreenVideo(video,parent);
+      if(fitted){if(!angle&&!flipped&&!opts.fitVideo){fitted.restore();fitted=null;}else fitted.setRotation(angle,flipped);}
       rotateBtn.classList.toggle('on',angle!==0);
       rotateBtn.setAttribute('aria-pressed',String(angle!==0));
-      speeds.classList.add('closed');
+      flipBtn.classList.toggle('on',flipped);flipBtn.setAttribute('aria-pressed',String(flipped));
+    }
+    function rotateVideo(){angle=(angle+90)%360;geometry();speeds.classList.add('closed');}
+    const tools=el('div','tools');tools.hidden=true;
+    const toolsBtn=btn('adjust',tr('Ustawienia wideo'),()=>{tools.hidden=!tools.hidden;speeds.classList.add('closed');},'adjust');
+    const loopOff=btn(tr('Wyłącz'),tr('Wyłącz pętlę'),()=>setLoop('off'),'loop-off');
+    const loopAll=btn(tr('Cały film'),tr('Zapętl cały film'),()=>setLoop('all'),'loop-all');
+    const markA=btn('A',tr('Ustaw punkt A'),()=>{pointA=video.currentTime;pointB=null;setLoop('off');},'mark-a');
+    const markB=btn('B',tr('Ustaw punkt B'),()=>{if(validSegment(pointA,video.currentTime,video.duration)){pointB=video.currentTime;setLoop('ab');video.currentTime=pointA;}},'mark-b');
+    const marks=el('div','marks');
+    const flipBtn=btn(tr('Odbicie poziome'),tr('Odbicie poziome'),()=>{flipped=!flipped;geometry();},'flip');
+    const sliders=[];
+    for(const [key,label,min,max,def,unit] of [['brightness','Jasność',0,200,100,'%'],['contrast','Kontrast',0,200,100,'%'],['saturate','Nasycenie',0,200,100,'%'],['hue','Odcień',-180,180,0,'°']]){
+      const input=el('input','');input.type='range';input.min=min;input.max=max;input.value=def;input.dataset.color=key;input.setAttribute('aria-label',tr(label));
+      const out=el('output','',def+unit);
+      input.addEventListener('input',()=>{out.textContent=input.value+unit;colors.set(key,Number(input.value));updateTools();poke();});
+      sliders.push({input,out,def,unit});
+    }
+    const reset=btn(tr('Reset obrazu'),tr('Reset obrazu'),()=>{angle=0;flipped=false;geometry();colors.reset();for(const x of sliders){x.input.value=x.def;x.out.textContent=x.def+x.unit;}updateTools();},'reset');
+    tools.append(el('h3','',tr('Pętla')),el('div','actions',loopOff,loopAll,markA,markB),marks,el('h3','section',tr('Obraz')),el('div','actions',flipBtn));
+    for(let i=0;i<sliders.length;i++){const x=sliders[i];tools.append(el('label','slider',tr(['Jasność','Kontrast','Nasycenie','Odcień'][i]),x.input,x.out));}
+    tools.append(reset);
+    function setLoop(mode){
+      if(mode==='ab'&&!validSegment(pointA,pointB,video.duration))return;
+      if(mode==='all'&&!(Number.isFinite(video.duration)&&video.duration>0))return;
+      loopMode=mode;video.loop=mode==='all';loopApplied=video.loop;
+      clearInterval(loopTimer);loopTimer=0;
+      if(mode==='ab')loopTimer=setInterval(checkSegment,60);
+      updateTools();
+    }
+    function checkSegment(){
+      if(loopMode!=='ab'||dragging||video.seeking||video.paused||!validSegment(pointA,pointB,video.duration))return;
+      if(video.currentTime>=pointB||video.currentTime<pointA)video.currentTime=pointA;
+    }
+    function updateTools(){
+      const finite=Number.isFinite(video.duration)&&video.duration>0;
+      loopAll.disabled=!finite;markA.disabled=!finite;markB.disabled=!finite||!validSegment(pointA,video.currentTime,video.duration);
+      loopOff.classList.toggle('on',loopMode==='off');loopAll.classList.toggle('on',loopMode==='all');markA.classList.toggle('on',pointA!==null);markB.classList.toggle('on',loopMode==='ab');
+      marks.textContent='A '+(pointA===null?'—':clock(pointA))+' · B '+(pointB===null?'—':clock(pointB));
+      segment.hidden=loopMode!=='ab'||!validSegment(pointA,pointB,video.duration);
+      if(!segment.hidden){segment.style.left=100*pointA/video.duration+'%';segment.style.width=100*(pointB-pointA)/video.duration+'%';}
+      toolsBtn.classList.toggle('on',loopMode!=='off'||flipped||colors.changed());
+      toolsBtn.setAttribute('aria-expanded',String(!tools.hidden));
     }
     for (const r of SPEEDS) {
       const b = btn(r + '×', tr('Szybkość ') + r + '×', () => {
@@ -315,6 +365,7 @@ function startFullscreenControls(opts = {}) {
       el('span', 'grow'),
       speedBtn,
       rotateBtn,
+      toolsBtn,
       btn('exit', tr('Zamknij pełny ekran'), () => document.exitFullscreen().catch(() => {})),
     );
     const flashL = el('div', 'flash l', '−10 s'),
@@ -330,7 +381,7 @@ function startFullscreenControls(opts = {}) {
     };
     const volBox = levelBox('r'),
       lightBox = levelBox('l');
-    const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, el('div', 'bar', seek, row), speeds, hud, volBox.box, lightBox.box);
+    const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, el('div', 'bar', seek, row), speeds, tools, hud, volBox.box, lightBox.box);
     shadow.append(style, root);
     parent.append(host);
     // stays the last child, above whatever the page adds to its player
@@ -399,6 +450,7 @@ function startFullscreenControls(opts = {}) {
       speedBtn.textContent = (Math.round(rate * 100) / 100).toString().replace('.', ',') + '×';
       speedBtn.classList.toggle('on', rate !== 1);
       for (const c of speeds.children) c.classList.toggle('on', Number(c.dataset.rate) === rate);
+      if(!tools.hidden||loopMode!=='off')updateTools();
     }
     const loop = () => {
       paint();
@@ -409,7 +461,7 @@ function startFullscreenControls(opts = {}) {
       if (!frame) frame = requestAnimationFrame(loop);
     }
     function hide() {
-      if (dragging || video.paused || !speeds.classList.contains('closed')) return;
+      if (dragging || video.paused || !tools.hidden || !speeds.classList.contains('closed')) return;
       root.classList.add('hidden');
     }
     function poke() {
@@ -465,14 +517,13 @@ function startFullscreenControls(opts = {}) {
 
     // --- swipes on the picture (touch): sideways seeks, up and down sets volume (right) or brightness (left)
     const levels = opts.levels || {
-      get: async () => ({ volume: video.muted ? 0 : video.volume, brightness: 1 - (Number(video.dataset.myhromeDim) || 0) }),
+      get: async () => ({ volume: video.muted ? 0 : video.volume, brightness: colors.dim() }),
       set: (kind, v) => {
         if (kind === 'volume') {
           video.volume = v;
           video.muted = v === 0;
         } else {
-          video.dataset.myhromeDim = String(1 - v);
-          video.style.filter = v < 1 ? 'brightness(' + Math.max(0.15, v) + ')' : '';
+          colors.setDim(v);
         }
       },
     };
@@ -586,6 +637,7 @@ function startFullscreenControls(opts = {}) {
         return;
       }
       if (e.target !== root && !e.target.classList?.contains('mid')) return;
+      if(!tools.hidden){tools.hidden=true;return poke();}
       if (!speeds.classList.contains('closed')) {
         speeds.classList.add('closed');
         return poke();
@@ -615,7 +667,7 @@ function startFullscreenControls(opts = {}) {
     // --- keys (PC)
     const keys = (e) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      const t = e.target;
+      const t = e.composedPath?.()[0]||e.target;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       const i = SPEEDS.indexOf(video.playbackRate);
       const act = {
@@ -641,15 +693,17 @@ function startFullscreenControls(opts = {}) {
     };
     addEventListener('keydown', keys, true);
 
-    const events = ['play', 'pause', 'ratechange', 'seeked', 'durationchange', 'progress', 'ended'];
+    const events = ['play', 'pause', 'ratechange', 'seeked', 'durationchange', 'progress', 'ended','timeupdate','emptied'];
     const onMedia = (e) => {
-      paint();
+      if(e.type==='emptied'||(loopMode==='ab'&&!validSegment(pointA,pointB,video.duration))){pointA=null;pointB=null;setLoop('off');}
+      if(loopMode==='ab'&&e.type==='ended'&&validSegment(pointA,pointB,video.duration)){video.currentTime=pointA;video.play().catch(()=>{});}
+      checkSegment();paint();
       if (e.type === 'pause' || e.type === 'ended') show();
       else if (e.type === 'play') poke();
     };
     for (const t of events) video.addEventListener(t, onMedia);
     if (remembered !== 1 && video.playbackRate === 1) setRate(remembered);
-    paint();
+    updateTools();paint();
     poke();
 
     return {
@@ -658,7 +712,8 @@ function startFullscreenControls(opts = {}) {
       raise,
       fit(){fitted?.refresh();},
       destroy() {
-        fitted?.restore();
+        clearInterval(loopTimer);if(loopApplied!==null&&video.loop===loopApplied)video.loop=loopOriginal;
+        colors.restore();fitted?.restore();
         keeper.disconnect();
         clearTimeout(hideTimer);
         clearTimeout(tapTimer);

@@ -840,5 +840,20 @@
   "Zapisano stronę do czytania offline.": "Page saved for offline reading.",
   "Nie udało się zapisać strony.": "Could not save page.",
   "Uruchom obraz w obrazie z filmu na stronie, poza pełnym ekranem.": "Start picture-in-picture from a video on the page, outside fullscreen.",
-  "Obróć wideo o 90°": "Rotate video 90°"
+  "Obróć wideo o 90°": "Rotate video 90°",
+  "Ustawienia wideo": "Video settings",
+  "Wyłącz pętlę": "Disable loop",
+  "Cały film": "Whole video",
+  "Zapętl cały film": "Loop whole video",
+  "Ustaw punkt A": "Set point A",
+  "Ustaw punkt B": "Set point B",
+  "Odbicie poziome": "Horizontal flip",
+  "Kontrast": "Contrast",
+  "Nasycenie": "Saturation",
+  "Odcień": "Hue",
+  "Reset obrazu": "Reset picture",
+  "Pętla": "Loop",
+  "Obraz": "Picture",
+  "Narzędzia strony": "Page tools",
+  "Narzędzia kart": "Tab tools"
 }
