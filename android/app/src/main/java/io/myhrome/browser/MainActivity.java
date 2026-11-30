@@ -616,6 +616,63 @@ public class MainActivity extends Activity {
         boolean[] opened={false};Runnable open=()->{if(!opened[0]&&current==t&&permissionSelection==selection&&!isDestroyed()&&!isFinishing()&&lockCover==null&&!authenticating){opened[0]=true;if(tabGridDialog==null||!tabGridDialog.isShowing())tabGrid();}};
         captureThumb(t,open);main.postDelayed(open,350);
     }
+    ArrayList<Tab> membersOf(String group){ArrayList<Tab> members=new ArrayList<>();for(Tab t:tabs)if(!t.priv&&!t.pinned&&group.equals(t.groupName))members.add(t);return members;}
+    void loadGroupPreview(Tab t,ImageView image,boolean register){
+        if(t.priv)return;
+        if(t.thumb==null&&previewPage(t)!=null){t.thumb=previewStore.read(t.previewId,previewPage(t));if(t.thumb!=null){t.thumbUrl=t.url;t.previewAt=SystemClock.elapsedRealtime();}}
+        if(register)tabGridImages.put(t,image);renderTabPreview(t,image);
+        image.addOnLayoutChangeListener((v,l,tp,r,b,ol,ot,or,ob)->fitTabPreview(t,image));
+    }
+    View groupPreviewCell(Tab t,boolean register){
+        FrameLayout cell=new FrameLayout(this);cell.setBackground(background(RAISED,9));cell.setClipToOutline(true);
+        ImageView image=new ImageView(this);cell.addView(image,new FrameLayout.LayoutParams(-1,-1));loadGroupPreview(t,image,register);
+        if(t.thumb==null){TextView name=label(t.title,11,MUTED);name.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setPadding(dp(4),0,dp(4),dp(6));cell.addView(name,new FrameLayout.LayoutParams(-1,-1));}
+        cell.setContentDescription(t.title);return cell;
+    }
+    View groupCard(String group,ArrayList<Tab> members,Dialog overview){
+        LinearLayout card=vertical();GradientDrawable bg=background(PANEL,18);bg.setStroke(dp(members.contains(current)?3:1),ACCENT);card.setBackground(bg);card.setClipToOutline(true);card.setPadding(dp(9),dp(9),dp(9),dp(9));card.setElevation(dp(members.contains(current)?6:2));
+        int columns=members.size()<=4?2:3,capacity=columns*columns;
+        for(int r=0;r<columns;r++){LinearLayout row=horizontal();card.addView(row,new LinearLayout.LayoutParams(-1,0,1));
+            for(int c=0;c<columns;c++){
+                int i=r*columns+c;View tile;
+                if(i==capacity-1&&members.size()>capacity){TextView extra=label("+"+(members.size()-capacity+1),18,TEXT);extra.setGravity(Gravity.CENTER);extra.setBackground(background(RAISED,9));tile=extra;}
+                else if(i<members.size()){Tab member=members.get(i);tile=groupPreviewCell(member,true);
+                    tile.setOnLongClickListener(v->{if(!canGroup(member))return false;v.setPressed(false);return v.startDragAndDrop(ClipData.newPlainText("Myhrome","tab"),new View.DragShadowBuilder(v),member,0);});
+                }else{tile=new View(this);tile.setBackground(background(RAISED,9));tile.setAlpha(.45f);}
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(tile,lp);
+                tile.setOnClickListener(v->showGroupMembers(group,overview));UiMotion.press(tile,.97f);
+            }
+        }
+        LinearLayout footer=horizontal();footer.setGravity(Gravity.CENTER_VERTICAL);footer.setPadding(dp(3),dp(8),dp(3),0);
+        TextView name=label(group,14,TEXT);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setTypeface(null,Typeface.BOLD);footer.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        footer.addView(label(String.valueOf(members.size()),13,MUTED));card.addView(footer,new LinearLayout.LayoutParams(-1,dp(35)));
+        card.setContentDescription(group+" · "+members.size());card.setOnClickListener(v->showGroupMembers(group,overview));UiMotion.press(card,.98f);return card;
+    }
+    void showGroupMembers(String group,Dialog overview){
+        if(!overview.isShowing())return;ArrayList<Tab> members=membersOf(group);if(members.isEmpty())return;
+        LinearLayout body=vertical();Dialog dialog=sheet(group+" · "+members.size(),body,0);
+        int columns=getResources().getDisplayMetrics().widthPixels>dp(600)?3:2;
+        TextView outside=label(L.t("Przeciągnij tutaj, aby wyjąć z grupy"),14,MUTED);outside.setGravity(Gravity.CENTER);outside.setPadding(dp(8),dp(14),dp(8),dp(14));outside.setBackground(background(RAISED,10));
+        body.addView(outside,new LinearLayout.LayoutParams(-1,-2));outside.setOnDragListener((v,e)->{Object local=e.getLocalState();if(!(local instanceof Tab)||!membersOf(group).contains((Tab)local))return false;
+            switch(e.getAction()){
+                case DragEvent.ACTION_DRAG_STARTED:return true;
+                case DragEvent.ACTION_DRAG_ENTERED:outside.setTextColor(ACCENT);return true;
+                case DragEvent.ACTION_DRAG_EXITED:case DragEvent.ACTION_DRAG_ENDED:outside.setTextColor(MUTED);return true;
+                case DragEvent.ACTION_DROP:if(dropTab((Tab)local,null,"end")){UiMotion.tick(outside);dialog.dismiss();refreshGroupGrid(overview);return true;}return false;
+                default:return true;
+            }});
+        LinearLayout row=null;
+        for(int i=0;i<members.size();i++){Tab t=members.get(i);if(i%columns==0){row=horizontal();body.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+            LinearLayout tile=vertical();tile.setBackground(background(RAISED,12));tile.setClipToOutline(true);
+            View preview=groupPreviewCell(t,false);tile.addView(preview,new LinearLayout.LayoutParams(-1,dp(150)));
+            LinearLayout footer=horizontal();footer.setGravity(Gravity.CENTER_VERTICAL);footer.setPadding(dp(7),dp(3),dp(3),dp(3));TextView name=label(t.title,12,TEXT);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);footer.addView(name,new LinearLayout.LayoutParams(0,-2,1));tile.addView(footer);
+            footer.addView(barIcon("close",L.t("Zamknij kartę ")+t.title,()->{dialog.dismiss();close(t);refreshGroupGrid(overview);if(tabGridDialog!=null&&tabGridDialog.isShowing()&&!membersOf(group).isEmpty())showGroupMembers(group,tabGridDialog);}),new LinearLayout.LayoutParams(dp(36),dp(36)));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(6),dp(4),dp(2));row.addView(tile,lp);
+            preview.setOnClickListener(v->{dialog.dismiss();overview.dismiss();select(t);});UiMotion.press(preview,.97f);
+            preview.setOnLongClickListener(v->{if(!canGroup(t))return false;v.setPressed(false);return v.startDragAndDrop(ClipData.newPlainText("Myhrome","tab"),new View.DragShadowBuilder(v),t,0);});
+        }
+        if(row!=null)for(int i=members.size()%columns;i>0&&i<columns;i++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+    }
     void tabGrid(){if(isDestroyed()||isFinishing()||lockCover!=null||authenticating)return;if(tabGridDialog!=null&&tabGridDialog.isShowing())tabGridDialog.dismiss();Dialog dialog=new Dialog(this,dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);tabGridDialog=dialog;tabGridImages.clear();dialog.setOnDismissListener(d->{if(tabGridDialog==dialog){tabGridDialog=null;tabGridImages.clear();}});LinearLayout page=vertical();page.setBackgroundColor(dark?0xff111213:0xfff1f3f4);
         // a real toolbar like the browser's own: panel colour, full width, a shadow line under it
         LinearLayout head=horizontal();head.setGravity(Gravity.CENTER_VERTICAL);head.setBackgroundColor(PANEL);head.setPadding(dp(4),0,dp(6),0);head.setElevation(dp(3));
@@ -653,12 +710,13 @@ public class MainActivity extends Activity {
                     for(Map.Entry<View,Tab> entry:dropTargets.entrySet()){
                         View item=entry.getKey();Tab t=entry.getValue();
                         if(x<item.getLeft()||x>item.getRight()||y<item.getTop()||y>item.getBottom())continue;
-                        if(t==dragSource[0]||!canGroup(t))return true;
+                        if(!(item instanceof LinearLayout)&&t==dragSource[0]||!canGroup(t))return true;
+                        if(item instanceof LinearLayout&&t==dragSource[0]){for(Tab member:membersOf(t.groupName))if(member!=dragSource[0]){t=member;break;}}
                         float fraction=(x-item.getLeft())/Math.max(1f,item.getWidth());
-                        String zone=item instanceof TextView?"center":TabGroups.zone(fraction);
+                        String zone=TabGroups.zone(fraction);if(item instanceof LinearLayout&&dragSource[0]!=null&&Objects.equals(t.groupName,dragSource[0].groupName)){if("center".equals(zone))return true;zone="end";}
                         marked[0]=item;targetTab[0]=t;dropZone[0]=zone;
                         GradientDrawable border=background(0x22426681,14);
-                        if("center".equals(zone))border.setStroke(dp(3),ACCENT);
+                        if("center".equals(zone)||"end".equals(zone))border.setStroke(dp(3),ACCENT);
                         else {android.graphics.drawable.ColorDrawable line=new android.graphics.drawable.ColorDrawable(ACCENT);item.setForeground(new android.graphics.drawable.InsetDrawable(line,"after".equals(zone)?Math.max(0,item.getWidth()-dp(4)):0,0,"before".equals(zone)?Math.max(0,item.getWidth()-dp(4)):0,0));return true;}
                         item.setForeground(border);return true;
                     }
@@ -674,7 +732,7 @@ public class MainActivity extends Activity {
                 case DragEvent.ACTION_DRAG_EXITED:edge[0]=0;main.removeCallbacks(autoScroll[0]);clearMark.run();return true;
                 case DragEvent.ACTION_DROP:{
                     Tab source=dragSource[0],target=targetTab[0];String zone=dropZone[0];stopDrag.run();
-                    if(zone!=null&&dropTab(source,target,zone)){UiMotion.tick(scroll);main.post(()->{if(dialog.isShowing())refreshGroupGrid(dialog);});return true;}return false;}
+                    if(zone!=null&&dropTab(source,"end".equals(zone)?null:target,zone)){UiMotion.tick(scroll);main.post(()->{if(dialog.isShowing())refreshGroupGrid(dialog);});return true;}return false;}
                 case DragEvent.ACTION_DRAG_ENDED:stopDrag.run();return true;
                 default:return true;
             }
@@ -682,8 +740,12 @@ public class MainActivity extends Activity {
         for(Tab t:new ArrayList<>(tabs)){
             if(!t.groupName.isEmpty()&&!t.priv&&!t.pinned){
                 String group=t.groupName;
-                if(shownGroups.add(group)){int count=0;for(Tab member:tabs)if(!member.priv&&!member.pinned&&member.groupName.equals(group))count++;TextView chip=label((t.groupCollapsed?"▸ ":"▾ ")+group+" · "+count,14,TEXT);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(10),dp(10),dp(10),dp(10));chip.setMaxWidth(dp(124));chip.setMaxLines(3);chip.setEllipsize(android.text.TextUtils.TruncateAt.END);GradientDrawable gb=background(PANEL,12);gb.setStroke(dp(1),ACCENT);chip.setBackground(gb);chip.setContentDescription(group+" "+L.t(t.groupCollapsed?"Rozwiń grupę":"Zwiń grupę"));chip.setOnClickListener(v->{boolean collapsed=!t.groupCollapsed;for(Tab member:tabs)if(!member.priv&&!member.pinned&&member.groupName.equals(group))member.groupCollapsed=collapsed;refreshGroupGrid(dialog);});LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.setMargins(dp(6),0,dp(6),0);grid.addView(chip,cp);dropTargets.put(chip,t);}
-                if(t.groupCollapsed&&t!=current)continue;
+                if(shownGroups.add(group)){
+                    ArrayList<Tab> members=membersOf(group);View tile=groupCard(group,members,dialog);
+                    LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(cardW,cardH);cp.setMargins(dp(8),0,dp(8),0);grid.addView(tile,cp);dropTargets.put(tile,t);if(members.contains(current))focus=tile;
+                    if(!reduceEffects()){tile.setAlpha(0);tile.setScaleX(.97f);tile.setScaleY(.97f);tile.animate().alpha(1).scaleX(1).scaleY(1).setDuration(180).start();}
+                }
+                continue;
             }
             FrameLayout card=new FrameLayout(this);GradientDrawable bg=background(PANEL,18);if(t==current)bg.setStroke(dp(3),ACCENT);else if(!t.groupName.isEmpty())bg.setStroke(dp(2),ACCENT);else if(t.priv)bg.setStroke(dp(2),0xff8e7cc3);card.setBackground(bg);card.setClipToOutline(true);card.setElevation(dp(t==current?6:2));
             LinearLayout col=vertical();ImageView shot=new ImageView(this);shot.setBackgroundColor(t.priv?(dark?0xff2a2440:0xffece6fb):(dark?0xff222326:0xffffffff));
