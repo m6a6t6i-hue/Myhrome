@@ -26,16 +26,17 @@ jobs:
       - name: Require persistent Android signing key
         env:
           KEY: ${{ secrets.MYHROME_DEBUG_KEYSTORE }}
+          MYHROME_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MYHROME_ANDROID_KEYSTORE_PASSWORD }}
           MYHROME_ANDROID_CERT_SHA256: ${{ vars.MYHROME_ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          if [[ -z "$KEY" ]]; then echo "::error::Missing MYHROME_DEBUG_KEYSTORE; refusing to build an APK with a temporary debug key."; exit 1; fi
+          if [[ -z "$KEY" || -z "$MYHROME_ANDROID_KEYSTORE_PASSWORD" ]]; then echo "::error::Missing persistent Android keystore or password; refusing to generate a temporary key."; exit 1; fi
           expected=$(printf '%s' "$MYHROME_ANDROID_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')
           if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then echo "::error::Configure MYHROME_ANDROID_CERT_SHA256 with the established signer fingerprint."; exit 1; fi
           umask 077
           mkdir -p android/.signing
           printf '%s' "$KEY" | base64 -d > android/.signing/myhrome-debug.keystore
-          actual=$(keytool -exportcert -alias androiddebugkey -keystore android/.signing/myhrome-debug.keystore -storepass android | sha256sum | cut -d' ' -f1)
+          actual=$(keytool -exportcert -alias androiddebugkey -keystore android/.signing/myhrome-debug.keystore -storepass:env MYHROME_ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
           if [[ "$actual" != "$expected" ]]; then echo "::error::Signing key does not match the established Android certificate."; exit 1; fi
       - name: Testy nazw pobieranych plików
         run: |
@@ -86,6 +87,8 @@ jobs:
           node tools/prepare-assets.cjs
       - name: Build
         timeout-minutes: 15
+        env:
+          MYHROME_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MYHROME_ANDROID_KEYSTORE_PASSWORD }}
         run: cd android && gradle assembleDebug --no-daemon --stacktrace
       - name: Verify APK signature before uploading
         env:
