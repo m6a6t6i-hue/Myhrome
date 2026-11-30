@@ -80,11 +80,14 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
+      - name: Compute weekly vendor cache key
+        id: vendor-week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
       - name: Cache Windows vendor downloads
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/dl
-          key: windows-vendor-v2-${{ hashFiles('desktop/package-lock.json', 'tools/build-inputs.json') }}
+          key: windows-vendor-v3-${{ hashFiles('tools/build-inputs.json') }}-${{ steps.vendor-week.outputs.week }}
       - name: Install dependencies and run tests
         timeout-minutes: 5
         run: |
