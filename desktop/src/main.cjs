@@ -1459,7 +1459,7 @@ async function checkForUpdate(manual=false){
     if(!win||win.isDestroyed())return;
     if(result.status==="available"){
       const answer=await dialog.showMessageBox(win,{type:"info",title:tr("Aktualizacja Myhrome"),message:tr("Dostępna jest nowa wersja"),detail:current+" → "+result.version,buttons:[tr("Później"),tr("Przejdź do pobrania")],defaultId:1,cancelId:0});
-      if(answer.response===1&&win&&!win.isDestroyed())newTab(updateCheck.PAGE);
+      if(answer.response===1&&win&&!win.isDestroyed()&&result.url){try{await shell.openExternal(result.url);}catch{status(tr("Nie udało się otworzyć pobierania."));}}
     }else if(manual){
       const message=tr(result.status==="current"?"Masz aktualną wersję.":result.status==="building"?"Nowe wydanie jest jeszcze przygotowywane. Spróbuj później.":"Nie udało się sprawdzić aktualizacji. Spróbuj ponownie.");
       await dialog.showMessageBox(win,{type:"info",title:tr("Aktualizacja Myhrome"),message,buttons:[tr("OK")]});

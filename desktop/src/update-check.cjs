@@ -1,6 +1,8 @@
 "use strict";
 const RELEASE = "https://api.github.com/repos/m6a6t6i-hue/Myhrome/releases/tags/build-latest";
 const PAGE = "https://myappz.kanik.dev/#pobierz";
+const DOWNLOAD = "https://github.com/m6a6t6i-hue/Myhrome/releases/download/build-latest/";
+const validAsset = a => a && a.state === "uploaded" && Number.isSafeInteger(a.size) && a.size > 0 && typeof a.digest === "string" && /^sha256:[a-f0-9]{64}$/i.test(a.digest);
 function parts(v) {
   if (typeof v !== "string" || !/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(v)) throw Error("Invalid version");
   return v.split(".").map(Number);
@@ -10,12 +12,19 @@ function newer(remote, local) {
   for (let i=0;i<3;i++) if (a[i]!==b[i]) return a[i]>b[i];
   return false;
 }
-function releaseVersion(r) {
-  if (!r || r.draft || !Array.isArray(r.assets)) return null;
-  const versions = r.assets.filter(a => a && a.state === "uploaded" && a.size > 0)
-    .map(a => /^Myhrome-(\d{1,8}\.\d{1,8}\.\d{1,8})-Setup\.exe$/.exec(a.name)?.[1]).filter(Boolean);
-  return versions.reduce((best,v)=>!best||newer(v,best)?v:best,null);
+function releaseAsset(r) {
+  if (!r || r.draft || r.tag_name !== "build-latest" || !Array.isArray(r.assets)) return null;
+  const names=new Map();
+  for(const a of r.assets){if(!a||typeof a.name!=="string")continue;names.set(a.name,names.has(a.name)?null:a);}
+  let best=null;
+  for(const [name,a] of names){
+    const v=/^Myhrome-(\d{1,8}\.\d{1,8}\.\d{1,8})-Setup\.exe$/.exec(name)?.[1];
+    if(!v||!validAsset(a)||!validAsset(names.get(name+".sha256")))continue;
+    if(!best||newer(v,best.version))best={version:v,url:DOWNLOAD+name,digest:a.digest.toLowerCase()};
+  }
+  return best;
 }
+function releaseVersion(r){return releaseAsset(r)?.version??null;}
 const MAX_RESPONSE=1024*1024;
 async function readRelease(response){
  const size=response.headers.get("content-length");
@@ -28,7 +37,7 @@ async function readRelease(response){
 async function check(local, request=fetch) {
   const r=await request(RELEASE,{headers:{"Accept":"application/vnd.github+json","User-Agent":"Myhrome-update-check"},signal:AbortSignal.timeout(8000),redirect:"error",cache:"no-store"});
   if(!r.ok) throw Error("HTTP "+r.status);
-  const version=releaseVersion(await readRelease(r));
-  return !version ? {status:"building"} : {status:newer(version,local)?"available":"current",version};
+  const asset=releaseAsset(await readRelease(r));
+  return !asset ? {status:"building"} : {status:newer(asset.version,local)?"available":"current",...asset};
 }
-module.exports={check,newer,releaseVersion,PAGE};
+module.exports={check,newer,releaseVersion,releaseAsset,PAGE};

@@ -692,7 +692,7 @@ public class MainActivity extends Activity {
         if(!hasWindowFocus()&&(parent==null||!parent.isShowing()))return;
         pendingUpdate=null;pendingUpdateParent=null;
         updateDialog=new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Dostępna jest nowa wersja")).setMessage(installedVersion()+" → "+r.version)
-            .setNegativeButton(L.t("Później"),null).setPositiveButton(L.t("Przejdź do pobrania"),(d,w)->{if(parent!=null&&parent.isShowing())parent.dismiss();newTab(UpdateCheck.PAGE);}).create();
+            .setNegativeButton(L.t("Później"),null).setPositiveButton(L.t("Przejdź do pobrania"),(d,w)->{if(parent!=null&&parent.isShowing())parent.dismiss();if(r.url!=null)newTab(r.url);}).create();
         updateDialog.setOnDismissListener(d->updateDialog=null);updateDialog.show();
     }
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)showPendingUpdate();}
