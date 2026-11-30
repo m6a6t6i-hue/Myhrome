@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources><style name="MyhromeTheme" parent="android:style/Theme.Material.NoActionBar">
   <item name="android:fontFamily">sans</item><item name="android:colorAccent">#55E2CB</item><item name="android:windowLightStatusBar">false</item><item name="android:windowLightNavigationBar">false</item><item name="android:statusBarColor">#10131C</item><item name="android:navigationBarColor">#181C27</item><item name="android:windowActionModeOverlay">true</item><item name="android:windowBackground">#10131C</item><item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+</style>
+<style name="MyhromeAlertDark" parent="android:style/Theme.Material.Dialog.Alert">
+    <item name="android:fontFamily">sans</item><item name="android:colorAccent">#9DC1D4</item>
+    <item name="android:colorBackground">#303133</item><item name="android:textColorPrimary">#EEEEEE</item><item name="android:textColorSecondary">#A9AAAE</item>
+</style>
+<style name="MyhromeAlertLight" parent="android:style/Theme.Material.Light.Dialog.Alert">
+    <item name="android:fontFamily">sans</item><item name="android:colorAccent">#426D81</item>
+    <item name="android:colorBackground">#FFFFFF</item><item name="android:textColorPrimary">#343940</item><item name="android:textColorSecondary">#68717A</item>
 </style></resources>
