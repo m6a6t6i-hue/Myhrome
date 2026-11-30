@@ -1,6 +1,11 @@
 name: Build APK + EXE
 on:
   push:
+    paths-ignore:
+      - 'docs/**'
+      - 'desktop/test/**'
+      - 'android/tests/**'
+      - '.github/workflows/native-stress.yml'
   workflow_dispatch:
 permissions:
   contents: write

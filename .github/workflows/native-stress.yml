@@ -1,0 +1,37 @@
+name: Native Windows tab stress
+on:
+  push:
+    paths:
+      - 'desktop/test/native-stress.cjs'
+      - '.github/workflows/native-stress.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install Electron and dependencies
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Generate current assets
+        run: node tools/prepare-assets.cjs
+      - name: Run real Electron tab lifecycle test
+        working-directory: desktop
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $p = Start-Process -FilePath ".\node_modules\electron\dist\electron.exe" -ArgumentList "test/native-stress.cjs" -Wait -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\native-stress.log" -RedirectStandardError "$env:RUNNER_TEMP\native-stress-errors.log"
+          Get-Content "$env:RUNNER_TEMP\native-stress.log"
+          Get-Content "$env:RUNNER_TEMP\native-stress-errors.log"
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: native-stress-report
+          path: ${{ runner.temp }}/native-stress*.log

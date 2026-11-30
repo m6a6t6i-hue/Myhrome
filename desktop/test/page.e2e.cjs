@@ -521,3 +521,34 @@ test('form fill: explicit visible empty fields, same origin and no submission', 
  assert.equal(page.url(),'https://form-test.example/');
  }finally{await browser.close();}
 });
+
+test('dynamic browsing churn: repeated empty slots, blocked resources and real article survival', {skip:!playwright,timeout:90000},async()=>{
+ const browser=await playwright[process.env.E2E_BROWSER||'chromium'].launch();
+ try{
+  const {page,context}=await open(browser,SITE);
+  try{
+   for(let round=0;round<6;round++){
+    await page.evaluate(round=>{
+      document.querySelector('#churn')?.remove();
+      const container=document.createElement('section');container.id='churn';
+      const urls=[];
+      for(let i=0;i<12;i++){
+        const slot=document.createElement('div');slot.id='div-gpt-ad-churn-'+round+'-'+i;slot.style.minHeight='150px';
+        container.append(slot);
+        const box=document.createElement('div');box.className='blocked-churn';box.style.minHeight='120px';
+        const img=document.createElement('img');const url='https://securepubads.g.doubleclick.net/churn-'+round+'-'+i+'.png';img.src=url;box.append(img);container.append(box);urls.push(url);
+      }
+      document.querySelector('main')?.append(container);
+      if(!container.isConnected)document.body.append(container);
+      window.__myhromeBlocked(urls);
+    },round);
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('#churn > div')).length===24&&Array.from(document.querySelectorAll('#churn > div')).every(el=>el.getBoundingClientRect().height===0),null,{timeout:10000});
+    assert.ok(await page.locator('#news').isVisible());
+    assert.match(await page.locator('#news').innerText(),/Treść artykułu/);
+   }
+   await page.evaluate(()=>document.querySelector('#churn').remove());
+   assert.equal(await page.locator('#churn').count(),0);
+   assert.ok(await page.locator('#news').isVisible());
+  }finally{await context.close();}
+ }finally{await browser.close();}
+});
