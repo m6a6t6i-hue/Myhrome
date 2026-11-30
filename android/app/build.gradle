@@ -7,8 +7,8 @@ android {
         applicationId 'io.myhrome.browser'
         minSdk 29
         targetSdk 35
-        versionCode 84
-        versionName '0.6.29'
+        versionCode 85
+        versionName '0.8.0'
         ndk { abiFilters (project.findProperty('myhromeAbi') ?: 'arm64-v8a') }
     }
     compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

@@ -104,6 +104,7 @@ function makeTab(id) {
   }, "tab-close");
   close.append(icon("close"));
   el.append(main, close);
+  el.addEventListener("contextmenu",e=>{e.preventDefault();cmd("tab-menu",id);});
   el.addEventListener("auxclick", (e) => {
     if (e.button === 1) cmd("close", id);
   });
@@ -252,11 +253,31 @@ async function refreshMedia() {
     if (state?.panel === "media") renderPanel();
   }
 }
+function renderTabSearch(body){
+ const root=node("div",null,"tab-search-panel"),input=node("input",null,"find-input"),results=node("div");
+ input.type="search";input.placeholder=tr("Tytuł lub adres");input.setAttribute("aria-label",tr("Szukaj kart"));input.maxLength=256;input.autocomplete="off";root.append(input,results);body.append(root);
+ let serial=0,signature="",matches=[];
+ async function refresh(force=false){
+  if(!root.isConnected||state?.panel!=="tab-search")return;
+  const key=JSON.stringify([input.value,state.active,state.tabs.map(t=>[t.id,t.title,t.url,t.priv])]);
+  if(!force&&key===signature)return;signature=key;const n=++serial;
+  matches=[];results.replaceChildren();
+  const data=await cmd("tab-search",input.value);
+  if(n!==serial||!root.isConnected||state?.panel!=="tab-search")return;
+  matches=Array.isArray(data)?data:[];
+  if(!matches.length){results.append(node("p",tr("Nic nie pasuje."),"muted"));return;}
+  for(const item of matches)row(results,item.title||item.url||tr("Nowa karta"),item.url||null,item.active?"✓":"›",()=>cmd("tab-search-open",item.id));
+ }
+ root.refresh=()=>refresh();input.addEventListener("input",()=>refresh(true));
+ input.addEventListener("keydown",e=>{if(e.key==="Enter"&&matches.length){e.preventDefault();cmd("tab-search-open",matches[0].id);}else if(e.key==="Escape"){e.preventDefault();cmd("panel","");}});
+ input.focus();refresh(true);
+}
 function renderPanel() {
-  if (!state?.panel) {const b=$("sidebody");if(b.querySelector(".form-profile,.backup-panel"))b.replaceChildren();return;}
+  if (!state?.panel) {const b=$("sidebody");if(b.querySelector(".form-profile,.backup-panel,.tab-search-panel"))b.replaceChildren();return;}
   const body = $("sidebody"),
     p = state.panel,
     t = active();
+  if(p==="tab-search"&&body.querySelector(".tab-search-panel")){body.querySelector(".tab-search-panel").refresh?.();return;}
   if (p === "find" && body.querySelector(".find-input")) return;
   if(p==="form-profile"&&body.querySelector(".form-profile"))return;
   if(p==="backup"&&body.querySelector(".backup-panel"))return;
@@ -275,6 +296,7 @@ function renderPanel() {
     history: tr("Historia"),
     shield: tr("Ochrona witryny"),
     find: tr("Znajdź na stronie"),
+    "tab-search":tr("Szukaj kart"),
     passwords: tr("Hasła"),
     settings: tr("Ustawienia"),
     about: tr("O Myhrome"),
@@ -285,6 +307,7 @@ function renderPanel() {
     "form-profile":tr("Dane formularzy"),
     backup:tr("Kopia zapasowa"),
   }[p];
+  if(p==="tab-search")renderTabSearch(body);
   if (p === "settings") renderSettings(body);
   if(p==="sync-center")renderSyncCenter(body);
   if(p==="remote-tabs")renderRemoteTabs(body);

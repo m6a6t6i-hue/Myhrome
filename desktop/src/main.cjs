@@ -334,6 +334,7 @@ async function select(id, opts = {}) {
   const from = tab(),
     to = tabs.get(id);
   active = id;
+  if(from!==to&&panel==="tab-search"){panel="";layout();}
   if(from!==to){if(from)from.permissionSelection=(from.permissionSelection||0)+1;to.permissionSelection=(to.permissionSelection||0)+1;}
   if(to.shot)to.previewAt=Date.now();trimPreviews();
   const pending=lazyRestore.take(to,!restoringSession||restoreProtectionSettled);
@@ -405,11 +406,14 @@ function setLocation(t, url) {
   t.url = url;
   t.allowed = allowed(t);
 }
+const tabSearch=require("./tab-search.cjs");
+function showTabSearch(){if(!tab())return;panel="tab-search";layout();push();win?.webContents.focus();}
 function shortcut(wc, event, input) {
   if (input.type !== "keyDown") return;
   const key = input.key.toLowerCase(),
     ctrl = input.control || input.meta;
-  if (ctrl && key === "l") {
+  if (ctrl && input.shift && key === "a") {event.preventDefault();showTabSearch();}
+  else if (ctrl && key === "l") {
     event.preventDefault();
     win.webContents.send("focus-address");
     win.webContents.focus();
@@ -970,6 +974,7 @@ async function command(event, cmd, arg) {
         { label: tr("Przywróć zamkniętą kartę"), enabled: closedTabs.length>0, click: reopenClosedTab },
         { label: tr("Nowa karta prywatna"), accelerator: "CmdOrCtrl+Shift+N", click: () => (newTab(undefined, { priv: true }), focusAddress()) },
         { label: tr("Nowa notatka"), accelerator: "CmdOrCtrl+Shift+M", click: () => newNote() },
+        { label: tr("Szukaj kart"), accelerator: "CmdOrCtrl+Shift+A", click: showTabSearch },
         { type: "separator" },
         { label: tr("Zakładki"), click: open("bookmarks") },
         { label: tr("Historia"), click: open("history") },
@@ -989,6 +994,17 @@ async function command(event, cmd, arg) {
         { label: "O Myhrome", click: open("about") },
       ]).popup({ window: win });
       break;
+    }
+    case "tab-search":
+      return panel==="tab-search"?tabSearch.search(tabs.values(),tab(),arg):[];
+    case "tab-search-open": {
+      const target=Number.isInteger(arg)?tabs.get(arg):null;
+      if(panel!=="tab-search"||!tabSearch.canOpen(tab(),target))return false;
+      panel="";select(target.id);layout();push();return true;
+    }
+    case "tab-menu": {
+      const target=Number.isInteger(arg)?tabs.get(arg):null;if(!target)return;
+      Menu.buildFromTemplate([{label:tr("Szukaj kart"),accelerator:"CmdOrCtrl+Shift+A",click:showTabSearch}]).popup({window:win});break;
     }
     case "new":
       newTab();

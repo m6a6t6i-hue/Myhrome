@@ -18,7 +18,7 @@ jobs:
           node-version: 22
       - name: Install Electron and dependencies
         working-directory: desktop
-        run: npm ci --no-audit --no-fund
+        run: npm ci --include=dev --no-audit --no-fund
       - name: Generate current assets
         run: node tools/prepare-assets.cjs
       - name: Run real Electron tab lifecycle test
@@ -26,7 +26,10 @@ jobs:
         shell: pwsh
         timeout-minutes: 6
         run: |
-          $p = Start-Process -FilePath ".\node_modules\electron\dist\electron.exe" -ArgumentList "test/native-stress.cjs" -Wait -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\native-stress.log" -RedirectStandardError "$env:RUNNER_TEMP\native-stress-errors.log"
+          $electron = (node -p "require('electron')").Trim()
+          if (!(Test-Path -LiteralPath $electron)) { throw "Electron executable missing: $electron" }
+          $test = (Resolve-Path "test/native-stress.cjs").Path
+          $p = Start-Process -FilePath $electron -ArgumentList ('"' + $test + '"') -Wait -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\native-stress.log" -RedirectStandardError "$env:RUNNER_TEMP\native-stress-errors.log"
           Get-Content "$env:RUNNER_TEMP\native-stress.log"
           Get-Content "$env:RUNNER_TEMP\native-stress-errors.log"
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }

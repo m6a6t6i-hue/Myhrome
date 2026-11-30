@@ -801,5 +801,7 @@
   "Nie można bezpiecznie zapisać danych. Poprzedni zapis pozostaje bez zmian.": "Cannot save data securely. The previous saved data is unchanged.",
   "kamerę i mikrofon": "camera and microphone",
   "kamerę": "camera",
-  "mikrofon": "microphone"
+  "mikrofon": "microphone",
+  "Szukaj kart": "Search tabs",
+  "Tytuł lub adres": "Title or address"
 }
