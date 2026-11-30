@@ -1,7 +1,7 @@
 name: Build APK + EXE
 on:
   push:
-    branches-ignore: ['qa/youtube-native-api-0915', 'qa/download-speed-motion-0916', 'qa/android-motion-0919']
+    branches-ignore: ['qa/youtube-native-api-0915', 'qa/download-speed-motion-0916', 'qa/android-motion-0919', 'qa/adaptive-motion-0920']
     paths-ignore:
       - 'docs/**'
       - 'desktop/test/**'

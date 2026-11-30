@@ -3,6 +3,9 @@
 const ATTR='data-myhrome-veil';
 const FIRST_CONTENT_BUDGET=360, QUIET_MS=70, MIN_CONTENT_MS=90, FADE_MS=200, EMPTY_LIMIT=2500, SPINNER_DELAY=950;
 function startVeil(doc=document,opts={}){
+  try{return createVeil(doc,opts);}catch{try{opts.onReveal?.();opts.onReady?.();}catch{}return Object.assign(()=>{},{poke(){},prepared(){},reveal(){}});}
+}
+function createVeil(doc,opts){
   const w=doc.defaultView;
   let announced=false,finished=false;
   const announce=()=>{if(!announced){announced=true;try{opts.onReveal?.();}catch{}}};
