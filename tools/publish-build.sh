@@ -1,31 +1,64 @@
 #!/usr/bin/env bash
-# Keep immutable build archives; never delete the shared release or other platform.
+# Verify release asset digests and retry writes; never replace an existing binary.
 set -euo pipefail
 platform=$1; version=$2; shift 2
 [[ "$platform" == android || "$platform" == windows ]]
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-for file in "$@"; do test -s "$file"; done
-tag="build-$platform-$version-${GITHUB_SHA:0:12}"
-if gh release view "$tag" >/dev/null 2>&1; then
-  gh release upload "$tag" "$@" --clobber
+[[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+if [[ "$platform" == android ]]; then
+  [[ $# == 1 && "$1" == "Myhrome-$version-arm64.apk" ]]
+  pattern='^Myhrome-([0-9]+\.[0-9]+\.[0-9]+)-arm64\.apk$'
 else
-  gh release create "$tag" "$@" --prerelease --target "$GITHUB_SHA" --title "Myhrome $version ($platform)" --notes "Build $GITHUB_SHA"
+  [[ $# == 2 && "$1" == "Myhrome-$version-Setup.exe" && "$2" == "Myhrome-$version-Windows-x64.zip" ]]
+  pattern='^Myhrome-([0-9]+\.[0-9]+\.[0-9]+)-Setup\.exe$'
 fi
-# The previous download remains available in the archive and on the shared release
-# until every replacement file has uploaded successfully.
-if ! gh release view build-latest >/dev/null 2>&1; then
-  gh release create build-latest --prerelease --target "$GITHUB_SHA" --title "Myhrome latest builds" --notes "Latest successful build for each platform." || gh release view build-latest >/dev/null
-fi
-# Do not replace a higher version on a rerun of an older commit.
-if [[ "$platform" == android ]]; then pattern='^Myhrome-([0-9]+\.[0-9]+\.[0-9]+)-arm64\.apk$'; else pattern='^Myhrome-([0-9]+\.[0-9]+\.[0-9]+)-Setup\.exe$'; fi
-current=$(gh release view build-latest --json assets --jq '.assets[].name' | sed -nE "s/$pattern/\\1/p" | sort -V | tail -1)
+checks=()
+for file in "$@"; do
+  test -s "$file"
+  sha256sum "$file" > "$file.sha256"
+  checks+=("$file.sha256")
+done
+tag="build-$platform-$version-${GITHUB_SHA:0:12}"
+repo="$GITHUB_REPOSITORY"
+retry(){
+  local attempt
+  for attempt in 1 2 3; do
+    if "$@"; then return 0; fi
+    if [[ "$attempt" != 3 ]]; then sleep "$((attempt*5))"; fi
+  done
+  return 1
+}
+ensure_release(){
+  local tag="$1"
+  if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then return; fi
+  gh release create "$tag" -R "$repo" --prerelease --target "$GITHUB_SHA" --title "Myhrome $tag" --notes "Build $GITHUB_SHA; SHA-256 checksums attached." || gh release view "$tag" -R "$repo" >/dev/null
+}
+asset_digest(){
+  gh api "repos/$repo/releases/tags/$1" | jq -r --arg name "$2" '.assets[]|select(.name==$name and .state=="uploaded")|.digest // ""'
+}
+publish_asset(){
+  local tag="$1" file="$2" expected actual
+  expected="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+  actual=$(asset_digest "$tag" "$file") || return 1
+  if [[ -z "$actual" ]]; then
+    gh release upload "$tag" "$file" -R "$repo" || return 1
+    actual=$(asset_digest "$tag" "$file") || return 1
+  fi
+  if [[ "$actual" != "$expected" ]]; then
+    echo "::error::SHA-256 mismatch or missing digest: $tag/$file"; return 1
+  fi
+}
+retry ensure_release "$tag"
+for file in "$@" "${checks[@]}"; do retry publish_asset "$tag" "$file"; done
+retry ensure_release build-latest
+current=$(gh release view build-latest -R "$repo" --json assets --jq '.assets[].name' | sed -nE "s/$pattern/\\1/p" | sort -V | tail -1)
 if [[ -n "$current" && "$current" != "$version" && "$(printf '%s\n' "$current" "$version" | sort -V | tail -1)" == "$current" ]]; then
   echo "Keeping newer $platform build $current"; exit 0
 fi
-gh release upload build-latest "$@" --clobber
-# Clean only older assets of this platform, after successful upload.
+# Checksums first; preserve previous build until every replacement is verified.
+for file in "${checks[@]}" "$@"; do retry publish_asset build-latest "$file"; done
 while IFS= read -r name; do
-  if [[ "$platform" == android && "$name" =~ ^Myhrome-([0-9]+\.[0-9]+\.[0-9]+)-arm64\.apk$ ]] || [[ "$platform" == windows && "$name" =~ ^Myhrome-([0-9]+\.[0-9]+\.[0-9]+)-(Setup\.exe|Windows-x64\.zip)$ ]]; then
-    [[ "${BASH_REMATCH[1]}" == "$version" ]] || gh release delete-asset build-latest "$name" --yes
+  if [[ "$platform" == android && "$name" =~ ^Myhrome-([0-9]+\.[0-9]+\.[0-9]+)-arm64\.apk(\.sha256)?$ ]] || [[ "$platform" == windows && "$name" =~ ^Myhrome-([0-9]+\.[0-9]+\.[0-9]+)-(Setup\.exe|Windows-x64\.zip)(\.sha256)?$ ]]; then
+    [[ "${BASH_REMATCH[1]}" == "$version" ]] || gh release delete-asset build-latest "$name" -R "$repo" --yes || echo "::warning::Could not prune old asset $name"
   fi
-done < <(gh release view build-latest --json assets --jq '.assets[].name')
+done < <(gh release view build-latest -R "$repo" --json assets --jq '.assets[].name')

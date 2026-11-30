@@ -64,15 +64,7 @@ jobs:
         with:
           name: Myhrome-Android-${{ github.sha }}
           path: android/app/build/outputs/apk/debug/*.apk
-      - name: Publish Android independently
-        if: github.ref == 'refs/heads/main'
-        timeout-minutes: 5
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          set -euo pipefail
-          v=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" android/app/build.gradle)
-          cp android/app/build/outputs/apk/debug/*.apk "Myhrome-$v-arm64.apk"
-          bash tools/publish-build.sh android "$v" "Myhrome-$v-arm64.apk"
+
   exe:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -121,11 +113,42 @@ jobs:
             Myhrome-*-Setup.exe
             Myhrome-*-Windows-x64.zip
           if-no-files-found: error
-      - name: Publish Windows independently
-        if: github.ref == 'refs/heads/main'
-        timeout-minutes: 7
-        env: { GH_TOKEN: "${{ github.token }}" }
+  publish:
+    needs: [apk, exe]
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && (needs.apk.result == 'success' || needs.exe.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        if: needs.apk.result == 'success'
+        with:
+          name: Myhrome-Android-${{ github.sha }}
+          path: out/android
+      - name: Publish Android
+        if: needs.apk.result == 'success'
+        run: |
+          set -euo pipefail
+          v=$(awk '/versionName /{gsub(/\047/,"",$2);print $2}' android/app/build.gradle)
+          shopt -s nullglob
+          files=(out/android/*.apk)
+          test "${#files[@]}" = 1
+          cp "${files[0]}" "Myhrome-$v-arm64.apk"
+          bash tools/publish-build.sh android "$v" "Myhrome-$v-arm64.apk"
+      - uses: actions/download-artifact@v5
+        if: ${{ !cancelled() && needs.exe.result == 'success' }}
+        with:
+          name: Myhrome-Windows-${{ github.sha }}
+          path: out/windows
+      - name: Publish Windows
+        if: ${{ !cancelled() && needs.exe.result == 'success' }}
         run: |
           set -euo pipefail
           v=$(node -p "require('./desktop/package.json').version")
+          cp "out/windows/Myhrome-$v-Setup.exe" "out/windows/Myhrome-$v-Windows-x64.zip" .
           bash tools/publish-build.sh windows "$v" "Myhrome-$v-Setup.exe" "Myhrome-$v-Windows-x64.zip"
