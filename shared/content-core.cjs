@@ -37,6 +37,7 @@ function startContent(host) {
   if (host.veil !== false) softLeave(document);
 
   host.onBlocked?.((urls) => {
+    if(stopped)return;
     if (cleanup) cleanup.collapse(urls);
     else early.push(...urls);
   });
@@ -110,16 +111,16 @@ function startContent(host) {
   addEventListener(
     'pagehide',
     (e) => {
-      if (e.persisted) return;
+      if (e.persisted||stopped) return;
       stopped = true;
       observer?.disconnect();
       clearTimeout(timer);
       cleanup?.();
+      early.length=0;for(const values of Object.values(seen))values.clear();
       extended?.stop();
       videoGuard();
       veil();
     },
-    { once: true },
   );
 }
 

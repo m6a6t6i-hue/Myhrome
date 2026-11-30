@@ -7,9 +7,11 @@ function createExtended(doc = document) {
   const rules = new Map(),
     marked = new Map();
   let timer = null,
-    observer = null;
+    observer = null,
+    stopped=false;
   function apply() {
     timer = null;
+    if(stopped)return;
     for (const rule of rules.values())
       try {
         const nodes = new Set(querySelectorAll(doc.documentElement, rule.ast));
@@ -21,6 +23,7 @@ function createExtended(doc = document) {
       } catch {}
   }
   function add(list) {
+    if(stopped)return;
     let added = false;
     for (const r of list || []) {
       const key = r && (r.id ?? JSON.stringify(r.ast));
@@ -39,8 +42,8 @@ function createExtended(doc = document) {
     if (!timer) timer = setTimeout(apply, 0);
   }
   function stop() {
-    observer?.disconnect();
-    clearTimeout(timer);
+    stopped=true;observer?.disconnect();
+    clearTimeout(timer);rules.clear();marked.clear();
   }
   return { add, stop };
 }

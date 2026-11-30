@@ -70,7 +70,9 @@ function startCleanup(doc = document, options = {}) {
     mode = options.consentMode === 'reject' ? 'reject' : 'accept';
   const w = doc.defaultView;
   const jsdom = /jsdom/.test(w.navigator.userAgent);
-  const hidden = new Map(),
+  // Weak ownership lets discarded DOM nodes be collected, even after long infinite-scroll sessions.
+  const hidden = new WeakMap(),
+    slots = new Set(),
     pending = new Set(),
     blockedUrls = new Map(),
     labels = new Map();
@@ -106,6 +108,7 @@ function startCleanup(doc = document, options = {}) {
   function hide(n, why) {
     if (hidden.has(n) || n === doc.body || n === doc.documentElement) return;
     hidden.set(n, [n.style.getPropertyValue('display'), n.style.getPropertyPriority('display'), why]);
+    if(why==='slot')slots.add(n);
     try {
       options.onActivity?.();
     } catch {}
@@ -115,7 +118,7 @@ function startCleanup(doc = document, options = {}) {
   function unhide(n) {
     const old = hidden.get(n);
     if (!old) return;
-    hidden.delete(n);
+    hidden.delete(n);slots.delete(n);
     n.removeAttribute(HIDDEN_ATTR);
     if (n.style.getPropertyValue('display') === 'none') {
       if (old[0]) n.style.setProperty('display', old[0], old[1]);
@@ -287,7 +290,7 @@ function startCleanup(doc = document, options = {}) {
         continue;
       }
       // already gone with an ad, a blocked request or a nag; a collapsed empty label box may still grow a creative
-      if (removed(n)) continue;
+      if (removed(n)) {labels.delete(n);continue;}
       const kind = n.matches(CREATIVE_META) ? 'meta' : null;
       const root = adRoot(n, kind || adLabel(n)) || (kind ? soloRoot(n) : null);
       if (root) {
@@ -298,7 +301,7 @@ function startCleanup(doc = document, options = {}) {
         collapseUp(n, 'slot');
       }
     }
-    if (hidden.size && now - lastRecheck > 1500) {
+    if (slots.size && now - lastRecheck > 1500) {
       lastRecheck = now;
       recheck();
     }
@@ -327,7 +330,8 @@ function startCleanup(doc = document, options = {}) {
   }
 
   function inspect(n) {
-    if (!n.matches || hidden.has(n)) return;
+    if (!n.matches) return;
+    if(hidden.has(n)){if(hidden.get(n)[2]==='slot'&&n.isConnected)slots.add(n);return;}
     if (slotClass && n.classList && n.classList.contains(slotClass) && !n.matches('html,body,main')) return hide(n, 'ad');
     const kind = !labels.has(n) && adLabel(n);
     if (kind) {
@@ -348,14 +352,12 @@ function startCleanup(doc = document, options = {}) {
   }
 
   function recheck() {
-    for (const [n, old] of hidden) {
-      if (old[2] !== 'slot') continue;
-      if (!n.isConnected) {
-        hidden.delete(n);
-        continue;
-      }
-      if (!vacant(n)) for (const l of labels.keys()) if (n.contains(l)) labels.set(l, Date.now());
-      const still = vacant(n) && (n.matches(SLOT_SELECTORS) || n.querySelector(SLOT_SELECTORS) || label(textOf(n)) || [n, ...n.querySelectorAll(CONTAINERS)].some(pseudo) || n.querySelector('[' + HIDDEN_ATTR + ']'));
+    if(stopped)return;
+    for(const n of slots){
+      if(!n.isConnected){slots.delete(n);continue;}
+      const empty=vacant(n);
+      if(!empty)for(const l of labels.keys())if(n.contains(l))labels.set(l,Date.now());
+      const still = empty && (n.matches(SLOT_SELECTORS) || n.querySelector(SLOT_SELECTORS) || label(textOf(n)) || [n, ...n.querySelectorAll(CONTAINERS)].some(pseudo) || n.querySelector('[' + HIDDEN_ATTR + ']'));
       if (!still) unhide(n);
     }
   }
@@ -364,17 +366,20 @@ function startCleanup(doc = document, options = {}) {
     timer = null;
     if (stopped) return;
     if (ads) findSlotClass();
+    for(const n of slots)if(!n.isConnected)slots.delete(n);
+    for(const n of labels.keys())if(!n.isConnected)labels.delete(n);
     for (const n of pending)
       if (n.isConnected) {
         inspect(n);
-        walkers.push(doc.createTreeWalker(n, 1));
+        walkers.push({root:n,walker:doc.createTreeWalker(n,1)});
       }
     pending.clear();
     const limit = Date.now() + 12;
     while (walkers.length) {
-      const n = walkers[0].nextNode();
-      if (n) inspect(n);
-      else walkers.shift();
+      const entry=walkers[0];
+      if(!entry.root.isConnected){walkers.shift();continue;}
+      const n=entry.walker.nextNode();
+      if(n)inspect(n);else walkers.shift();
       if (Date.now() > limit) break;
     }
     retryBlocked();
@@ -395,38 +400,39 @@ function startCleanup(doc = document, options = {}) {
       return '';
     }
   }
-  function elementsFor(url) {
-    const out = [];
-    for (const el of doc.querySelectorAll('iframe[src],frame[src],img,embed[src],object[data],video,audio,source[src],input[type=image]')) {
-      const src = el.currentSrc || el.getAttribute('src') || el.getAttribute('data') || '';
-      if (src && absolute(src) === url) out.push(el.matches('source') ? el.parentElement : el);
+  // Match a whole batch using one DOM query, preserving the original per-URL processing order.
+  function collapseBatch(urls){
+    const matches=new Map(),done=new Set();
+    if(!urls.length)return done;
+    const wanted=new Set(urls);
+    for(const el of doc.querySelectorAll('iframe[src],frame[src],img,embed[src],object[data],video,audio,source[src],input[type=image]')){
+      const src=el.currentSrc||el.getAttribute('src')||el.getAttribute('data')||'';
+      if(!src)continue;
+      const url=absolute(src);
+      if(!wanted.has(url))continue;
+      const node=el.matches('source')?el.parentElement:el;
+      if(!node)continue;
+      if(!matches.has(url))matches.set(url,[]);
+      matches.get(url).push(node);
     }
-    return out.filter(Boolean);
-  }
-  function collapseBlocked(url) {
-    let done = false;
-    for (const el of elementsFor(url)) {
-      if (hidden.has(el)) continue;
-      // keep big video players, only drop the ad element itself
-      if (el.matches('video,audio')) hide(el, 'blocked');
-      else collapseUp(el, 'blocked');
-      done = true;
+    for(const url of urls)for(const el of matches.get(url)||[]){
+      if(hidden.has(el))continue;
+      if(el.matches('video,audio'))hide(el,'blocked');
+      else collapseUp(el,'blocked');
+      done.add(url);
     }
     return done;
   }
-  function retryBlocked() {
-    const now = Date.now();
-    for (const [url, time] of blockedUrls) {
-      if (now - time > 15000) blockedUrls.delete(url);
-      else if (collapseBlocked(url)) blockedUrls.delete(url);
-    }
+  function retryBlocked(){
+    const now=Date.now(),urls=[];
+    for(const [url,time] of blockedUrls)if(now-time>15000)blockedUrls.delete(url);else urls.push(url);
+    for(const url of collapseBatch(urls))blockedUrls.delete(url);
   }
-  function collapse(urls) {
-    if (!ads || stopped) return;
-    for (const u of [].concat(urls)) {
-      if (typeof u !== 'string' || !/^https?:/.test(u)) continue;
-      if (!collapseBlocked(u)) blockedUrls.set(u, Date.now());
-    }
+  function collapse(urls){
+    if(!ads||stopped)return;
+    const batch=[...new Set([].concat(urls).filter(u=>typeof u==='string'&&/^https?:/.test(u)))];
+    const done=collapseBatch(batch),now=Date.now();
+    for(const u of batch)if(!done.has(u))blockedUrls.set(u,now);
   }
 
   // --- cookie banners nobody wrote a rule for -----------------------------------------------
@@ -498,7 +504,7 @@ function startCleanup(doc = document, options = {}) {
     }
   }
   function scheduleConsent(delay = 400) {
-    if (!cookies || stopped || consentTimer) return;
+    if (!cookies || stopped || consentTimer || clicks>=4 || Date.now()-started>60000) return;
     consentTimer = w.setTimeout(consentPass, delay);
   }
 
@@ -575,6 +581,7 @@ function startCleanup(doc = document, options = {}) {
   }
 
   let observer;
+  const onLoad=()=>{enqueue(doc.body);recheck();},onShow=()=>enqueue(doc.body),onResourceLoad=e=>e.target?.matches?.('img,iframe')&&labels.size&&scheduleAd();
   function start() {
     if (stopped) return;
     if (ads) {
@@ -607,12 +614,9 @@ function startCleanup(doc = document, options = {}) {
       characterData: true,
       attributeFilter: ['class', 'id', 'style', 'src', 'hidden', 'open', HIDDEN_ATTR],
     });
-    w.addEventListener('load', () => {
-      enqueue(doc.body);
-      recheck();
-    });
-    w.addEventListener('pageshow', () => enqueue(doc.body));
-    doc.addEventListener('load', (e) => e.target?.matches?.('img,iframe') && labels.size && scheduleAd(), true);
+    w.addEventListener('load', onLoad);
+    w.addEventListener('pageshow', onShow);
+    doc.addEventListener('load', onResourceLoad,true);
     for (const t of [1500, 4000, 8000, 15000]) timers.push(w.setTimeout(() => (scheduleNag(0), recheck()), t));
     for (const t of [0, 300, 900, 2000]) timers.push(w.setTimeout(skipInterstitial, t));
   }
@@ -626,7 +630,10 @@ function startCleanup(doc = document, options = {}) {
     w.clearTimeout(consentTimer);
     w.clearTimeout(nagTimer);
     w.clearTimeout(adTimer);
+    w.clearTimeout(interstitialTimer);
     timers.forEach((t) => w.clearTimeout(t));
+    w.removeEventListener('load',onLoad);w.removeEventListener('pageshow',onShow);doc.removeEventListener('load',onResourceLoad,true);doc.removeEventListener('DOMContentLoaded',start);
+    slots.clear();pending.clear();labels.clear();blockedUrls.clear();walkers=[];
   };
   stop.collapse = collapse;
   stop.consent = () => scheduleConsent(0);
