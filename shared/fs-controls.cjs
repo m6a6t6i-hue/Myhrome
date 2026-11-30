@@ -1,5 +1,6 @@
 'use strict';
 const { tr } = require('./i18n.cjs');
+const { fitFullscreenVideo } = require('./fullscreen-fit.cjs');
 // Our own controls over any fullscreen video: seek bar, play and pause, 10 s back and forward, speed, exit.
 // They sit inside the fullscreen element: everything outside it is inert while it is fullscreen. A bare <video>
 // cannot hold anything, so a video never goes fullscreen alone: it moves into our black frame <myhrome-fs> and the
@@ -191,15 +192,20 @@ function startFullscreenControls(opts = {}) {
     }
     const v = pick();
     if (!v) return close();
-    if (ui && ui.video === v && ui.parent === fs) return ui.raise();
+    if (ui && ui.video === v && ui.parent === fs) { ui.fit(); return ui.raise(); }
     close();
     ui = build(v, fs);
   };
   document.addEventListener('fullscreenchange', () => setTimeout(sync, 0));
+  // Native chrome/insets can change the viewport after fullscreenchange.
+  let resizeFrame=0;
+  const resize=()=>{if(resizeFrame||!document.fullscreenElement)return;resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;sync();});};
+  addEventListener('resize',resize);
+  window.visualViewport?.addEventListener('resize',resize);
   document.addEventListener('fullscreenerror', () => {
     if (framed && document.fullscreenElement !== framed.frame) unframe();
   });
-  addEventListener('pagehide', () => { close(); unframe(); }, { once: true });
+  addEventListener('pagehide', () => { close(); unframe();cancelAnimationFrame(resizeFrame);removeEventListener('resize',resize);window.visualViewport?.removeEventListener('resize',resize); }, { once: true });
   // a site that swaps the element (an ad, the next episode) gets the controls moved to the new one
   document.addEventListener('play', (e) => document.fullscreenElement && e.target instanceof HTMLVideoElement && ui?.video !== e.target && sync(), true);
   // the browser's own fullscreen button on a bare <video>
@@ -238,6 +244,7 @@ function startFullscreenControls(opts = {}) {
   }
 
   function build(video, parent) {
+    const fitted=opts.fitVideo ? fitFullscreenVideo(video,parent) : null;
     // a custom element name: the video guard and the cleanup leave it alone, and it can hold a shadow root
     const host = document.createElement('myhrome-controls');
     Object.assign(host.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible', zIndex: '2147483647', display: 'block', pointerEvents: 'auto', opacity: '1', visibility: 'visible' });
@@ -630,7 +637,9 @@ function startFullscreenControls(opts = {}) {
       video,
       parent,
       raise,
+      fit(){fitted?.refresh();},
       destroy() {
+        fitted?.restore();
         keeper.disconnect();
         clearTimeout(hideTimer);
         clearTimeout(tapTimer);
@@ -643,6 +652,6 @@ function startFullscreenControls(opts = {}) {
       },
     };
   }
-  return { close };
+  return { close, refresh: resize };
 }
 module.exports = { startFullscreenControls, enterFullscreen, clock };

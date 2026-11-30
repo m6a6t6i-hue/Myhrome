@@ -26,7 +26,8 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
   ];
   // seek bar, speed and the rest over every fullscreen video; swipes set the phone's own volume and brightness
   let levelWait = null;
-  startFullscreenControls({
+  const fullscreenControls=startFullscreenControls({
+    fitVideo: true,
     levels: {
       get: () =>
         new Promise((resolve, reject) => {
@@ -135,6 +136,7 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       port.postMessage({type:'form-filled',token:message.token,count});
     }
     if (message?.type === 'scan') scan();
+    if (message?.type === 'fullscreen-layout') fullscreenControls.refresh();
     if (message?.type === 'reader' && window.top === window) {
       reader ||= startReader(document);
       const text = reader.toggle();

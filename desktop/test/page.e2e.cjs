@@ -430,6 +430,30 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await context.close();
     });
 
+    await t.test('mobile fullscreen fits a nested site video immediately, without rotation, and restores inline layout', { skip: !ffmpegPath() }, async () => {
+      const {page,context}=await open(browser,SITE+'video','window.__fitFullscreenVideo=true;');
+      try{
+        await page.setViewportSize({width:390,height:780});
+        await page.waitForFunction(()=>document.getElementById('v').readyState>=1);
+        await page.evaluate(()=>{
+          const v=document.getElementById('v'),fs=v.parentElement;
+          fs.id='site-fullscreen';fs.style.cssText='position:relative;width:320px;height:180px';
+          const nested=document.createElement('div');nested.id='site-inner';nested.style.cssText='position:relative;width:280px;height:140px;transform:translate(20px,12px);overflow:hidden';
+          v.before(nested);nested.append(v);
+          v.style.cssText='position:absolute;width:260px!important;height:130px!important;top:5px;left:8px;object-fit:cover';
+          window.__originalStyles=[nested.getAttribute('style'),v.getAttribute('style')];
+          const button=document.createElement('button');button.id='site-fs';button.textContent='Fullscreen';button.onclick=()=>fs.requestFullscreen();document.body.prepend(button);
+        });
+        await page.click('#site-fs');
+        await page.waitForFunction(()=>{const fs=document.fullscreenElement,v=document.getElementById('v');if(!fs||fs.id!=='site-fullscreen'||!document.querySelector('myhrome-controls'))return false;const a=fs.getBoundingClientRect(),b=v.getBoundingClientRect();return Math.abs(a.width-b.width)<2&&Math.abs(a.height-b.height)<2&&Math.abs(a.x-b.x)<2&&Math.abs(a.y-b.y)<2&&getComputedStyle(v).objectFit==='contain';});
+        // Site scripts can still update old player dimensions after entering fullscreen.
+        await page.evaluate(()=>document.getElementById('v').style.setProperty('width','200px','important'));
+        await page.waitForFunction(()=>Math.abs(document.getElementById('v').getBoundingClientRect().width-document.fullscreenElement.getBoundingClientRect().width)<2);
+        await page.evaluate(()=>document.exitFullscreen());
+        await page.waitForFunction(()=>!document.fullscreenElement&&!document.querySelector('myhrome-controls'));
+        assert.equal(await page.evaluate(()=>{const v=document.getElementById('v'),n=document.getElementById('site-inner');return v.parentNode===n&&n.style.width==='280px'&&n.style.transform==='translate(20px, 12px)'&&v.style.width==='200px'&&v.style.height==='130px'&&v.style.objectFit==='cover'&&v.style.left==='8px';}),true,'inline geometry and site update restored');
+      }finally{await context.close();}
+    });
     await t.test('fullscreen video gets our controls: speed, seek bar, keys, exit', { skip: !ffmpegPath() }, async () => {
       const { page, context } = await open(browser, SITE + 'video');
       await page.waitForFunction(() => document.getElementById('v').readyState >= 1 && document.getElementById('v').duration > 20);

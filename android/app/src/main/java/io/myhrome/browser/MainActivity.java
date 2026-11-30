@@ -187,7 +187,7 @@ public class MainActivity extends Activity {
         @Override public void onFirstContentfulPaint(GeckoSession session){if(t==current){if(perfPage<0&&!t.priv&&MediaRules.http(t.url))perfPage=SystemClock.elapsedRealtime()-perfStart;main.postDelayed(this_::endTransition,60);}}
         @Override public void onCrash(GeckoSession session){main.post(()->revive(t));}
         @Override public void onKill(GeckoSession session){main.post(()->revive(t));}
-        @Override public void onFullScreen(GeckoSession session,boolean full){if(t!=current||t.session!=session)return;pageFullscreen=full;if(!full){pipRequest++;setLevel("brightness",-1);}boolean hide=full||isInPictureInPictureMode();top.setVisibility(hide?View.GONE:View.VISIBLE);bottom.setVisibility(hide?View.GONE:View.VISIBLE);}
+        @Override public void onFullScreen(GeckoSession session,boolean full){if(t!=current||t.session!=session)return;pageFullscreen=full;if(!full){pipRequest++;setLevel("brightness",-1);}boolean hide=full||isInPictureInPictureMode();top.setVisibility(hide?View.GONE:View.VISIBLE);bottom.setVisibility(View.GONE);refreshFullscreenLayout(t,session,full);}
         @Override public void onExternalResponse(GeckoSession session,WebResponse response){String url=response.uri;if(!MediaRules.http(url)){try{if(response.body!=null)response.body.close();}catch(Exception ignored){}toast(L.t("Ten rodzaj pobierania nie jest obsługiwany"));return;}String kind=MediaRules.kind(url,DownloadFilename.header(response.headers,"Content-Type"));String name="stream".equals(kind)?MediaRules.filename(url):DownloadFilename.resolve(url,response.headers,null);confirmDownload(t,url,name,kind,response);}
         @Override public void onContextMenu(GeckoSession session,int x,int y,ContextElement element){if(MediaRules.http(element.linkUri)){new AlertDialog.Builder(MainActivity.this,dialogTheme()).setItems(new String[]{L.t("Otwórz w nowej karcie"),L.t("Kopiuj adres")},(d,index)->{if(index==0)newTab(element.linkUri);else{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText(L.t("Adres"),element.linkUri));toast(L.t("Skopiowano adres"));}}).show();}}
     });t.session.setPromptDelegate(prompts);
@@ -214,6 +214,16 @@ public class MainActivity extends Activity {
         @Override public void pause(){main.post(()->{if(mediaTab!=null&&mediaTab.mediaSession!=null)mediaTab.mediaSession.pause();});}
         @Override public void stop(){main.post(()->{if(mediaTab!=null&&mediaTab.mediaSession!=null)mediaTab.mediaSession.pause();});}
     };
+    // Wait for the resized GeckoView to be laid out, then notify its fullscreen document.
+    // No orientation change, session reload, or forced rotation.
+    long fullscreenLayoutGeneration;
+    void refreshFullscreenLayout(Tab t,GeckoSession session,boolean full){
+        final long seq=++fullscreenLayoutGeneration;final SwipeGeckoView view=web;
+        if(view==null||root==null)return;
+        root.requestLayout();content.requestLayout();view.requestLayout();
+        Runnable refresh=()->{if(seq!=fullscreenLayoutGeneration||isDestroyed()||current!=t||t.session!=session||web!=view||pageFullscreen!=full)return;view.invalidate();if(full)for(WebExtension.Port port:new ArrayList<>(t.ports))try{port.postMessage(new JSONObject().put("type","fullscreen-layout"));}catch(Exception ignored){}};
+        view.postOnAnimation(refresh);main.postDelayed(refresh,120);main.postDelayed(refresh,350);
+    }
     // PiP only after the user explicitly selects it in the video menu. Home/Back/play never enter it.
     void requestExplicitPip(Tab t,int width,int height){
         if(t!=current||t.priv||!tabs.contains(t)||lockCover!=null||authenticating||isFinishing()||isDestroyed()||!updateResumed||Build.VERSION.SDK_INT<26||!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){toast(L.t("Ten odtwarzacz nie pozwala na obraz w obrazie."));return;}
