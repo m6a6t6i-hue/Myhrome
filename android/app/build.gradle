@@ -19,6 +19,7 @@ android {
                 def password = System.getenv('MYHROME_ANDROID_KEYSTORE_PASSWORD')
                 if (!password) throw new GradleException('Persistent signing keystore requires MYHROME_ANDROID_KEYSTORE_PASSWORD')
                 storeFile localKey
+                storeType 'PKCS12'
                 storePassword password
                 keyAlias 'androiddebugkey'
                 keyPassword password

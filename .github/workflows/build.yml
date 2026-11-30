@@ -23,6 +23,8 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
+      - name: Validate release scripts
+        run: bash -n tools/publish-build.sh && bash -n tools/verify-android-signature.sh
       - name: Require persistent Android signing key
         env:
           KEY: ${{ secrets.MYHROME_DEBUG_KEYSTORE }}
@@ -38,6 +40,7 @@ jobs:
           printf '%s' "$KEY" | base64 -d > android/.signing/myhrome-debug.keystore
           actual=$(keytool -exportcert -alias androiddebugkey -keystore android/.signing/myhrome-debug.keystore -storepass:env MYHROME_ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
           if [[ "$actual" != "$expected" ]]; then echo "::error::Signing key does not match the established Android certificate."; exit 1; fi
+          echo "Persistent Android signing certificate verified: $actual"
       - name: Testy nazw pobieranych plików
         run: |
           mkdir -p /tmp/myhrome-tests
