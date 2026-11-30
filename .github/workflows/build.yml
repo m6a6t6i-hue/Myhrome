@@ -58,6 +58,8 @@ jobs:
           java -cp /tmp/myhrome-tests io.myhrome.browser.UpdateAssetsTest
           javac -encoding UTF-8 -cp /tmp/myhrome-tests -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/MenuBounds.java android/tests/MenuBoundsTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.MenuBoundsTest
+          javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/CrashRecovery.java android/tests/CrashRecoveryTest.java
+          java -cp /tmp/myhrome-tests io.myhrome.browser.CrashRecoveryTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/PasswordCSV.java android/tests/PasswordCSVTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.PasswordCSVTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/SecurityBoundaries.java android/tests/SecurityBoundariesTest.java

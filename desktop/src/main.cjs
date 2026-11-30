@@ -635,6 +635,8 @@ function newTab(url, opts = {}) {
   });
   wc.on("did-finish-load",()=>{if(t.id===active&&!t.pendingRestore&&!t.priv&&httpURL(t.wc.getURL()))mark("firstPageLoad");});
   wc.on("render-process-gone", () => {
+    if(tabs.get(t.id)!==t||t.wc!==wc)return;
+    t.loading=false;t.rendererCrashed=true;
     t.error = tr("Strona została zamknięta. Odśwież kartę, aby ją przywrócić.");
     layout();
     push();
@@ -707,7 +709,7 @@ function closeTab(id) {
 }
 function prepareRestoredTab(t,url){lazyRestore.defer(t,url);t.note=noteId(url);t.title=t.note?tr("Notatka"):new URL(url).hostname;t.allowed=allowed(t);push();}
 function navigate(t, url) {
-  if(t&&tabURL(url))lazyRestore.cancel(t);
+  if(t&&tabURL(url)){lazyRestore.cancel(t);t.rendererCrashed=false;}
   const note = noteId(url);
   if (t && note) {
     t.note = note;
@@ -1221,6 +1223,7 @@ async function command(event, cmd, arg) {
     case "reload":
       if(t?.pendingRestore){const url=lazyRestore.take(t,restoreProtectionSettled);if(url)navigate(t,url);break;}
       if (t?.url) {
+        if(t.rendererCrashed){navigate(t,t.url);break;}
         t.error = "";
         layout();
         t.loading ? t.wc.stop() : t.wc.reload();
