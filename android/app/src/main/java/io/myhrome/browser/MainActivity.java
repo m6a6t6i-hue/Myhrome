@@ -400,7 +400,7 @@ public class MainActivity extends Activity {
         fadeSpinner=new ProgressBar(this);fadeSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         fadeLayer.addView(fadeSpinner,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.CENTER));
         content.addView(fadeLayer,new FrameLayout.LayoutParams(-1,-1));
-        fadeLayer.addOnLayoutChangeListener((view,l,top,r,b,ol,ot,orr,ob)->{if(fading&&fade.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)positionPreview(fade,((android.graphics.drawable.BitmapDrawable)fade.getDrawable()).getBitmap());});
+        fadeLayer.addOnLayoutChangeListener((view,l,top,r,b,ol,ot,orr,ob)->{if(fading&&(r-l!=orr-ol||b-top!=ob-ot)&&fade.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)positionPreview(fade,((android.graphics.drawable.BitmapDrawable)fade.getDrawable()).getBitmap());});
     }
     void coverTab(Tab t,Bitmap snapshot,boolean cold,boolean waitForNavigation){
         if(t==null||t.priv||turning||isDestroyed()||reduceEffects())return;
@@ -410,7 +410,7 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=31)fade.setRenderEffect(cold&&snapshot!=null?android.graphics.RenderEffect.createBlurEffect(dp(14),dp(14),Shader.TileMode.CLAMP):null);
         fadeSpinner.setVisibility(View.GONE);fadeLayer.setAlpha(1);fadeLayer.setVisibility(View.VISIBLE);fadeLayer.bringToFront();
         if(cold)main.postDelayed(()->{if(generation==fadeSeq&&fading&&fadeCold&&!fadeRevealing&&current==t)fadeSpinner.setVisibility(View.VISIBLE);},TabMotion.SPINNER_DELAY_MS);
-        main.postDelayed(()->{if(generation==fadeSeq&&fading&&current==t&&!fadeWaiting)revealCover(generation);},TabMotion.MAX_COVER_MS);
+        main.postDelayed(()->{if(generation==fadeSeq&&fading&&current==t&&!fadeWaiting)revealCover(generation);},cold?TabMotion.MAX_COVER_MS:750);
         // Startup can be waiting on extension initialization; keep the restored preview visible until navigation starts.
         main.postDelayed(()->{if(generation==fadeSeq&&fading&&current==t)revealCover(generation);},15000);
     }
@@ -431,7 +431,7 @@ public class MainActivity extends Activity {
         if(t.surfacePainted||t.motionError){web.postOnAnimation(()->web.postOnAnimation(reveal));return;}
         // Some already-rendered sessions do not emit a new paint event. Only fall back after an actual frame capture.
         web.postOnAnimation(()->{if(generation!=fadeSeq||current!=t||!coverReady())return;try{web.capturePixels().accept(b->{if(b!=null&&!b.isRecycled())web.postOnAnimation(reveal);else if(generation==fadeSeq)fadeChecking=false;},e->{if(generation==fadeSeq)fadeChecking=false;});}catch(Exception ignored){if(generation==fadeSeq)fadeChecking=false;}});
-        main.postDelayed(()->{if(generation==fadeSeq&&fadeChecking){fadeChecking=false;if(t.surfacePainted)maybeReveal();}},200);
+        main.postDelayed(()->{if(generation==fadeSeq&&fadeChecking){fadeChecking=false;if(t.surfacePainted)maybeReveal();else if(!fadeCold&&coverReady())maybeReveal();}},200);
     }
     void revealCover(int generation){
         if(generation!=fadeSeq||!fading||fadeRevealing||fadeLayer==null)return;
@@ -1042,7 +1042,7 @@ public class MainActivity extends Activity {
             else{slideShotB.setImageDrawable(null);slideShotB.setVisibility(View.GONE);slideMark.setVisibility(View.VISIBLE);slideMark.setAlpha(dark?.16f:.11f);slideTitle.setVisibility(blank?View.GONE:View.VISIBLE);slideTitle.setText(t.title);}}
         slideDots.setText(dots(tabs.indexOf(t==null?current:t)));
         if(web.getVisibility()==View.VISIBLE){final Tab source=current;Runnable cached=()->{if(id==slideId&&!slideEnding&&!slideShown&&current==source&&validPreview(source)){positionPreview(slideShotA,source.thumb);if(Build.VERSION.SDK_INT>=31&&needsLoad(source))slideShotA.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(dp(18),dp(18),Shader.TileMode.CLAMP));showSlide();}};
-            if(fading&&fadeOwner==source){cached.run();}
+            if(fading&&fadeOwner==source){cached.run();if(!slideShown){slideShotA.setImageDrawable(null);showSlide();}}
             else{try{web.capturePixels().accept(b->{if(b!=null&&id==slideId&&!slideEnding&&!slideShown&&current==source&&source!=null&&!source.priv&&!isDestroyed()){positionPreview(slideShotA,b);showSlide();}},e->cached.run());}catch(Exception e){cached.run();}main.postDelayed(cached,65);}}
         else{View f=front();int w=f.getWidth(),h=f.getHeight();if(w>0&&h>0){Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);f.draw(new Canvas(b));positionPreview(slideShotA,b);showSlide();}}}
     void showSlide(){slideShown=true;slide.bringToFront();slide.setVisibility(View.VISIBLE);slideTo(slideDx);}

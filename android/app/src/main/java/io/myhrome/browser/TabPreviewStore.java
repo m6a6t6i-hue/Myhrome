@@ -19,7 +19,7 @@ final class TabPreviewStore {
     void pruneAsync(Set<String> live){IO.execute(()->prune(live));}
     TabPreviewStore(Context context){dir=new File(context.getNoBackupFilesDir(),"tab-previews");}
     private AtomicFile file(String id){if(!SnapshotPolicy.validId(id))throw new IllegalArgumentException();return new AtomicFile(new File(dir,id+".preview"));}
-    void write(String id,String page,Bitmap bitmap){
+    synchronized void write(String id,String page,Bitmap bitmap){
         if(!SnapshotPolicy.validId(id)||page==null||bitmap==null||bitmap.isRecycled())return;
         AtomicFile target=null;FileOutputStream stream=null;
         try{
@@ -32,7 +32,7 @@ final class TabPreviewStore {
             target=file(id);stream=target.startWrite();stream.write(data);target.finishWrite(stream);stream=null;
         }catch(Exception e){if(target!=null&&stream!=null)target.failWrite(stream);android.util.Log.w("MyhromePreview","Could not save tab preview");}
     }
-    Bitmap read(String id,String page){
+    synchronized Bitmap read(String id,String page){
         if(!SnapshotPolicy.validId(id)||page==null)return null;
         try{
             AtomicFile f=file(id);File base=f.getBaseFile();
@@ -47,8 +47,8 @@ final class TabPreviewStore {
             return BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,options);
         }catch(Exception e){return null;}
     }
-    void delete(String id){if(SnapshotPolicy.validId(id))file(id).delete();}
-    void prune(Set<String> live){
+    synchronized void delete(String id){if(SnapshotPolicy.validId(id))file(id).delete();}
+    synchronized void prune(Set<String> live){
         File[] entries=dir.listFiles();if(entries==null)return;
         for(File entry:entries){String name=entry.getName();int split=name.indexOf(".preview");
             if(split!=32||!name.matches("[0-9a-f]{32}\\.preview(?:\\.bak|\\.new)?"))continue;
