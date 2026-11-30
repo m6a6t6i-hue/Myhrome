@@ -69,6 +69,30 @@ test('scriptlet bundle isolates rules from each other', () => {
   assert.deepEqual(ctx.window, { a: 1, b: 2 });
 });
 
+test('YouTube scriptlets do not recursively serialize through earlier rules', () => {
+  const page = 'https://www.youtube.com/watch?v=test';
+  const dom = new JSDOM('', { url: page, runScripts: 'outside-only' });
+  const w = dom.window;
+  try {
+    Object.assign(w, { Request: globalThis.Request, Response: globalThis.Response, fetch: globalThis.fetch });
+    const stringify = w.JSON.stringify;
+    let calls = 0;
+    w.JSON.stringify = function (...args) {
+      calls++;
+      return Reflect.apply(stringify, this, args);
+    };
+    const scripts = shield.scripts(page, page);
+    w.eval(scriptletBundle(scripts));
+    calls = 0;
+    assert.equal(w.eval('JSON.stringify({videoId:"test"})'), '{"videoId":"test"}');
+    assert.ok(calls > 1, 'exercise installed JSON hooks');
+    assert.ok(calls <= scripts.length + 1, 'expected at most one extra serialization per rule, got ' + calls);
+    assert.equal('scriptletGlobals' in w, false);
+  } finally {
+    w.close();
+  }
+});
+
 test('consent init response: accept mode opts in, reject mode opts out, rules are filtered per site', () => {
   const rules = require('@duckduckgo/autoconsent/rules/compact-rules.json');
   const a = initResponse(filterCompactRules, rules, { url: 'https://www.onet.pl/', mainFrame: true, mode: 'accept' });
