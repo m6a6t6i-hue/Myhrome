@@ -1,0 +1,3 @@
+const test=require("node:test"),assert=require("node:assert/strict");const h=require("../src/history-io.cjs");
+test("Chrome Takeout and newest duplicate",()=>{const r=h.parse(JSON.stringify({"Browser History":[{url:"https://example.org/",title:"old",time_usec:1000000},{url:"https://example.org/",title:"new",time_usec:2000000},{url:"javascript:alert(1)"}]}));assert.deepEqual(r,[{url:"https://example.org/",title:"new",time:2000}]);assert.deepEqual(h.parse(h.serialize(r)),r);});
+test("preserves existing history and rejects invalid format",()=>{const r=h.parse('[{"url":"https://example.org","title":"new"}]');const old=[{url:"https://example.org/",title:"old"}];assert.deepEqual(h.merge(old,r),old);assert.throws(()=>h.parse('{"unknown":[]}'));});

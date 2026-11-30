@@ -36,6 +36,7 @@ globalThis.__myhromeLang = LANG;
 app.commandLine.appendSwitch("lang", LANG === "en" ? "en-US" : "pl");
 const { tr } = require("./i18n.cjs");
 const bookmarkIO = require("./bookmark-io.cjs");
+const historyIO = require("./history-io.cjs");
 const passwordImport = require("./password-import.cjs");
 const updateCheck = require("./update-check.cjs");
 const { httpURL, address, mediaKind, blocked, nameFor, stripTracking } = require("./core.cjs");
@@ -1117,6 +1118,15 @@ async function command(event, cmd, arg) {
       if(!picked.canceled&&picked.filePath){await fs.promises.writeFile(picked.filePath,bookmarkIO.serialize(store.bookmarks),"utf8");status(tr("Zakładki zapisane"));}
       break;
     }
+    case "import-history": {
+      const picked=await dialog.showOpenDialog(win,{title:tr("Importuj historię"),properties:["openFile"],filters:[{name:"JSON",extensions:["json"]}]});
+      if(picked.canceled||!picked.filePaths[0])break;
+      try{const file=picked.filePaths[0];if((await fs.promises.stat(file)).size>historyIO.MAX)throw Error();const next=historyIO.merge(store.history,historyIO.parse(await fs.promises.readFile(file,"utf8")));const count=next.length-store.history.length;store.history=next;save();push();status(tr("Dodano wpisy historii: ")+count);}catch{throw Error(tr("Nie udało się odczytać lub zapisać historii."));}break;
+    }
+    case "export-history": {
+      const picked=await dialog.showSaveDialog(win,{title:tr("Eksportuj historię"),defaultPath:"Myhrome-history.json",filters:[{name:"JSON",extensions:["json"]}]});
+      if(!picked.canceled&&picked.filePath){try{await fs.promises.writeFile(picked.filePath,historyIO.serialize(store.history),"utf8");status(tr("Historia zapisana"));}catch{throw Error(tr("Nie udało się odczytać lub zapisać historii."));}}break;
+    }
     case "clear-history":
       store.history = [];closedTabs.length=0;
       save();
@@ -1177,7 +1187,7 @@ async function command(event, cmd, arg) {
     case "edit-bookmark": {
       const b=store.bookmarks.find(x=>x.url===arg?.url);if(!b)break;
       if(typeof arg.title!=="string"||typeof arg.folder!=="string")throw Error("Invalid bookmark");
-      b.title=arg.title.trim().slice(0,512)||b.url;b.folder=arg.folder.trim().slice(0,100);
+      b.title=arg.title.trim().slice(0,512)||b.url;b.folder=arg.folder.split("/").map(x=>x.trim()).filter(Boolean).slice(0,16).join("/").slice(0,512);
       save();push();break;
     }
     case "import-passwords": {

@@ -407,13 +407,13 @@ function renderPanel() {
     }
   }
   if (p === "bookmarks" || p === "history") {
-    if (p === "history") body.append(button(tr("Przywróć zamkniętą kartę"), () => cmd("reopen-closed")),button(tr("Wyczyść historię"), () => cmd("clear-history")));
+    if (p === "history") {const tools=node("div",null,"actions");tools.append(button(tr("Importuj historię"),()=>cmd("import-history")),button(tr("Eksportuj historię"),()=>cmd("export-history")));body.append(tools,button(tr("Przywróć zamkniętą kartę"), () => cmd("reopen-closed")),button(tr("Wyczyść historię"), () => cmd("clear-history")));}
     else {const tools=node("div",null,"actions");tools.append(button(tr("Importuj zakładki"),()=>cmd("import-bookmarks")),button(tr("Eksportuj zakładki"),()=>cmd("export-bookmarks")));body.append(tools);}
     const search = node("input");
     search.className = "find-input";
     search.placeholder = p === "history" ? tr("Szukaj w historii") : tr("Szukaj w zakładkach");
     search.value = libraryQuery[p] || "";
-    const folders=node("select");if(p==="bookmarks"){for(const f of ["",...new Set(state.bookmarks.map(x=>x.folder||""))].filter((x,i,a)=>a.indexOf(x)===i)){const o=node("option",f||tr("Wszystkie foldery"));o.value=f;folders.append(o);}folders.value=bookmarkFolder;if(folders.selectedIndex<0){bookmarkFolder="";folders.value="";}body.append(folders);}
+    const folders=node("select");if(p==="bookmarks"){for(const f of ["",...new Set(state.bookmarks.flatMap(x=>{const parts=(x.folder||"").split("/").filter(Boolean);return parts.map((_,i)=>parts.slice(0,i+1).join("/"));}).sort())].filter((x,i,a)=>a.indexOf(x)===i)){const o=node("option",f||tr("Wszystkie foldery"));o.value=f;folders.append(o);}folders.value=bookmarkFolder;if(folders.selectedIndex<0){bookmarkFolder="";folders.value="";}body.append(folders);}
     const list = node("div");
     list.style.cssText = "display:grid;gap:13px";
     const fill = () => {
@@ -422,13 +422,13 @@ function renderPanel() {
       list.replaceChildren();
       let n = 0;
       for (const r of state[p]) {
-        if(p==="bookmarks"&&bookmarkFolder&&(r.folder||"")!==bookmarkFolder)continue;
+        if(p==="bookmarks"&&bookmarkFolder&&(r.folder||"")!==bookmarkFolder&&!(r.folder||"").startsWith(bookmarkFolder+"/"))continue;
         if (q && !(r.title || "").toLowerCase().includes(q) && !r.url.toLowerCase().includes(q)) continue;
         if (++n > (p === "bookmarks" ? 1000 : 300)) break;
         const e = entry(r.title, r.url+(p==="bookmarks"&&r.folder?" · "+r.folder:""));
         const actions = node("div", null, "actions");
         actions.append(button(tr("Otwórz"), () => cmd("open", r.url)), button(tr("Usuń"), () => cmd(p === "history" ? "forget-history" : "forget-bookmark", r.url)));
-        if(p==="bookmarks")actions.append(button(tr("Edytuj"),()=>{if(e.querySelector(".bookmark-edit"))return;const edit=node("div",null,"bookmark-edit");const title=node("input"),folder=node("input");title.value=r.title||r.url;folder.value=r.folder||"";title.placeholder=tr("Nazwa zakładki");folder.placeholder=tr("Folder");title.setAttribute("aria-label",tr("Nazwa zakładki"));folder.setAttribute("aria-label",tr("Folder"));title.className=folder.className="find-input";edit.append(title,folder,button(tr("Zapisz"),()=>{edit.remove();cmd("edit-bookmark",{url:r.url,title:title.value,folder:folder.value});}),button(tr("Anuluj"),()=>edit.remove()));e.append(edit);title.focus();}));
+        if(p==="bookmarks")actions.append(button(tr("Edytuj"),()=>{if(e.querySelector(".bookmark-edit"))return;const edit=node("div",null,"bookmark-edit");const title=node("input"),folder=node("input");title.value=r.title||r.url;folder.value=r.folder||"";title.placeholder=tr("Nazwa zakładki");folder.placeholder=tr("Folder / Podfolder");title.setAttribute("aria-label",tr("Nazwa zakładki"));folder.setAttribute("aria-label",tr("Folder"));title.className=folder.className="find-input";edit.append(title,folder,button(tr("Zapisz"),()=>{edit.remove();cmd("edit-bookmark",{url:r.url,title:title.value,folder:folder.value});}),button(tr("Anuluj"),()=>edit.remove()));e.append(edit);title.focus();}));
         e.append(actions);
         list.append(e);
       }

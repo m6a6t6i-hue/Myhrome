@@ -609,5 +609,11 @@
  "Wszystkie foldery": "All folders",
  "Folder": "Folder",
  "Nazwa zakładki": "Bookmark name",
- "Edytuj": "Edit"
+ "Edytuj": "Edit",
+ "Importuj historię": "Import history",
+ "Eksportuj historię": "Export history",
+ "Historia zapisana": "History saved",
+ "Dodano wpisy historii: ": "History entries added: ",
+ "Nie udało się odczytać lub zapisać historii.": "Could not read or save history.",
+ "Folder / Podfolder": "Folder / Subfolder"
 }
