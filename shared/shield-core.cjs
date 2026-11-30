@@ -148,7 +148,10 @@ function createShield({ Request, parse, ads, annoyances }) {
 // Script string run in the page's main world: wraps scriptlets so one failing rule cannot stop the others.
 function scriptletBundle(list) {
   if (!list.length) return '';
-  return list.map((s) => 'try{(function(){\n' + s + '\n})()}catch(e){}').join('\n');
+  // Ghostery uses scriptletGlobals.safeSelf to capture native APIs before installing hooks.
+  // Keep that snapshot local to this injection and share it across the isolated rule bodies.
+  const rules = list.map((script) => 'try{(function(scriptletGlobals){\n' + script + '\n})(shared)}catch(e){}');
+  return '(function(shared){\n' + rules.join('\n') + '\n})({});';
 }
 
 module.exports = { createShield, scriptletBundle, hostOf };
