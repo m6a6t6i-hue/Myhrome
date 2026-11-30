@@ -161,6 +161,8 @@ function startFullscreenControls(opts = {}) {
     // the chosen speed carries over to the next video in this page (next episode, autoplay)
     remembered = 1;
   let swapping = false;
+  let pipVideo=null,pipFit=null;
+  const clearPip=()=>{pipFit?.restore();pipFit=null;pipVideo=null;};
   const pick = () => {
     const fs = document.fullscreenElement;
     if (!fs) return null;
@@ -179,6 +181,10 @@ function startFullscreenControls(opts = {}) {
   };
   const sync = () => {
     const fs = document.fullscreenElement;
+    if(pipVideo){
+      if(fs?.tagName==='MYHROME-FS'&&pipVideo.parentElement===fs){close();pipFit?.refresh();return;}
+      clearPip();
+    }
     if (!fs) {
       if (swapping) return;
       close();
@@ -205,7 +211,7 @@ function startFullscreenControls(opts = {}) {
   document.addEventListener('fullscreenerror', () => {
     if (framed && document.fullscreenElement !== framed.frame) unframe();
   });
-  addEventListener('pagehide', () => { close(); unframe();cancelAnimationFrame(resizeFrame);removeEventListener('resize',resize);window.visualViewport?.removeEventListener('resize',resize); }, { once: true });
+  addEventListener('pagehide', () => { clearPip();close(); unframe();cancelAnimationFrame(resizeFrame);removeEventListener('resize',resize);window.visualViewport?.removeEventListener('resize',resize); }, { once: true });
   // a site that swaps the element (an ad, the next episode) gets the controls moved to the new one
   document.addEventListener('play', (e) => document.fullscreenElement && e.target instanceof HTMLVideoElement && ui?.video !== e.target && sync(), true);
   // the browser's own fullscreen button on a bare <video>
@@ -652,6 +658,15 @@ function startFullscreenControls(opts = {}) {
       },
     };
   }
-  return { close, refresh: resize };
+  return { close, refresh: resize,
+    preparePip(video){
+      const fs=document.fullscreenElement;
+      if(!fs||fs.tagName!=='MYHROME-FS'||video.parentElement!==fs)return false;
+      close();clearPip();pipVideo=video;pipFit=fitFullscreenVideo(video,fs);
+      if(!pipFit){clearPip();return false;}
+      return true;
+    },
+    finishPip(){clearPip();sync();},
+  };
 }
 module.exports = { startFullscreenControls, enterFullscreen, clock };

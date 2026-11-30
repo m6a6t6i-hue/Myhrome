@@ -5,7 +5,7 @@ import { installPlayer } from '../../../shared/player.js';
 import { startReader } from '../../../shared/reader.cjs';
 import { startLogins } from '../../../shared/logins.cjs';
 import { startFullscreenControls } from '../../../shared/fs-controls.cjs';
-startFullscreenControls({ openShadow: true, fitVideo: window.__fitFullscreenVideo === true });
+window.__fullscreenControls=startFullscreenControls({ openShadow: true, fitVideo: window.__fitFullscreenVideo === true });
 const blocked = [];
 window.__myhromeBlocked = (urls) => blocked.forEach((fn) => fn(urls));
 window.__saved = [];

@@ -430,6 +430,24 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await context.close();
     });
 
+    await t.test('PiP preparation isolates video, removes browser controls and allows inline restoration', { skip: !ffmpegPath() }, async () => {
+      const {page,context}=await open(browser,SITE+'video','window.__fitFullscreenVideo=true;');
+      try{
+        await page.waitForFunction(()=>document.getElementById('v').readyState>=1);
+        await page.evaluate(()=>{const v=document.getElementById('v');window.__pipParent=v.parentNode;const b=document.createElement('button');b.id='pipfs';b.textContent='Fullscreen';b.onclick=()=>v.requestFullscreen();document.body.prepend(b);});
+        await page.click('#pipfs');
+        await page.waitForFunction(()=>document.fullscreenElement?.tagName==='MYHROME-FS'&&document.querySelector('myhrome-controls'));
+        assert.equal(await page.evaluate(()=>window.__fullscreenControls.preparePip(document.getElementById('v'))),true);
+        await page.waitForFunction(()=>{const fs=document.fullscreenElement;return fs?.children.length===1&&fs.firstElementChild.id==='v'&&!document.querySelector('myhrome-controls');});
+        await page.setViewportSize({width:320,height:180});
+        await page.waitForFunction(()=>{const a=document.fullscreenElement.getBoundingClientRect(),b=document.getElementById('v').getBoundingClientRect();return Math.abs(a.width-b.width)<2&&Math.abs(a.height-b.height)<2;});
+        await page.evaluate(()=>{window.__fullscreenControls.finishPip();return document.exitFullscreen();});
+        await page.waitForFunction(()=>!document.fullscreenElement&&!document.querySelector('myhrome-fs,myhrome-controls')&&document.getElementById('v').parentNode===window.__pipParent);
+        assert.equal(await page.evaluate(()=>window.__fullscreenControls.preparePip(document.getElementById('v'))),false,'inline page cannot enter PiP directly');
+        await page.evaluate(()=>document.getElementById('v').play());
+        assert.equal(await page.evaluate(()=>document.getElementById('v').paused),false);
+      }finally{await context.close();}
+    });
     await t.test('mobile fullscreen fits a nested site video immediately, without rotation, and restores inline layout', { skip: !ffmpegPath() }, async () => {
       const {page,context}=await open(browser,SITE+'video','window.__fitFullscreenVideo=true;');
       try{
