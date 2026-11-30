@@ -23,8 +23,10 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
-      - name: Validate release scripts
-        run: bash -n tools/publish-build.sh && bash -n tools/verify-android-signature.sh && bash -n tools/sign-android-apk.sh
+      - name: Validate release scripts and signer selection
+        run: |
+          bash -n tools/publish-build.sh && bash -n tools/verify-android-signature.sh && bash -n tools/sign-android-apk.sh
+          bash tools/test-android-signature.sh
       - name: Require persistent Android signing key
         env:
           KEY: ${{ secrets.MYHROME_DEBUG_KEYSTORE }}
@@ -186,6 +188,12 @@ jobs:
         with:
           name: Myhrome-Android-${{ github.sha }}
           path: out/android
+      - uses: actions/setup-java@v5
+        if: needs.apk.result == 'success'
+        with: { distribution: temurin, java-version: 21 }
+      - name: Ensure pinned Android verifier for publication
+        if: needs.apk.result == 'success'
+        run: bash tools/ensure-android-verifier.sh
       - name: Publish Android
         id: publish_android
         if: needs.apk.result == 'success'

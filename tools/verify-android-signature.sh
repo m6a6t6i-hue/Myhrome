@@ -8,12 +8,13 @@ sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 signer=${APKSIGNER:-}
 if [[ -z "$signer" ]]; then
   if [[ -z "$sdk" || ! -d "$sdk/build-tools" ]]; then echo "::error::Android SDK build tools required for signing verification"; exit 1; fi
-  signer=$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -1)
+  signer="$sdk/build-tools/36.0.0/apksigner"
 fi
 if [[ -z "$signer" || ! -x "$signer" ]]; then echo "::error::apksigner not available"; exit 1; fi
-report=$("$signer" verify --print-certs "$apk")
+report=$(LC_ALL=C "$signer" verify --print-certs "$apk")
 actual=$(printf '%s\n' "$report" | awk '/^[[:space:]]*Signer #[0-9]+ certificate SHA-256 digest:[[:space:]]*/{sub(/^[^:]*:[[:space:]]*/, "");gsub(/[:[:space:]]/, "");print tolower($0)}')
 if [[ "$actual" != "$expected" ]]; then
+  echo "Verifier: $signer"
   echo "Expected public certificate SHA-256: $expected"
   printf 'Actual public signer digest(s): %s\n' "${actual:-not found}"
   echo "::error::APK certificate mismatch; refusing to distribute an incompatible update"
