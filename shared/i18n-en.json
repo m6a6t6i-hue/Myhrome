@@ -767,5 +767,13 @@
  "Wszystkie ustawienia": "All settings",
  "Tylko motyw": "Theme only",
  "Tylko wyszukiwarka": "Search engine only",
- "Tylko animacje": "Animations only"
+ "Tylko animacje": "Animations only",
+ "Karty z innych urządzeń": "Tabs from other devices",
+ "Nie znaleziono dostępnego sparowanego urządzenia.": "No available paired device found.",
+ "Czekam na zgodę na drugim urządzeniu…": "Waiting for approval on the other device…",
+ "Nie udało się pobrać kart lub odmówiono dostępu.": "Could not retrieve tabs or access was denied.",
+ "Udostępnić otwarte karty?": "Share open tabs?",
+ "Udostępnij jednorazowo adresy i tytuły zwykłych kart. Karty prywatne i notatki nie są wysyłane.": "Share the URLs and titles of ordinary tabs once. Private tabs and notes are not sent.",
+ "Lista wygasła. Pobierz ją ponownie.": "The list expired. Retrieve it again.",
+ "Brak otwartych stron do udostępnienia.": "No open pages to share."
 }

@@ -280,12 +280,14 @@ function renderPanel() {
     about: tr("O Myhrome"),
     sync: tr("Synchronizuj kartę"),
     "sync-center":tr("Myhrome Sync"),
+    "remote-tabs":tr("Karty z innych urządzeń"),
     "sync-qr":tr("Kod QR"),
     "form-profile":tr("Dane formularzy"),
     backup:tr("Kopia zapasowa"),
   }[p];
   if (p === "settings") renderSettings(body);
   if(p==="sync-center")renderSyncCenter(body);
+  if(p==="remote-tabs")renderRemoteTabs(body);
   if(p==="sync-qr")renderPairQR(body);
   if(p==="form-profile")renderFormProfile(body);
   if(p==="backup")renderBackup(body);
@@ -759,12 +761,14 @@ async function renderPairQR(body){const root=node("div",null,"sync-qr-panel");bo
  if(qr&&typeof qr.image==="string"&&qr.image.startsWith("data:image/gif;base64,")){const img=node("img");img.src=qr.image;img.alt=tr("Kod QR");img.style.cssText="display:block;width:100%;max-width:260px;margin:12px auto;image-rendering:pixelated;background:white";root.append(img);const label=node("p",tr("Ważny przez 2 minuty"),"muted");root.append(label);setTimeout(()=>{if(img.isConnected){img.remove();label.textContent=tr("Kod wygasł. Wygeneruj nowy.");}},Math.max(0,qr.expires-Date.now()));}
  root.append(button(tr("Wygeneruj nowy kod"),refresh),button(tr("Wróć"),()=>cmd("panel","sync-center")));}
  await refresh();}
+function renderRemoteTabs(body){const s=state.remoteTabs;body.append(button(tr("Wróć"),()=>cmd("panel","sync-center")));if(!s){body.append(node("p",tr("Lista wygasła. Pobierz ją ponownie."),"muted"));return;}const g=group(body,s.name);if(!s.rows.length){g.append(node("p",tr("Brak otwartych stron do udostępnienia."),"muted"));return;}for(let i=0;i<s.rows.length;i++){const t=s.rows[i];row(g,t.title,t.url,"›",()=>cmd("remote-tab-open",i));}}
 function renderSyncCenter(body){
  const devices=group(body,tr("Urządzenia"));
  row(devices,tr("Sparuj urządzenie"),null,"›",async()=>{await cmd("device-pair");if(state.panel==="sync-center")renderPanel();});
  row(devices,tr("Pokaż kod QR"),null,"›",()=>cmd("panel","sync-qr"));
  row(devices,tr("Sparowane urządzenia"),null,"›",async()=>{await cmd("library-pairs");if(state.panel==="sync-center")renderPanel();});
  const transfers=group(body,tr("Synchronizacja"));
+ row(transfers,tr("Karty z innych urządzeń"),null,"›",()=>cmd("remote-tabs"));
  row(transfers,tr("Synchronizuj teraz"),null,"›",()=>cmd("sync-now"));
  row(transfers,tr("Status urządzeń"),null,"›",()=>cmd("sync-status"));
  if(active()&&!active().priv)row(transfers,tr("Synchronizuj kartę"),null,"›",()=>cmd("panel","sync"));
