@@ -24,4 +24,4 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
           E2E_BROWSER: ${{ matrix.browser }}
-        run: cd desktop && npm test && node --test test/page.e2e.cjs
+        run: cd desktop && node --test --test-timeout=30000 test/*.test.cjs && node --test test/page.e2e.cjs

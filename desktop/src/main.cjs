@@ -50,6 +50,7 @@ const syncStatus=require("./sync-status.cjs");
 const settingsTransfer=require("./settings-transfer.cjs");
 const remoteTabs=require("./remote-tabs.cjs");
 const deviceCenter=require("./device-center.cjs");
+const sessionState=require("./session-state.cjs"),{readImage}=require("./image-fetch.cjs");
 const backupCrypto=require("./backup-crypto.cjs"),backupLibrary=require("./backup-library.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
@@ -125,7 +126,7 @@ let filtersReady = false;
 const closedTabs = [];
 const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false };
 const file = () => path.join(app.getPath("userData"), "myhrome.json");
-let vaultReadFailed=false,vaultWasEncrypted=false;
+let vaultReadFailed=false,vaultWasEncrypted=false,restoringSession=true;
 function load() {
   try {
     const s = JSON.parse(fs.readFileSync(file(), "utf8"));
@@ -145,8 +146,7 @@ function load() {
       history: Array.isArray(s.history) ? s.history.slice(0, 300) : [],
       autoHistory:s.autoHistory===true&&Number.isSafeInteger(s.autoHistorySince)&&s.autoHistorySince>0,autoHistorySince:Number.isSafeInteger(s.autoHistorySince)?s.autoHistorySince:0,autoHistoryDeleted:Array.isArray(s.autoHistoryDeleted)?s.autoHistoryDeleted.slice(0,5000):[],autoHistoryUnsafe:s.autoHistoryUnsafe===true||(s.autoHistoryDeleted!==undefined&&(!Array.isArray(s.autoHistoryDeleted)||s.autoHistoryDeleted.length>5000||s.autoHistoryDeleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))),
       allow: Array.isArray(s.allow) ? s.allow.filter((x) => typeof x === "string").slice(0, 1000) : [],
-      session: Array.isArray(s.session) ? s.session.filter(httpURL).slice(0, 20) : [],
-      active: Number(s.active) || 0,
+      ...sessionState.restore(s.session,Number(s.active)||0,s.notes),
       manual: Array.isArray(s.manual) ? s.manual : [],
       lowMotion: !!s.lowMotion,
       consentMode: s.consentMode === "reject" ? "reject" : "accept",
@@ -210,15 +210,12 @@ async function unlock(reason) {
 function saveNow() {
   if (!store||vaultReadFailed||(vaultWasEncrypted&&!safeStorage.isEncryptionAvailable())) return false;
   clearTimeout(saveTimer);
-  store.session = [...tabs.values()]
-    .filter((t) => !t.priv)
-    .map((t) => t.url)
-    .filter(tabURL)
-    .slice(0, 20);
-  // notes live as long as their tab
-  const open = new Set([...tabs.values()].map((t) => t.note).filter(Boolean));
-  for (const k of Object.keys(store.notes || {})) if (!open.has(k)) delete store.notes[k];
-  store.active = [...tabs.keys()].indexOf(active);
+  // Do not replace the previous session with the temporary startup tab while filters load.
+  if(!restoringSession){
+    Object.assign(store,sessionState.snapshot(tabs.values(),active,store.notes));
+    const open=new Set([...tabs.values()].map(t=>t.note).filter(Boolean));
+    for(const k of Object.keys(store.notes||{}))if(!open.has(k))delete store.notes[k];
+  }
   try {
     const tmp = file() + ".tmp";
     let data = store;
@@ -337,7 +334,9 @@ async function select(id, opts = {}) {
   push();
   save();
   const keys = () => (to.url && !to.error ? to.wc.focus() : focusAddress());
-  if (from === to || store.lowMotion || opts.instant || !win) {
+  if (from === to || store.lowMotion || opts.instant || !win || from?.priv || to.priv) {
+    ++blendSeq;blending=false;
+    if(win&&!win.isDestroyed())win.webContents.send("blend-end");
     layout();
     if (from !== to && !opts.instant) keys();
     return;
@@ -347,10 +346,10 @@ async function select(id, opts = {}) {
   if (from && from.url && !from.error && !from.wc.isDestroyed()) {
     try {
       const img = await from.wc.capturePage();
-      if (!img.isEmpty()) from.shot = fromShot = "data:image/jpeg;base64," + img.toJPEG(80).toString("base64");
+      if (!img.isEmpty()&&!from.priv) {const {width,height}=img.getSize(),k=Math.min(1,1280/Math.max(width,height));from.shot=fromShot="data:image/jpeg;base64,"+(k<1?img.resize({width:Math.max(1,Math.round(width*k)),height:Math.max(1,Math.round(height*k))}):img).toJPEG(78).toString("base64");}
     } catch {}
   }
-  if (n !== blendSeq || !win || win.isDestroyed()) return;
+  if (n !== blendSeq || !win || win.isDestroyed() || active!==id || !tabs.has(id)) return;
   const page = !!to.url && !to.error;
   // the page views hide only once the window has painted the snapshots, so nothing flashes in between
   win.webContents.send("blend", { n, from: fromShot, to: page ? to.shot || null : null, page });
@@ -367,7 +366,7 @@ function blendHide(n) {
     const t = tab();
     if (t?.url && !t.error) t.wc.focus();
     else focusAddress();
-    setTimeout(() => win?.webContents.send("blend-end"), 50);
+    setTimeout(() => {if(n===blendSeq&&win&&!win.isDestroyed())win.webContents.send("blend-end");}, 50);
   }, 190);
 }
 // a new tab starts in the address bar: typing goes there, not to the page or a button
@@ -686,7 +685,7 @@ function navigate(t, url) {
 }
 function addMedia(t, url, kind, extra = {}) {
   url = httpURL(url);
-  if (!t || !url || !kind || t.media.size >= 150) return;
+  if (!t || !url || !kind || (t.media.size >= 150 && !t.media.has(url))) return;
   const prior = t.media.get(url) || {};
   t.media.set(url, { ...prior, url, kind, name: nameFor(url), ...extra });
 }
@@ -1746,13 +1745,14 @@ app.whenReady().then(async () => {
       }
     }
     saveNow();
+    clearInterval(autoTimer);hub?.stop();
     recorder.abort();
     converter.stop();
     grabber.stop();
   });
   win.on("closed", () => {
-    clearTimeout(pushTimer);
-    for (const t of tabs.values()) if (!t.wc.isDestroyed()) t.wc.close();
+    clearTimeout(pushTimer);clearTimeout(saveTimer);
+    for (const t of tabs.values()) {t.sync?.link.close(false);if(!t.wc.isDestroyed())t.wc.close();}
     tabs.clear();
     privateContexts?.retire();
     win = null;
@@ -1806,16 +1806,11 @@ app.whenReady().then(async () => {
     t.wc.downloadURL(url);
   });
   ipcMain.handle("myhrome:fetch-image", async (e, url) => {
-    const t = wcTab(e.sender.id);
-    if (!t) throw Error(tr("Brak karty."));
-    if (/^data:image\//i.test(url)) return url;
-    if (!httpURL(url)) throw Error(tr("Tego obrazu nie da się skopiować."));
-    const r = await t.wc.session.fetch(url, { headers: { Referer: e.senderFrame?.url || t.url } });
-    if (!r.ok) throw Error(tr("Źródło odrzuciło pobranie obrazu (") + r.status + ").");
-    const type = (r.headers.get("content-type") || "image/png").split(";")[0];
-    const bytes = Buffer.from(await r.arrayBuffer());
-    if (bytes.length > 40 * 1024 * 1024) throw Error(tr("Obraz jest zbyt duży."));
-    return "data:" + type + ";base64," + bytes.toString("base64");
+    const t=guest(e);
+    if(typeof url!=="string")throw Error(tr("Tego obrazu nie da się skopiować."));
+    if(/^data:image\//i.test(url)){if(url.length>56*1024*1024)throw Error(tr("Obraz jest zbyt duży."));return url;}
+    const {type,bytes}=await readImage((u,o)=>t.wc.session.fetch(u,o),url,{limit:40*1024*1024,headers:{Referer:e.senderFrame?.url||t.url}});
+    return "data:"+type+";base64,"+bytes.toString("base64");
   });
   ipcMain.handle("myhrome:clip-image", (e, png) => {
     guest(e);
@@ -1892,20 +1887,23 @@ app.whenReady().then(async () => {
   win.webContents.once("did-finish-load", () => {
     mark("uiReady");
     setTimeout(()=>{if(win&&!win.isDestroyed())void checkForUpdate(false).catch(()=>{});},2500);
-    newTab(undefined, { instant: true });
+    const urls=[...store.session],selected=store.active;
+    const placeholder=newTab(undefined,{instant:true});
     focusAddress();
-    const urls = [...store.session];
-    const selected = store.active;
-    void initShield().finally(() => {
-      if (!win || win.isDestroyed()) return;
-      const launch = urlFromArgs(process.argv);
-      if (launch) urls.push(launch);
-      if (urls.length) {
-        navigate(tab(), urls[0]);
-        for (const url of urls.slice(1)) newTab(url, { instant: true });
-        select([...tabs.keys()][Math.min(selected, tabs.size - 1)], { instant: true });
-      }
-      push();
+    void initShield().finally(()=>{
+      if(!win||win.isDestroyed())return;
+      try{
+        const launch=urlFromArgs(process.argv),restored=[],untouched=tabs.get(placeholder.id)===placeholder&&!placeholder.url&&!placeholder.note&&!placeholder.priv;
+        const priorActive=active;
+        for(const url of urls){
+          if(restored.length===0&&untouched){navigate(placeholder,url);restored.push(placeholder.id);}
+          else if(tabs.size<sessionState.LIMIT){const t=newTab(url,{instant:true});restored.push(t.id);}
+          else break;
+        }
+        if(launch&&tabs.size<sessionState.LIMIT)newTab(launch,{instant:true});
+        else if(untouched&&priorActive===placeholder.id&&restored.length)select(restored[Math.min(Math.max(0,selected),restored.length-1)],{instant:true});
+        else if(tabs.has(priorActive))select(priorActive,{instant:true});
+      }finally{restoringSession=false;save();push();}
     });
   });
 });
@@ -2244,14 +2242,7 @@ ipcMain.handle("myhrome:note-image", async (e, url) => {
   const t = wcTab(e.sender.id);
   if(!boundaries.isNoteFrame(t?.note,e.senderFrame?.url,e.senderFrame===e.sender.mainFrame)||!httpURL(url))return null;
   try {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 20000);
-    const r = await t.wc.session.fetch(url, { signal: ctl.signal });
-    clearTimeout(timer);
-    const type = (r.headers.get("content-type") || "").split(";")[0].trim();
-    if (!r.ok || !/^image\//.test(type)) return null;
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length > 25 * 1024 * 1024) return null;
+    const {type,bytes:buf}=await readImage((u,o)=>t.wc.session.fetch(u,o),url,{limit:25*1024*1024});
     const { nativeImage } = require("electron");
     let img = nativeImage.createFromBuffer(buf);
     if (img.isEmpty()) return buf.length < 3 * 1024 * 1024 ? "data:" + type + ";base64," + buf.toString("base64") : null;
