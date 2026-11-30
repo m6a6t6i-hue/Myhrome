@@ -775,5 +775,12 @@
  "Udostępnić otwarte karty?": "Share open tabs?",
  "Udostępnij jednorazowo adresy i tytuły zwykłych kart. Karty prywatne i notatki nie są wysyłane.": "Share the URLs and titles of ordinary tabs once. Private tabs and notes are not sent.",
  "Lista wygasła. Pobierz ją ponownie.": "The list expired. Retrieve it again.",
- "Brak otwartych stron do udostępnienia.": "No open pages to share."
+ "Brak otwartych stron do udostępnienia.": "No open pages to share.",
+ "Brak uprawnienia": "Not permitted",
+ "Synchronizacja wyłączona globalnie": "Sync disabled globally",
+ "Synchronizacja w toku": "Sync in progress",
+ "Brak aktywnej wymiany danych": "No active data exchange",
+ "Synchronizacja niedostępna": "Sync unavailable",
+ "Transfer jednorazowy": "One-time transfer",
+ "Zarządzanie": "Manage"
 }

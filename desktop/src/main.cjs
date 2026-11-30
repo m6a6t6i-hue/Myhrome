@@ -49,6 +49,7 @@ const autoHistory=require("./auto-history.cjs");
 const syncStatus=require("./sync-status.cjs");
 const settingsTransfer=require("./settings-transfer.cjs");
 const remoteTabs=require("./remote-tabs.cjs");
+const deviceCenter=require("./device-center.cjs");
 const backupCrypto=require("./backup-crypto.cjs"),backupLibrary=require("./backup-library.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
@@ -261,6 +262,8 @@ function emit() {
     active,
     panel,
     remoteTabs:panel==="remote-tabs"?remoteTabView():null,
+    syncDevices:panel==="sync-center"?syncDeviceViews():null,
+    syncBusy:libraryBusy,
     shield,
     manual: !!t?.url && store.manual.includes(new URL(t.url).hostname),
     consentMode: store.consentMode,
@@ -1064,6 +1067,8 @@ async function command(event, cmd, arg) {
       break;
     case "library-sync":
       return sendLibrary();
+    case "sync-device-action":
+      return syncDeviceAction(arg);
     case "remote-tabs":
       return requestRemoteTabs();
     case "remote-tab-open":
@@ -1922,7 +1927,7 @@ function autoAllowed(peer,offer){try{return autoEnabled(offer)&&autoReady()&&pai
 function autoPayload(c){return autoHistory.valid(c)?autoHistory.payload(store):librarySync.payload(store,c);}
 function recordSyncReceived(peer,c){try{const old=store.syncReceived;store.syncReceived=syncStatus.received(old,pairStore().get(peer.id),c);if(!saveNow())store.syncReceived=old;}catch{}}
 function applyAuto(payload,c,peer){const oldB=store.bookmarks,oldH=store.history,merged=autoHistory.valid(c)?autoHistory.merge(store,payload):autoSync.merge(store,payload,store.autoSyncDeleted||[]);if(merged.added){store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error("Save failed");}push();}if(autoSync.valid(c)&&peer){bookmarkConflicts.observe(store.bookmarks,payload,store.autoSyncDeleted||[],peer,store.bookmarkConflictDecisions);push();}if(peer)recordSyncReceived(peer,c);return merged.added;}
-async function autoExchange(request=null){if(libraryBusy||!autoReady()||(!request&&["sync","sync-center","sync-qr","remote-tabs"].includes(panel))){if(request)status(tr("Synchronizacja niedostępna lub trwa już wymiana."));return;}libraryBusy=true;let link;try{
+async function autoExchange(request=null){if(libraryBusy||!autoReady()||(!request&&["sync","sync-center","sync-qr","remote-tabs"].includes(panel))){if(request)status(tr("Synchronizacja niedostępna lub trwa już wymiana."));return;}libraryBusy=true;push();let link;try{
  const eligible=syncStatus.candidates(pairStore().read(),[autoSync.scope,autoHistory.scope],autoEnabled,request,store.deviceId);if(!eligible.length){if(request)status(tr("Synchronizacja niedostępna lub trwa już wymiana."));return;}
  const devices=await syncHub().scan(),candidates=devices.flatMap(device=>eligible.filter(x=>x.pair.id===device.id&&autoAllowed(device,x.scope)).map(x=>({device,scope:x.scope}))).sort((a,b)=>(a.device.id+a.scope.kind).localeCompare(b.device.id+b.scope.kind));if(!candidates.length){if(request)status(tr("Nie znaleziono dostępnego urządzenia."));return;}
  const {device,scope}=candidates[(autoOffset++>>>0)%candidates.length],saved=pairStore().get(device.id);
@@ -1932,18 +1937,29 @@ async function autoExchange(request=null){if(libraryBusy||!autoReady()||(!reques
  link.once("close",()=>finish(Error("closed")));if(link.closed||!autoAllowed(link.peer,scope))finish(Error("closed"));else link.send({t:"library-auth",proof:link.pairProof(saved.secret,"sender",scope)});
  });
  if(request)status(tr("Synchronizacja zakończona na tym urządzeniu."));
- }catch{if(request)status(tr("Nie udało się zsynchronizować. Sprawdź ustawienia na obu urządzeniach."));}finally{link?.close();libraryBusy=false;}}
+ }catch{if(request)status(tr("Nie udało się zsynchronizować. Sprawdź ustawienia na obu urządzeniach."));}finally{link?.close();libraryBusy=false;push();}}
 function receiveAuto(link,offer){if(!autoAllowed(link.peer,offer)||link.closed){link.close();libraryBusy=false;return;}let authorized=false,done=false;const timer=setTimeout(()=>link.close(),30000);link.once("close",()=>{clearTimeout(timer);libraryBusy=false;});link.on("message",msg=>{if(done||msg.link!==link.id)return;try{if(!autoAllowed(link.peer,offer))throw Error();const saved=pairStore().get(link.peer.id);if(!authorized){if(msg.t!=="library-auth"||!pairing.verify(msg.proof,link.pairProof(saved.secret,"sender",offer)))throw Error();authorized=true;link.send({t:"library-auth-ok",proof:link.pairProof(saved.secret,"receiver",offer)});return;}if(msg.t!=="library-data")throw Error();done=true;applyAuto(msg,offer,link.peer);link.send({t:"library-auto-return",data:autoPayload(offer)});link.close();}catch{done=true;link.close();}});}
 
+function syncDeviceViews(){if(!settingsReady())return {ready:false,rows:[]};try{const conflicts=bookmarkConflicts.list(store.bookmarks,conflictAllowed);return {ready:true,rows:pairStore().read().map(p=>deviceCenter.view(p,autoEnabled,store.syncReceived,conflicts))};}catch{return {ready:false,rows:[]};}}
+async function syncDeviceAction(arg){if(panel!=="sync-center"||!settingsReady()||libraryBusy){status(tr("Synchronizacja niedostępna lub trwa już wymiana."));return false;}try{
+ const p=pairStore().get(arg?.id);if(!deviceCenter.match(p,arg))throw Error("Pair changed");
+ if(arg.action==="tabs"){await requestRemoteTabs(p.id);return true;}
+ if(arg.action==="conflicts"){await reviewBookmarkConflicts(p.id);return true;}
+ if(arg.action==="unpair"){const r=await dialog.showMessageBox(win,{type:"warning",message:tr("Usunąć parowanie?"),detail:p.name,buttons:[tr("Anuluj"),tr("Usuń")],defaultId:0,cancelId:0});if(r.response===1&&!libraryBusy&&settingsReady()&&deviceCenter.match(pairStore().get(p.id),arg)){pairStore().remove(p.id);revokeLive(p.id);push();status(tr("Usunięto parowanie"));}return true;}
+ const scope=deviceCenter.scope(arg.kind);if(!scope||!pairing.allows(p,scope))return false;
+ if(arg.action==="sync"){if(!autoEnabled(scope)||!pairing.autoAllows(p,scope))return false;status(tr("Synchronizuję…"));await autoExchange({id:p.id,kind:scope.kind});return true;}
+ if(arg.action==="toggle"&&typeof arg.on==="boolean"){pairStore().setAuto(p.id,p.secret,{bookmarks:scope.bookmarks?arg.on:p.autoBookmarks,history:scope.history?arg.on:p.autoHistory});push();return true;}
+ return false;
+ }catch{status(tr("Nie udało się odczytać parowania."));push();return false;}}
 function syncRows(){return pairStore().read().flatMap(pair=>[autoSync.scope,autoHistory.scope].filter(c=>pairing.allows(pair,c)).map(scope=>({pair,scope,enabled:autoEnabled(scope)&&pairing.autoAllows(pair,scope),last:syncStatus.last(store.syncReceived,pair,scope)})));}
 function syncLabel(r){return r.pair.name+" · "+libraryDescription(r.scope)+" · "+(r.enabled?tr("Włączone"):tr("Wyłączone"));}
 function syncDate(r){return r.last?new Date(r.last).toLocaleString():tr("Brak udanej synchronizacji");}
 async function showSyncStatus(){if(!settingsReady())return;try{const rows=syncRows();await dialog.showMessageBox(win,{type:"info",title:tr("Status urządzeń"),message:tr("Ostatnio odebrano dane"),detail:rows.length?rows.map(r=>syncLabel(r)+"\n"+syncDate(r)).join("\n\n"):tr("Brak urządzeń z uprawnieniami do synchronizacji."),buttons:[tr("Zamknij")]});}catch{status(tr("Synchronizacja niedostępna lub trwa już wymiana."));}}
 async function chooseSyncNow(){if(!settingsReady()||libraryBusy){status(tr("Synchronizacja niedostępna lub trwa już wymiana."));return;}try{const rows=syncRows().filter(r=>r.enabled);if(!rows.length){status(tr("Włącz synchronizację na obu urządzeniach."));return;}const r=await dialog.showMessageBox(win,{type:"question",title:tr("Synchronizuj teraz"),message:tr("Wybierz urządzenie i dane"),buttons:[tr("Anuluj"),...rows.map(syncLabel)],defaultId:0,cancelId:0,noLink:true});const chosen=rows[r.response-1];if(!chosen)return;await new Promise(r=>setTimeout(r,150));status(tr("Synchronizuję…"));await autoExchange({id:chosen.pair.id,kind:chosen.scope.kind});}catch{status(tr("Nie udało się zsynchronizować. Sprawdź ustawienia na obu urządzeniach."));}}
 function conflictAllowed(id){try{return autoEnabled(autoSync.scope)&&pairing.autoAllows(pairStore().get(id),autoSync.scope);}catch{return false;}}
-async function reviewBookmarkConflicts(){
+async function reviewBookmarkConflicts(peerId=null){
  if(!settingsReady()||libraryBusy)return;
- const rows=bookmarkConflicts.list(store.bookmarks,conflictAllowed);
+ const rows=bookmarkConflicts.list(store.bookmarks,conflictAllowed).filter(c=>!peerId||c.peer===peerId);
  if(!rows.length){status(tr("Brak konfliktów zakładek"));return;}
  const pick=await dialog.showMessageBox(win,{type:"question",title:tr("Konflikty zakładek"),message:tr("Wybierz zakładkę do porównania"),buttons:[tr("Anuluj"),...rows.slice(0,20).map(c=>c.before.title.slice(0,100)+" · "+c.name.slice(0,40))],cancelId:0,defaultId:0,noLink:true});
  const c=rows[pick.response-1];if(!c||!settingsReady()||!conflictAllowed(c.peer))return;
@@ -2062,10 +2078,10 @@ let remoteTabSnapshot=null;
 function remotePair(peer){try{const p=pairStore().get(peer.id);return remoteTabs.allowed(p,remoteTabs.scope)?p:null;}catch{return null;}}
 function remoteTabView(){const s=remoteTabSnapshot;if(!s||!settingsReady()||Date.now()>s.expires||remotePair({id:s.peer})?.secret!==s.secret){remoteTabSnapshot=null;return null;}return {name:s.name,rows:s.rows};}
 function openRemoteTab(index){const s=remoteTabView();if(panel!=="remote-tabs"||!s||!Number.isInteger(index)||index<0||index>=s.rows.length)return;newTab(s.rows[index].url);}
-async function requestRemoteTabs(){if(libraryBusy||!settingsReady())return;libraryBusy=true;let link;try{
- const devices=(await syncHub().scan()).filter(d=>remotePair(d)).slice(0,30);
+async function requestRemoteTabs(peerId=null){if(libraryBusy||!settingsReady())return;libraryBusy=true;push();let link;try{
+ const devices=(await syncHub().scan()).filter(d=>remotePair(d)&&(!peerId||d.id===peerId)).slice(0,30);
  if(!settingsReady())return;if(!devices.length){status(tr("Nie znaleziono dostępnego sparowanego urządzenia."));return;}
- const r=await dialog.showMessageBox(win,{type:"question",title:tr("Karty z innych urządzeń"),message:tr("Wybierz urządzenie. Na nim pojawi się pytanie o zgodę."),buttons:[tr("Anuluj"),...devices.map(d=>remotePair(d)?.name||d.name)],defaultId:0,cancelId:0,noLink:true});
+ const r=peerId?{response:1}:await dialog.showMessageBox(win,{type:"question",title:tr("Karty z innych urządzeń"),message:tr("Wybierz urządzenie. Na nim pojawi się pytanie o zgodę."),buttons:[tr("Anuluj"),...devices.map(d=>remotePair(d)?.name||d.name)],defaultId:0,cancelId:0,noLink:true});
  const d=devices[r.response-1];if(!d||!settingsReady())return;const saved=remotePair(d);if(!saved)throw Error();
  link=await syncHub().offer(d,remoteTabs.scope,l=>settingsReady()&&l.peer.id===d.id&&remotePair(l.peer)?.secret===saved.secret);
  status(tr("Czekam na zgodę na drugim urządzeniu…"));
@@ -2075,7 +2091,7 @@ async function requestRemoteTabs(){if(libraryBusy||!settingsReady())return;libra
  });
  if(!settingsReady()||remotePair(d)?.secret!==saved.secret)return;
  const s={peer:d.id,secret:saved.secret,name:saved.name,rows,expires:Date.now()+120000};remoteTabSnapshot=s;panel="remote-tabs";layout();push();const timer=setTimeout(()=>{if(remoteTabSnapshot===s){remoteTabSnapshot=null;push();}},120000);timer.unref?.();
- }catch{status(tr("Nie udało się pobrać kart lub odmówiono dostępu."));}finally{link?.close();libraryBusy=false;}}
+ }catch{status(tr("Nie udało się pobrać kart lub odmówiono dostępu."));}finally{link?.close();libraryBusy=false;push();}}
 function receiveRemoteTabs(link){if(!settingsReady()||!remotePair(link.peer)||link.closed){link.close();libraryBusy=false;return;}let started=false;const timer=setTimeout(()=>link.close(),50000);link.once("close",()=>{clearTimeout(timer);libraryBusy=false;});
  link.on("message",async msg=>{if(started||msg.link!==link.id)return;started=true;try{const p=remotePair(link.peer);if(!p||!settingsReady()||msg.t!=="remote-tabs-auth"||!pairing.verify(msg.proof,link.pairProof(p.secret,"sender",remoteTabs.scope)))throw Error();
  const r=await dialog.showMessageBox(win,{type:"question",title:tr("Udostępnić otwarte karty?"),message:p.name,detail:tr("Udostępnij jednorazowo adresy i tytuły zwykłych kart. Karty prywatne i notatki nie są wysyłane."),buttons:[tr("Odrzuć"),tr("Udostępnij")],defaultId:0,cancelId:0,noLink:true});

@@ -762,21 +762,50 @@ async function renderPairQR(body){const root=node("div",null,"sync-qr-panel");bo
  root.append(button(tr("Wygeneruj nowy kod"),refresh),button(tr("Wróć"),()=>cmd("panel","sync-center")));}
  await refresh();}
 function renderRemoteTabs(body){const s=state.remoteTabs;body.append(button(tr("Wróć"),()=>cmd("panel","sync-center")));if(!s){body.append(node("p",tr("Lista wygasła. Pobierz ją ponownie."),"muted"));return;}const g=group(body,s.name);if(!s.rows.length){g.append(node("p",tr("Brak otwartych stron do udostępnienia."),"muted"));return;}for(let i=0;i<s.rows.length;i++){const t=s.rows[i];row(g,t.title,t.url,"›",()=>cmd("remote-tab-open",i));}}
+let selectedSyncDevice=null;
 function renderSyncCenter(body){
- const devices=group(body,tr("Urządzenia"));
- row(devices,tr("Sparuj urządzenie"),null,"›",async()=>{await cmd("device-pair");if(state.panel==="sync-center")renderPanel();});
+ const data=state.syncDevices||{ready:false,rows:[]},device=data.rows.find(p=>p.id===selectedSyncDevice);
+ const action=(p,action,extra={})=>cmd("sync-device-action",{id:p.id,token:p.token,action,...extra});
+ if(device){
+  body.append(button(tr("Wróć"),()=>{selectedSyncDevice=null;renderPanel();}));
+  const head=group(body,device.name);
+  row(head,tr("Karty z innych urządzeń"),null,"›",()=>action(device,"tabs"));
+  if(device.conflicts)row(head,tr("Konflikty zakładek"),null,String(device.conflicts)+"  ›",()=>action(device,"conflicts"));
+  const g=group(body,tr("Synchronizacja z tym urządzeniem"));
+  for(const s of device.scopes){
+   const name=tr(s.kind==="library-auto-v1"?"Zakładki":"Historia");
+   if(!s.granted){row(g,name,null,tr("Brak uprawnienia"));continue;}
+   const hint=tr("Ostatnio odebrano dane")+": "+(s.last?new Date(s.last).toLocaleString():tr("Brak udanej synchronizacji"));
+   toggle(g,name,hint,s.local,on=>action(device,"toggle",{kind:s.kind,on}).then(()=>cmd("state")));
+   if(s.local&&s.global)row(g,tr("Synchronizuj teraz")+" · "+name,null,"›",()=>action(device,"sync",{kind:s.kind}));
+   else if(s.local&&!s.global)row(g,tr("Synchronizacja wyłączona globalnie"),null,null);
+  }
+  const manage=group(body,tr("Urządzenie"));
+  row(manage,tr("Usuń parowanie"),null,"›",()=>action(device,"unpair"));
+  if(state.syncBusy)body.append(node("p",tr("Synchronizacja w toku"),"muted"));
+  for(const b of body.querySelectorAll("button"))if(state.syncBusy&&b!==body.firstElementChild)b.disabled=true;
+  return;
+ }
+ selectedSyncDevice=null;
+ const devices=group(body,tr("Sparowane urządzenia"));
+ if(!data.ready)row(devices,tr("Synchronizacja niedostępna"),null,null);
+ else if(!data.rows.length)row(devices,tr("Brak sparowanych urządzeń"),null,null);
+ else for(const p of data.rows){
+  const enabled=p.scopes.filter(s=>s.granted&&s.local&&s.global).map(s=>tr(s.kind==="library-auto-v1"?"Zakładki":"Historia"));
+  const latest=Math.max(0,...p.scopes.map(s=>s.last));
+  const subtitle=[enabled.length?enabled.join(" · "):tr("Brak aktywnej wymiany danych"),latest?tr("Ostatnio odebrano dane")+": "+new Date(latest).toLocaleString():null].filter(Boolean).join(" — ");
+  row(devices,p.name,subtitle,p.conflicts?String(p.conflicts)+"  ›":"›",()=>{selectedSyncDevice=p.id;renderPanel();});
+ }
+ row(devices,tr("Sparuj urządzenie"),null,"›",async()=>{await cmd("device-pair");if(state.panel==="sync-center")cmd("state");});
  row(devices,tr("Pokaż kod QR"),null,"›",()=>cmd("panel","sync-qr"));
- row(devices,tr("Sparowane urządzenia"),null,"›",async()=>{await cmd("library-pairs");if(state.panel==="sync-center")renderPanel();});
- const transfers=group(body,tr("Synchronizacja"));
- row(transfers,tr("Karty z innych urządzeń"),null,"›",()=>cmd("remote-tabs"));
- row(transfers,tr("Synchronizuj teraz"),null,"›",()=>cmd("sync-now"));
- row(transfers,tr("Status urządzeń"),null,"›",()=>cmd("sync-status"));
+ const transfers=group(body,tr("Transfer jednorazowy"));
  if(active()&&!active().priv)row(transfers,tr("Synchronizuj kartę"),null,"›",()=>cmd("panel","sync"));
  row(transfers,tr("Wyślij zakładki lub historię"),null,"›",()=>cmd("library-sync"));
  row(transfers,tr("Przenieś ustawienia"),null,"›",()=>cmd("settings-transfer"));
- if(state.bookmarkConflicts>0)row(transfers,tr("Konflikty zakładek"),null,String(state.bookmarkConflicts)+"  ›",()=>cmd("bookmark-conflicts"));
- toggle(transfers,tr("Automatyczna synchronizacja zakładek"),null,!!state.autoSync,on=>cmd("library-auto",on));
- toggle(transfers,tr("Automatyczna synchronizacja historii"),null,!!state.autoHistory,on=>cmd("library-auto-history",on));
+ const local=group(body,tr("Na tym urządzeniu"));
+ toggle(local,tr("Automatyczna synchronizacja zakładek"),null,!!state.autoSync,on=>cmd("library-auto",on));
+ toggle(local,tr("Automatyczna synchronizacja historii"),null,!!state.autoHistory,on=>cmd("library-auto-history",on));
+ if(state.syncBusy)body.append(node("p",tr("Synchronizacja w toku"),"muted"));
 }
 async function renderSync(body, t) {
   body.dataset.tab = String(t?.id);
