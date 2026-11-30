@@ -16,9 +16,12 @@ function createShield({ Request, parse, ads, annoyances }) {
   const allow = new Set(),
     manual = new Set();
   let consentMode = 'accept';
+  // One-entry memo only; no accumulated browsing URL history. Exceptions are checked on every call.
+  let lastPage=null,lastHost='';
+  function pageHost(url){if(url!==lastPage){lastPage=url;lastHost=hostOf(url);}return lastHost;}
 
   function engines(pageUrl) {
-    const h = hostOf(pageUrl);
+    const h = pageHost(pageUrl);
     if (!h || allow.has(h)) return [];
     const list = [];
     if (ads) list.push(ads);
@@ -49,10 +52,10 @@ function createShield({ Request, parse, ads, annoyances }) {
   function csp(details, pageUrl) {
     const list = engines(pageUrl || details.url);
     const parts = [];
+    if(!list.length)return '';
+    const req=Request.fromRawDetails({url:details.url,type:details.type,sourceUrl:details.sourceUrl||details.url});
     for (const engine of list) {
-      const d = engine.getCSPDirectives(
-        Request.fromRawDetails({ url: details.url, type: details.type, sourceUrl: details.sourceUrl || details.url }),
-      );
+      const d = engine.getCSPDirectives(req);
       if (d) parts.push(d);
     }
     return parts.join(';');
@@ -66,15 +69,14 @@ function createShield({ Request, parse, ads, annoyances }) {
     const out = { styles: '', extended: [] };
     if (!list.length) return out;
     const p = parse(url);
+    const dom={classes:bounded(classes),ids:bounded(ids),hrefs:bounded(hrefs)};
     const styles = [];
     for (const engine of list) {
       const r = engine.getCosmeticsFilters({
         url,
         hostname: p.hostname || '',
         domain: p.domain || '',
-        classes: bounded(classes),
-        ids: bounded(ids),
-        hrefs: bounded(hrefs),
+        ...dom,
         getBaseRules: !!initial,
         getRulesFromHostname: !!initial,
         getRulesFromDOM: true,
@@ -114,7 +116,7 @@ function createShield({ Request, parse, ads, annoyances }) {
   }
 
   function status(pageUrl) {
-    const h = hostOf(pageUrl);
+    const h = pageHost(pageUrl);
     return {
       ads: !!h && !allow.has(h),
       cookies: !!h && !allow.has(h) && !manual.has(h),

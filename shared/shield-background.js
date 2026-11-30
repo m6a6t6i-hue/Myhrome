@@ -244,7 +244,8 @@ browser.runtime.onMessage.addListener(async (m, sender) => {
     } catch {
       fresh = null;
     }
-    filters.setEngines(fresh || { ads: await load('engine-ads.bin'), annoyances: await load('engine-annoyances.bin') });
+    if(!fresh){const [ads,annoyances]=await Promise.all([load('engine-ads.bin'),load('engine-annoyances.bin')]);fresh={ads,annoyances};}
+    filters.setEngines(fresh);
     scheduleLists();
     try {
       const r = await fetch(browser.runtime.getURL('consent-rules.json'));

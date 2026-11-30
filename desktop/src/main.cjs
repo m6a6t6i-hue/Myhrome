@@ -82,6 +82,7 @@ let recorder,
   seq = 0,
   panel = "",
   tabs = new Map(),
+  tabsByContents=new Map(),
   downloads = new Map(),
   store,
   shield = "starting",
@@ -251,9 +252,7 @@ function sameSite(a, b) {
     return false;
   }
 }
-function wcTab(id) {
-  return [...tabs.values()].find((x) => x.wc.id === id);
-}
+function wcTab(id){return tabsByContents.get(id);}
 function emit() {
   pushTimer = null;
   if (!win || win.isDestroyed()) return;
@@ -482,7 +481,8 @@ function newTab(url, opts = {}) {
     }),
     wc = view.webContents;
   const t = { id, view, wc, url: "", title: opts.priv ? tr("Karta prywatna") : tr("Nowa karta"), loading: false, media: new Map(), allowed: false, count: 0, error: "", priv: !!opts.priv };
-  tabs.set(id, t);
+  tabs.set(id,t);tabsByContents.set(wc.id,t);
+  const contentId=wc.id;wc.once("destroyed",()=>{if(tabsByContents.get(contentId)===t)tabsByContents.delete(contentId);});
   // WebRTC only uses the default route: no local addresses, no address behind a VPN
   try {
     wc.setWebRTCIPHandlingPolicy("default_public_interface_only");
@@ -659,7 +659,7 @@ function closeTab(id) {
   recorder.stop(t.wc);
   win.contentView.removeChildView(t.view);
   t.wc.close();
-  tabs.delete(id);
+  tabs.delete(id);for(const [contentId,owner] of tabsByContents)if(owner===t)tabsByContents.delete(contentId);
   if(t.priv&&![...tabs.values()].some(x=>x.priv))privateContexts.retire();
   // closing the last tab closes the browser, like Chrome
   if (!tabs.size) {
@@ -859,15 +859,9 @@ async function initShield(refresh = false) {
         b = readInfo(cache);
       if (b && a && b.version === a.version && b.built > a.built) dir = cache;
     }
+    const loadEngines=async directory=>{const [ads,annoyances]=await Promise.all(["ads","annoyances"].map(k=>fs.promises.readFile(path.join(directory,ENGINE[k]))));return {ads:FiltersEngine.deserialize(ads),annoyances:FiltersEngine.deserialize(annoyances)};};
     let engines;
-    try {
-      engines = {};
-      for (const k of ["ads", "annoyances"]) engines[k] = FiltersEngine.deserialize(await fs.promises.readFile(path.join(dir, ENGINE[k])));
-    } catch (e) {
-      if (dir === bundled) throw e;
-      engines = {};
-      for (const k of ["ads", "annoyances"]) engines[k] = FiltersEngine.deserialize(await fs.promises.readFile(path.join(bundled, ENGINE[k])));
-    }
+    try{engines=await loadEngines(dir);}catch(e){if(dir===bundled)throw e;dir=bundled;engines=await loadEngines(dir);}
     if (!win || win.isDestroyed()) return;
     filters.setEngines(engines);
     filtersReady = true;
@@ -1765,7 +1759,7 @@ app.whenReady().then(async () => {
   win.on("closed", () => {
     clearTimeout(pushTimer);clearTimeout(saveTimer);
     for (const t of tabs.values()) {t.sync?.link.close(false);if(!t.wc.isDestroyed())t.wc.close();}
-    tabs.clear();
+    tabs.clear();tabsByContents.clear();
     privateContexts?.retire();
     win = null;
   });

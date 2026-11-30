@@ -24,7 +24,9 @@ function startContent(host) {
     extended = null,
     timer = null,
     initial = true,
-    observer = null;
+    observer = null,
+    scanning = false,
+    rescan = false;
   const early = [];
   const seen = { classes: new Set(), ids: new Set(), hrefs: new Set() };
 
@@ -48,6 +50,9 @@ function startContent(host) {
   async function scanDom() {
     timer = null;
     if (stopped) return;
+    if(scanning){rescan=true;return;}
+    scanning=true;
+    try {
     const lists = { classes: [], ids: [], hrefs: [] };
     let budget = 900;
     for (const e of document.querySelectorAll('[class],[id],a[href]')) {
@@ -67,12 +72,16 @@ function startContent(host) {
     }
     if (!initial && !lists.classes.length && !lists.ids.length && !lists.hrefs.length) return;
     try {
-      apply(await host.cosmetics({ initial, ...lists }));
+      const result=await host.cosmetics({initial,...lists});
+      if(!stopped)apply(result);
     } catch {}
     initial = false;
+    }finally{scanning=false;if(rescan&&!stopped){rescan=false;schedule();}}
   }
   const schedule = () => {
-    if (!timer && !stopped) timer = later(window, scanDom, 200);
+    if(stopped)return;
+    if(scanning){rescan=true;return;}
+    if(!timer)timer=later(window,scanDom,200);
   };
 
   (async () => {
