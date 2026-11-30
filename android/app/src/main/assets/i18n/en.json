@@ -653,5 +653,15 @@
  "Klucz dostępu": "Passkey",
  "Wybierz klucz dostępu": "Choose a passkey",
  "Domena klucza: ": "Relying party: ",
- "Otwieraj tylko pliki z zaufanego źródła.": "Only open files from a trusted source."
+ "Otwieraj tylko pliki z zaufanego źródła.": "Only open files from a trusted source.",
+ "Myhrome Sync": "Myhrome Sync",
+ "Co chcesz wysłać?": "What would you like to send?",
+ "Zakładki i historia": "Bookmarks and history",
+ "Odbierz dane od ": "Receive data from ",
+ "Wyślij dane do ": "Send data to ",
+ "Porównaj kod na obu urządzeniach. Potwierdź tylko, jeśli jest identyczny.": "Compare the code on both devices. Confirm only if it matches.",
+ "Kod jest zgodny": "Codes match",
+ "Synchronizacja zakończona. Dodano: ": "Sync complete. Added: ",
+ "Nie udało się zsynchronizować danych.": "Could not sync data.",
+ "Wybierz urządzenie": "Choose a device"
 }

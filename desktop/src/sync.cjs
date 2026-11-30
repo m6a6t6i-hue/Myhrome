@@ -56,6 +56,7 @@ class Link extends EventEmitter {
     this.id = linkId;
     this.closed = false;
   }
+  verificationCode(){return require('./library-sync.cjs').code(this.key,this.id);}
   send(msg) {
     if (this.closed) return;
     try {
@@ -210,11 +211,12 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
       const linkId = String(msg.link || '').slice(0, 64);
       const link = new Link(socket, s.key, s.peer, linkId);
       s.link = link;
+      socket.once('close',()=>link.close(false));
       let ok = false;
       try {
-        ok = await onOffer(msg, s.peer);
+        ok = await onOffer(msg, s.peer, link);
       } catch {}
-      if (!ok) {
+      if (!ok || link.closed) {
         link.send({ t: 'reject' });
         link.close(false);
         return;
@@ -234,7 +236,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
   }
 
   // Offer a tab to a device; resolves with the live link once the other user accepts.
-  function offer(device, payload) {
+  function offer(device, payload, verify) {
     start();
     return new Promise((resolve, reject) => {
       const socket = net.connect({ host: device.host, port: device.port, timeout: 8000 });
@@ -251,7 +253,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
         }
         const linkId = crypto.randomUUID();
         const link = new Link(socket, s.key, s.peer, linkId);
-        let settled = false;
+        let settled = false,confirmed=Promise.resolve(true);
         const wait = setTimeout(() => {
           if (!settled) {
             settled = true;
@@ -259,13 +261,13 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
             reject(Error('no answer'));
           }
         }, 60000);
-        s.next((msg) => {
+        s.next(async (msg) => {
           if (!settled) {
             if (msg.t === 'accept') {
               settled = true;
               clearTimeout(wait);
               wire(link);
-              resolve(link);
+              if(await confirmed&&!link.closed)resolve(link);else{link.close();reject(Error('rejected'));}
             } else if (msg.t === 'reject') {
               settled = true;
               clearTimeout(wait);
@@ -284,6 +286,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, log = () 
           }
         });
         link.send({ t: 'offer', ...payload });
+        if(verify)confirmed=Promise.resolve().then(()=>verify(link)).catch(()=>false);
       });
     });
   }

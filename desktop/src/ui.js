@@ -591,6 +591,7 @@ function renderSettings(body) {
   });
   row(safe, tr("Hasła"), null, String(state.passwords.length) + "  ›", () => cmd("panel", "passwords"));
   row(safe,tr("Dane formularzy"),null,"›",()=>cmd("panel","form-profile"));
+  row(safe,tr("Myhrome Sync"),null,"›",()=>cmd("library-sync"));
   row(safe,tr("Ochrona przed phishingiem"),null,"›",async()=>{const info=await cmd("threat-info");if(!info)return;const stateText=info.count?tr("Adresy na liście: ")+info.count+" · "+new Date(info.updated).toLocaleDateString():info.running?tr("Aktualizuję listę zagrożeń…"):tr("Lista zagrożeń niedostępna");if(confirm(stateText+"\n"+tr("Sprawdź listę zagrożeń")))await cmd("threat-refresh");});
   const wipe = group(body, tr("Czyszczenie"));
   row(wipe, tr("Historia"), null, String(state.history.length) + "  ›", () => confirm(tr("Wyczyścić historię?")) && cmd("clear-history"));

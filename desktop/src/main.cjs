@@ -40,6 +40,7 @@ const historyIO = require("./history-io.cjs");
 const boundaries=require("./security-boundaries.cjs");
 const webAuthnPolicy=require("./webauthn-policy.cjs");
 const {lifecycle:privateLifecycle}=require("./private-context.cjs");
+const librarySync=require("./library-sync.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
 const passwordImport = require("./password-import.cjs");
@@ -1044,6 +1045,8 @@ async function command(event, cmd, arg) {
     case "note":
       newNote();
       break;
+    case "library-sync":
+      return sendLibrary();
     case "sync-scan":
       return (await syncHub().scan()).map(({ id, name, platform }) => ({ id, name, platform }));
     case "sync-offer": {
@@ -1852,6 +1855,41 @@ function status(text) {
     win?.webContents.send("status", text);
   } catch {}
 }
+let libraryBusy=false;
+function libraryDescription(c){return [c.bookmarks?tr("Zakładki"):"",c.history?tr("Historia"):""].filter(Boolean).join(" + ");}
+async function verifyLibrary(peer,code,c,receive){
+ if(!win||win.isDestroyed())return false;
+ const r=await dialog.showMessageBox(win,{type:"question",title:tr("Myhrome Sync"),message:code,detail:(receive?tr("Odbierz dane od "):tr("Wyślij dane do "))+String(peer.name||"Myhrome").slice(0,60)+"\n"+libraryDescription(c)+"\n"+tr("Porównaj kod na obu urządzeniach. Potwierdź tylko, jeśli jest identyczny."),buttons:[tr("Anuluj"),tr("Kod jest zgodny")],defaultId:0,cancelId:0,noLink:true});
+ return r.response===1;
+}
+async function sendLibrary(){
+ if(libraryBusy||vaultReadFailed||!safeStorage.isEncryptionAvailable())return;
+ libraryBusy=true;let link;
+ try{
+  const c=await dialog.showMessageBox(win,{type:"question",title:tr("Myhrome Sync"),message:tr("Co chcesz wysłać?"),buttons:[tr("Anuluj"),tr("Zakładki"),tr("Historia"),tr("Zakładki i historia")],defaultId:0,cancelId:0});
+  if(!c.response)return;
+  const cat={bookmarks:c.response!==2,history:c.response!==1};
+  const devices=(await syncHub().scan()).slice(0,30);
+  if(!devices.length){status(tr("Nie znaleziono. Otwórz Myhrome na drugim urządzeniu w tej samej sieci Wi-Fi."));return;}
+  const choice=await dialog.showMessageBox(win,{type:"question",title:tr("Myhrome Sync"),message:tr("Wybierz urządzenie"),buttons:[tr("Anuluj"),...devices.map(d=>String(d.name).slice(0,60)+" · "+d.platform)],defaultId:0,cancelId:0,noLink:true});
+  if(!choice.response)return;
+  link=await syncHub().offer(devices[choice.response-1],{kind:librarySync.KIND,...cat},l=>verifyLibrary(l.peer,l.verificationCode(),cat,false));
+  const data=librarySync.payload(store,cat);
+  const added=await new Promise((resolve,reject)=>{let done=false;const finish=(error,count)=>{if(done)return;done=true;clearTimeout(timer);error?reject(error):resolve(count);};const timer=setTimeout(()=>finish(Error("timeout")),30000);link.on("message",msg=>{if(msg.link===link.id&&msg.t==="library-ack"&&Number.isInteger(msg.added)&&msg.added>=0&&msg.added<=1300)finish(null,msg.added);else if(msg.t==="library-error")finish(Error("rejected"));});link.once("close",()=>finish(Error("closed")));if(link.closed)finish(Error("closed"));else link.send(data);});
+  status(tr("Synchronizacja zakończona. Dodano: ")+added);
+ }catch{status(tr("Nie udało się zsynchronizować danych."));}
+ finally{link?.close();libraryBusy=false;}
+}
+function receiveLibrary(link,offer){
+ const c=librarySync.categories(offer);if(!c||vaultReadFailed||!safeStorage.isEncryptionAvailable()||link.closed){link.close();libraryBusy=false;return;}
+ let done=false;const timer=setTimeout(()=>link.close(),30000);
+ link.once("close",()=>{clearTimeout(timer);libraryBusy=false;});
+ link.on("message",msg=>{
+  if(done||msg.t!=="library-data"||msg.link!==link.id)return;done=true;
+  const oldB=store.bookmarks,oldH=store.history;
+  try{const merged=librarySync.merge(store,msg,c);if(!safeStorage.isEncryptionAvailable())throw Error();store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error();}push();link.send({t:"library-ack",added:merged.added});status(tr("Synchronizacja zakończona. Dodano: ")+merged.added);}catch{link.send({t:"library-error"});}finally{clearTimeout(timer);link.close();}
+ });
+}
 function syncHub() {
   if (hub) return hub;
   hub = createSync({
@@ -1859,8 +1897,10 @@ function syncHub() {
     name: require("node:os").hostname().slice(0, 40) || "Windows",
     platform: "windows",
     log: (...a) => console.warn(...a),
-    onOffer: async (offer, peer) => {
+    onOffer: async (offer, peer, link) => {
       if (!win || win.isDestroyed()) return false;
+      if(offer.kind===librarySync.KIND){const c=librarySync.categories(offer);if(!c||libraryBusy||vaultReadFailed||!safeStorage.isEncryptionAvailable())return false;libraryBusy=true;let ok=false;try{ok=await verifyLibrary(peer,link.verificationCode(),c,true);return ok&&!link.closed;}finally{if(!ok||link.closed)libraryBusy=false;}}
+      if(offer.kind!=="web"&&offer.kind!=="note")return false;
       if (tabs.size >= 32) return false;
       const what = offer.kind === "note" ? tr("notatkę") : String(offer.url || "").slice(0, 200);
       win.show();
@@ -1878,6 +1918,7 @@ function syncHub() {
       return r.response === 0;
     },
     onLink: (link, offer) => {
+      if(offer.kind===librarySync.KIND){receiveLibrary(link,offer);return;}
       let t;
       if (offer.kind === "note") t = newNote(String(offer.note || ""));
       else {

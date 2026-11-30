@@ -54,11 +54,12 @@ final class SyncHub {
     static final class Peer { String id = "", name = "Myhrome", platform = ""; }
     interface Answer { void accept(boolean yes); }
     interface Host {
-        void offered(JSONObject offer, Peer peer, Answer answer);
+        void offered(JSONObject offer, Peer peer, String code, Answer answer);
         void linked(Link link, JSONObject offer);
     }
     interface Listener { void message(JSONObject m); void closed(); }
     interface Result<T> { void done(T value, String error); }
+    interface Verify { void verify(Link link, Answer answer); }
 
     final Context context;
     final String id, name;
@@ -169,7 +170,8 @@ final class SyncHub {
     }
 
     /** Offers a tab to a device; done(link) once the other user accepts. */
-    void offer(Device d, JSONObject payload, Result<Link> result) {
+    void offer(Device d, JSONObject payload, Result<Link> result){offer(d,payload,null,result);}
+    void offer(Device d, JSONObject payload, Verify verify, Result<Link> result) {
         start();
         thread("sync-out", () -> {
             Socket s = new Socket();
@@ -180,6 +182,7 @@ final class SyncHub {
                 Link link = new Link(s, session, UUID.randomUUID().toString());
                 payload.put("t", "offer");
                 link.send(payload);
+                if(verify!=null){CountDownLatch wait=new CountDownLatch(1);AtomicBoolean ok=new AtomicBoolean();verify.verify(link,yes->{ok.set(yes);wait.countDown();});if(!wait.await(60,TimeUnit.SECONDS)||!ok.get()){link.close(true);result.done(null,"rejected");return;}}
                 s.setSoTimeout(60000);
                 JSONObject answer = link.read();
                 s.setSoTimeout(0);
@@ -207,7 +210,7 @@ final class SyncHub {
             Link link = new Link(s, session, cut(offer.optString("link"), 64));
             CountDownLatch wait = new CountDownLatch(1);
             AtomicBoolean yes = new AtomicBoolean();
-            host.offered(offer, session.peer, ok -> { yes.set(ok); wait.countDown(); });
+            host.offered(offer, session.peer, link.verificationCode(), ok -> { yes.set(ok); wait.countDown(); });
             if (!wait.await(60, TimeUnit.SECONDS) || !yes.get()) {
                 JSONObject r = new JSONObject(); r.put("t", "reject"); link.send(r);
                 link.close(false);
@@ -295,6 +298,7 @@ final class SyncHub {
         private volatile boolean closed; private Listener listener;
         private final java.util.concurrent.ExecutorService sender = java.util.concurrent.Executors.newSingleThreadExecutor();
         Link(Socket socket, Session session, String id) { this.socket = socket; this.session = session; this.id = id; this.peer = session.peer; }
+        String verificationCode()throws Exception{return LibrarySync.code(session.key.getEncoded(),id);}
         JSONObject read() throws Exception { return session.open(readFrame(session.in)); }
         void send(JSONObject m) {
             if (closed) return;
