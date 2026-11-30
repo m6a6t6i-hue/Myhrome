@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
     WebExtension ublock,bridge;WebExtension.Port shieldPort;int blockedTotal=0;final HashSet<String> manualHosts=new HashSet<>();final HashSet<String> allowedHosts=new HashSet<>();WebExtension.Action defaultAction;boolean blockerReady=false,extensionsSettled=false,lowMotion=false;String blockerError="";long tapGuardUntil=0,tapToastAt=0;
     final ArrayDeque<String> closedTabs=new ArrayDeque<>();
     JSONArray history=new JSONArray(),bookmarks=new JSONArray();GeckoSession.PromptDelegate.FilePrompt filePrompt;GeckoResult<GeckoSession.PromptDelegate.PromptResponse> fileResult;
-    static final class Tab { GeckoSession session;String url="",title=L.t("Nowa karta"),pendingUrl;boolean canBack,canForward,loading,deferredRestore;long previewAt,permissionEpoch;final LinkedHashMap<String,String> media=new LinkedHashMap<>();final ArrayList<WebExtension.Port> ports=new ArrayList<>();WebExtension.Action action;Bitmap thumb;boolean priv,desktop,playing;long crashedAt;MediaSession mediaSession;String mediaTitle;String note;SyncHub.Link sync;long syncQuiet;String syncRemote;JSONObject syncApply; }
+    static final class Tab { GeckoSession session;String url="",title=L.t("Nowa karta"),pendingUrl;boolean canBack,canForward,loading,deferredRestore;long previewAt,permissionEpoch;final LinkedHashMap<String,String> media=new LinkedHashMap<>();final ArrayList<WebExtension.Port> ports=new ArrayList<>();WebExtension.Action action;Bitmap thumb;boolean priv,desktop,playing,pinned;long crashedAt;MediaSession mediaSession;String mediaTitle;String note;SyncHub.Link sync;long syncQuiet;String syncRemote;JSONObject syncApply; }
     int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
     GradientDrawable background(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     TextView label(String text,int size,int color){TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(color);return v;}
@@ -87,7 +87,7 @@ public class MainActivity extends Activity {
         promptCover();}
     void promptCover(){unlockedUntil=0;unlock(L.t("Odblokuj Myhrome"),()->{if(lockCover!=null){((ViewGroup)getWindow().getDecorView()).removeView(lockCover);lockCover=null;showPendingUpdate();}},null);}
     final long perfStart=SystemClock.elapsedRealtime();long perfUi=-1,perfShield=-1,perfPage=-1;
-    @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("myhrome",MODE_PRIVATE);Vault.migrate(prefs,"history","bookmarks","tabs","downloads","notes","tabs-active");if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(!"start".equals(lockMode()));lowMotion=prefs.getBoolean("lowMotion",false);try{history=new JSONArray(Vault.read(prefs,"history","[]"));bookmarks=new JSONArray(Vault.read(prefs,"bookmarks","[]"));}catch(Exception ignored){}
+    @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("myhrome",MODE_PRIVATE);Vault.migrate(prefs,"history","bookmarks","tabs","downloads","notes","tabs-active","tabs-pinned");if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(!"start".equals(lockMode()));lowMotion=prefs.getBoolean("lowMotion",false);try{history=new JSONArray(Vault.read(prefs,"history","[]"));bookmarks=new JSONArray(Vault.read(prefs,"bookmarks","[]"));}catch(Exception ignored){}
         dark=wantsDark(getResources().getConfiguration());
         systemRefresh();catchCrashes();main.postDelayed(this::reportCrash,1500);
         palette();
@@ -385,11 +385,13 @@ public class MainActivity extends Activity {
     boolean restoringTabs;
     void restoreSavedTabs(String launch){restoringTabs=true;try{
         JSONArray saved=new JSONArray(Vault.read(prefs,"tabs","[]"));try{notes=new JSONObject(Vault.read(prefs,"notes","{}"));}catch(Exception e){notes=new JSONObject();}
+        JSONArray pins;try{pins=new JSONArray(Vault.read(prefs,"tabs-pinned","[]"));}catch(Exception e){pins=new JSONArray();}
         int wanted=-1;try{wanted=Integer.parseInt(Vault.read(prefs,"tabs-active","-1"));}catch(Exception ignored){}Tab selected=null;
         for(int i=0;i<saved.length()&&tabs.size()<24;i++){String entry=saved.optString(i);boolean note=entry.startsWith("note:")&&entry.substring(5).matches("[A-Za-z0-9_-]{1,64}")&&notes.opt(entry.substring(5)) instanceof String;if(!note&&!MediaRules.http(entry))continue;
             Tab t=createTab(false);t.deferredRestore=true;if(note){t.note=entry.substring(5);t.title=L.t("Notatka");String u=noteUrl(t.note);if(u!=null){t.url=u;t.pendingUrl=u;}}else{t.url=entry;t.pendingUrl=entry;t.title=Uri.parse(entry).getHost();if(t.title==null)t.title=entry;}
-            if(i==wanted)selected=t;
+            t.pinned=entry.equals(pins.optString(i,""));if(i==wanted)selected=t;
         }
+        sortPinnedTabs();
         // External launch is a new tab; preserve saved tabs if capacity permits.
         if(MediaRules.http(launch)&&tabs.size()<24)newTab(launch);else if(!tabs.isEmpty())select(selected!=null?selected:tabs.get(tabs.size()-1));else newTab(null);
     }catch(Exception e){if(current==null){if(tabs.isEmpty())newTab(null);else select(tabs.get(0));}}finally{restoringTabs=false;saveTabs();}}
@@ -425,6 +427,8 @@ public class MainActivity extends Activity {
         Runnable fill=()->{rows.removeAllViews();int count=0;if(current==null||current.priv!=privateScope){dialog.dismiss();return;}for(Tab t:new ArrayList<>(tabs)){String url=t.note==null?t.url:"";if(!TabSearch.matches(privateScope,t.priv,t.title,url,input.getText().toString()))continue;count++;LinearLayout row=vertical();row.setPadding(dp(4),dp(10),dp(4),dp(10));TextView title=label((t==current?"✓ ":"")+(t.title==null||t.title.isEmpty()?L.t("Nowa karta"):t.title),15,TEXT);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);row.addView(title);if(url!=null&&!url.isEmpty()){TextView detail=label(url,12,MUTED);detail.setSingleLine(true);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);row.addView(detail);}ripple(row);row.setOnClickListener(v->{if(current!=null&&current.priv==privateScope&&tabs.contains(t)&&t.priv==privateScope){dialog.dismiss();select(t);}else dialog.dismiss();});rows.addView(row);}if(count==0)rows.addView(label(L.t("Nic nie pasuje."),14,MUTED));};
         input.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int y,int z){}public void onTextChanged(CharSequence s,int x,int y,int z){}public void afterTextChanged(android.text.Editable e){fill.run();}});dialog.setOnDismissListener(x->{if(tabSearchDialog==dialog)tabSearchDialog=null;});fill.run();input.requestFocus();if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
+    void sortPinnedTabs(){tabs.sort((a,b)->Boolean.compare(b.pinned,a.pinned));}
+    boolean canPin(Tab t){return t!=null&&!t.priv&&tabs.contains(t)&&(t.note!=null||MediaRules.http(t.url));}
     void showTabs(){if(current!=null&&!current.priv&&web.getVisibility()==View.VISIBLE&&web.getSession()==current.session){Tab t=current;String url=t.url;boolean[] shown={false};Runnable open=()->{if(!shown[0]){shown[0]=true;tabGrid();}};try{web.capturePixels().accept(b->{if(url.equals(t.url))cachePreview(t,b);main.post(open);},e->main.post(open));}catch(Exception e){open.run();}main.postDelayed(open,350);}else tabGrid();}
     void tabGrid(){Dialog dialog=new Dialog(this,dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);LinearLayout page=vertical();page.setBackgroundColor(dark?0xff111213:0xfff1f3f4);
         // a real toolbar like the browser's own: panel colour, full width, a shadow line under it
@@ -448,10 +452,10 @@ public class MainActivity extends Activity {
             if(t.thumb!=null){Bitmap bm=t.thumb;shot.setImageBitmap(bm);shot.setScaleType(ImageView.ScaleType.MATRIX);shot.addOnLayoutChangeListener((v,l,tp,r,b,ol,ot,or,ob)->{if(r-l<=0)return;float sc=(r-l)/(float)bm.getWidth();android.graphics.Matrix m=new android.graphics.Matrix();m.setScale(sc,sc);shot.setImageMatrix(m);});}
             else{shot.setScaleType(ImageView.ScaleType.CENTER);if(t.url.isEmpty()||"about:blank".equals(t.url)){shot.setImageDrawable(getDrawable(R.mipmap.ic_launcher));shot.setImageAlpha(60);}}
             col.addView(shot,new LinearLayout.LayoutParams(-1,0,1));LinearLayout bar=horizontal();bar.setPadding(dp(10),dp(6),dp(2),dp(6));String host=MediaRules.http(t.url)?Uri.parse(t.url).getHost():null;
-            TextView name=label((t.priv?"◐ ":"")+(t.url.isEmpty()||"about:blank".equals(t.url)?L.t("Nowa karta"):t.title),13,TEXT);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);bar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+            TextView name=label((t.pinned?"📌 ":"")+(t.priv?"◐ ":"")+(t.url.isEmpty()||"about:blank".equals(t.url)?L.t("Nowa karta"):t.title),13,TEXT);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);bar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
             TextView x=label("×",20,MUTED);x.setGravity(Gravity.CENTER);x.setContentDescription(L.t("Zamknij kartę ")+t.title);ripple(x);bar.addView(x,new LinearLayout.LayoutParams(dp(36),dp(32)));col.addView(bar);card.addView(col,new FrameLayout.LayoutParams(-1,-1));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(cardW,cardH);lp.setMargins(dp(8),0,dp(8),0);grid.addView(card,lp);
-            card.setOnClickListener(v->{dialog.dismiss();select(t);});ripple(card);card.setBackground(bg);card.setContentDescription((t==current?L.t("Bieżąca karta: "):L.t("Karta: "))+t.title+(host!=null?", "+host:""));
+            card.setOnClickListener(v->{dialog.dismiss();select(t);});card.setOnLongClickListener(v->{if(!canPin(t))return false;new AlertDialog.Builder(this,dialogTheme()).setItems(new String[]{L.t(t.pinned?"Odepnij kartę":"Przypnij kartę")},(d,w)->{if(!canPin(t))return;t.pinned=!t.pinned;sortPinnedTabs();saveTabs();update();dialog.dismiss();tabGrid();}).show();return true;});ripple(card);card.setBackground(bg);card.setContentDescription((t==current?L.t("Bieżąca karta: "):L.t("Karta: "))+t.title+(host!=null?", "+host:""));
             Runnable gone=()->{if(!reduceEffects())android.transition.TransitionManager.beginDelayedTransition(grid);grid.removeView(card);close(t);int n=tabs.size();title.setText(n==1?L.t("1 karta"):n+(n<5?L.t(" karty"):L.t(" kart")));if(grid.getChildCount()==0)dialog.dismiss();};
             x.setOnClickListener(v->card.animate().alpha(0).scaleX(.8f).scaleY(.8f).setDuration(reduceEffects()?60:170).withEndAction(gone).start());
             // swipe a card up to close its tab; sideways moves scroll the row
@@ -1119,12 +1123,12 @@ public class MainActivity extends Activity {
     void offerTab(Tab t,SyncHub.Device d){if(!tabs.contains(t)||t.priv)return;try{JSONObject saved=Pairing.get(prefs,d.id);String secret=saved==null?null:saved.optString("secret");JSONObject offer=new JSONObject();offer.put("kind",t.note!=null?"note":"web");offer.put("title",t.title);if(t.note!=null)offer.put("note",notes.optString(t.note,""));else offer.put("url",t.url);toast(L.t("Czekam na akceptację na ")+d.name+"…");
         syncHub.offer(d,offer,null,secret,(link,err)->main.post(()->{if(link==null){toast("rejected".equals(err)?d.name+L.t(" odrzucił synchronizację."):L.t("Nie udało się połączyć z ")+d.name+".");return;}if(!tabs.contains(t)||t.priv||secret!=null&&(livePair(d.id)==null||!secret.equals(livePair(d.id).optString("secret")))){link.close(true);return;}if(t.sync!=null)t.sync.close(true);attachSync(t,link);toast(L.t("Karta zsynchronizowana z ")+d.name);}));}catch(Exception ignored){toast(L.t("Nie udało się połączyć z ")+d.name+".");}}
     final SessionWriteMemo sessionWriteMemo=new SessionWriteMemo();
-    void saveTabs(){if(prefs==null||restoringTabs)return;JSONArray result=new JSONArray();int selected=-1;for(Tab t:tabs)if(!t.priv&&result.length()<24){String entry=t.note!=null?"note:"+t.note:MediaRules.http(t.url)?t.url:null;if(entry!=null){if(t==current)selected=result.length();result.put(entry);}}
-        String list=result.toString(),index=String.valueOf(selected);
-        if(sessionWriteMemo.unchanged(list,index,prefs.getString("tabs",null),prefs.getString("tabs-active",null),prefs.getString("notes",null)))return;
+    void saveTabs(){if(prefs==null||restoringTabs)return;JSONArray result=new JSONArray(),pins=new JSONArray();int selected=-1;for(Tab t:tabs)if(!t.priv&&result.length()<24){String entry=t.note!=null?"note:"+t.note:MediaRules.http(t.url)?t.url:null;if(entry!=null){if(t==current)selected=result.length();result.put(entry);pins.put(t.pinned?entry:JSONObject.NULL);}}
+        String list=result.toString(),index=String.valueOf(selected),pinList=pins.toString(),signature=list+"\n"+pinList;
+        if(sessionWriteMemo.unchanged(signature,index,prefs.getString("tabs",null)+"\n"+prefs.getString("tabs-pinned",null),prefs.getString("tabs-active",null),prefs.getString("notes",null)))return;
         if(prefs.contains("notes")&&Vault.read(prefs,"notes",null)==null){warnStorage();return;}
-        java.util.Map<String,String> values=new java.util.LinkedHashMap<>();values.put("tabs",list);values.put("tabs-active",index);
-        if(Vault.writeAll(prefs,values))sessionWriteMemo.saved(list,index,prefs.getString("tabs",null),prefs.getString("tabs-active",null),prefs.getString("notes",null));else warnStorage();
+        java.util.Map<String,String> values=new java.util.LinkedHashMap<>();values.put("tabs",list);values.put("tabs-active",index);values.put("tabs-pinned",pinList);
+        if(Vault.writeAll(prefs,values))sessionWriteMemo.saved(signature,index,prefs.getString("tabs",null)+"\n"+prefs.getString("tabs-pinned",null),prefs.getString("tabs-active",null),prefs.getString("notes",null));else warnStorage();
     }
     boolean storageWarned;
     void warnStorage(){if(!storageWarned&&!isDestroyed()&&updateResumed){storageWarned=true;toast(L.t("Nie można bezpiecznie zapisać danych. Poprzedni zapis pozostaje bez zmian."));}}

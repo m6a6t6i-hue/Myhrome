@@ -160,7 +160,7 @@ function renderTabs(s) {
     el.classList.toggle("priv", !!a.priv);
     const main = el.firstChild,
       key = [a.loading, a.favicon, a.priv, !!a.url].join("|");
-    const title = a.title || (a.url ? a.url : tr("Nowa karta"));
+    const title = (a.pinned?"📌 ":"")+(a.title || (a.url ? a.url : tr("Nowa karta")));
     if (main.dataset.key !== key) {
       main.dataset.key = key;
       main.replaceChildren(faviconOf(a), node("span", title, "ttl"));

@@ -151,7 +151,7 @@ function load() {
       history: Array.isArray(s.history) ? s.history.slice(0, 300) : [],
       autoHistory:s.autoHistory===true&&Number.isSafeInteger(s.autoHistorySince)&&s.autoHistorySince>0,autoHistorySince:Number.isSafeInteger(s.autoHistorySince)?s.autoHistorySince:0,autoHistoryDeleted:Array.isArray(s.autoHistoryDeleted)?s.autoHistoryDeleted.slice(0,5000):[],autoHistoryUnsafe:s.autoHistoryUnsafe===true||(s.autoHistoryDeleted!==undefined&&(!Array.isArray(s.autoHistoryDeleted)||s.autoHistoryDeleted.length>5000||s.autoHistoryDeleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))),
       allow: Array.isArray(s.allow) ? s.allow.filter((x) => typeof x === "string").slice(0, 1000) : [],
-      ...sessionState.restore(s.session,Number(s.active)||0,s.notes),
+      ...sessionState.restore(s.session,Number(s.active)||0,s.notes,s.pinned),
       manual: Array.isArray(s.manual) ? s.manual : [],
       lowMotion: !!s.lowMotion,
       memorySaver:s.memorySaver!==false,
@@ -178,7 +178,7 @@ function syncFilters() {
   for (const h of store.manual) filters.manual.add(h);
   filters.consentMode = store.consentMode;
 }
-const VAULT = ["history", "bookmarks", "autoSyncDeleted","autoHistoryDeleted","bookmarkConflictDecisions","syncReceived", "session", "active", "allow", "manual", "logins", "neverSave", "notes"];
+const VAULT = ["history", "bookmarks", "autoSyncDeleted","autoHistoryDeleted","bookmarkConflictDecisions","syncReceived", "session", "active", "pinned", "allow", "manual", "logins", "neverSave", "notes"];
 // --- Windows Hello: passwords (and optionally the browser itself) open only after PIN, fingerprint or face
 let unlockedUntil = 0,
   helloState = "";
@@ -281,9 +281,10 @@ function emit() {
     lang: store.lang,
     helloMissing: helloState === "unavailable",
     insecure: !!t?.insecure,
-    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv, favicon, sync, note }) => ({
+    tabs: [...tabs.values()].map(({ id, title, url, loading, media, allowed, count, error, priv, favicon, sync, note, pinned }) => ({
       sync: sync?.peer.name || "",
       note: !!note,
+      pinned: !priv&&pinned===true,
       id,
       title,
       priv,
@@ -407,6 +408,8 @@ function setLocation(t, url) {
   t.allowed = allowed(t);
 }
 const tabSearch=require("./tab-search.cjs");
+function sortPinnedTabs(){const ordered=[...tabs.values()].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned));tabs.clear();for(const t of ordered)tabs.set(t.id,t);}
+function togglePinned(t){if(!t||tabs.get(t.id)!==t||t.priv||!tabURL(t.url))return;t.pinned=!t.pinned;sortPinnedTabs();save();push();}
 function showTabSearch(){if(!tab())return;panel="tab-search";layout();push();win?.webContents.focus();}
 function shortcut(wc, event, input) {
   if (input.type !== "keyDown") return;
@@ -1004,7 +1007,7 @@ async function command(event, cmd, arg) {
     }
     case "tab-menu": {
       const target=Number.isInteger(arg)?tabs.get(arg):null;if(!target)return;
-      Menu.buildFromTemplate([{label:tr("Szukaj kart"),accelerator:"CmdOrCtrl+Shift+A",click:showTabSearch}]).popup({window:win});break;
+      Menu.buildFromTemplate([{label:tr(target.pinned?"Odepnij kartę":"Przypnij kartę"),enabled:!target.priv&&tabURL(target.url),click:()=>togglePinned(target)},{label:tr("Szukaj kart"),accelerator:"CmdOrCtrl+Shift+A",click:showTabSearch}]).popup({window:win});break;
     }
     case "new":
       newTab();
@@ -1911,7 +1914,7 @@ app.whenReady().then(async () => {
   win.webContents.once("did-finish-load", () => {
     mark("uiReady");
     setTimeout(()=>{if(win&&!win.isDestroyed())void checkForUpdate(false).catch(()=>{});},2500);
-    const urls=[...store.session],selected=store.active;
+    const urls=[...store.session],selected=store.active,pins=Array.isArray(store.pinned)?[...store.pinned]:[];
     const placeholder=newTab(undefined,{instant:true});
     focusAddress();
     void initShield().finally(()=>{
@@ -1924,7 +1927,9 @@ app.whenReady().then(async () => {
           if(restored.length===0&&untouched){prepareRestoredTab(placeholder,url);restored.push(placeholder.id);}
           else if(tabs.size<sessionState.LIMIT){const t=newTab(url,{instant:true,background:true,deferRestore:true});restored.push(t.id);}
           else break;
+          const restoredTab=tabs.get(restored.at(-1));if(restoredTab)restoredTab.pinned=pins[restored.length-1]===url;
         }
+        sortPinnedTabs();
         if(launch&&tabs.size<sessionState.LIMIT)newTab(launch,{instant:true});
         else if(untouched&&priorActive===placeholder.id&&restored.length)select(restored[Math.min(Math.max(0,selected),restored.length-1)],{instant:true});
         else if(tabs.has(priorActive))select(priorActive,{instant:true});

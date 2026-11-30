@@ -803,5 +803,7 @@
   "kamerę": "camera",
   "mikrofon": "microphone",
   "Szukaj kart": "Search tabs",
-  "Tytuł lub adres": "Title or address"
+  "Tytuł lub adres": "Title or address",
+  "Przypnij kartę": "Pin tab",
+  "Odepnij kartę": "Unpin tab"
 }
