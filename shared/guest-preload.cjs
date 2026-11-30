@@ -82,6 +82,7 @@ if (web) {
   };
   player = installPlayer({
     resolve: true,
+    pictureInPicture: true,
     audioFormat: 'MP3',
     save: (m) => ipcRenderer.invoke('myhrome:save-player', m).catch(unwrap),
     record: (v, audio) => recordElement(v, audio, bridge).catch(unwrap),

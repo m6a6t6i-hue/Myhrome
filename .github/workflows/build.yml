@@ -48,6 +48,8 @@ jobs:
           java -cp /tmp/myhrome-tests io.myhrome.browser.TabSearchTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/TabGroups.java android/tests/TabGroupsTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.TabGroupsTest
+          javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/TranslationPolicy.java android/tests/TranslationPolicyTest.java
+          java -cp /tmp/myhrome-tests io.myhrome.browser.TranslationPolicyTest
           javac -encoding UTF-8 -cp /tmp/myhrome-tests -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/ThreatRules.java android/tests/ThreatRulesTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.ThreatRulesTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/BackupCrypto.java android/tests/BackupCryptoTest.java

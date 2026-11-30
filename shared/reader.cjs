@@ -23,7 +23,8 @@ function startReader(doc = document) {
   const w = doc.defaultView;
   let host = null,
     size = 19,
-    theme = null;
+    theme = null,
+    previousOverflow = null;
   try {
     size = Number(w.localStorage?.getItem('myhrome-reader-size')) || 19;
   } catch {}
@@ -32,7 +33,11 @@ function startReader(doc = document) {
     if (!host) return false;
     host.remove();
     host = null;
-    doc.documentElement.style.removeProperty('overflow');
+    const style=doc.documentElement.style;
+    if(style.getPropertyValue('overflow')==='hidden'&&style.getPropertyPriority('overflow')==='important'&&previousOverflow){
+      if(previousOverflow.value)style.setProperty('overflow',previousOverflow.value,previousOverflow.priority);else style.removeProperty('overflow');
+    }
+    previousOverflow=null;
     return true;
   }
   function open() {
@@ -88,7 +93,9 @@ function startReader(doc = document) {
       apply();
     });
     doc.documentElement.appendChild(host);
-    doc.documentElement.style.setProperty('overflow', 'hidden', 'important');
+    const style=doc.documentElement.style;
+    previousOverflow={value:style.getPropertyValue('overflow'),priority:style.getPropertyPriority('overflow')};
+    style.setProperty('overflow', 'hidden', 'important');
     page.animate?.([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
     return '';
   }

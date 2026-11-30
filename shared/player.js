@@ -250,6 +250,13 @@ function installPlayer(host) {
             throw Error(tr('Odtwarzacz nie pozwala na pełny ekran.'));
           });
         });
+      if (!audio && host.pictureInPicture && document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function')
+        item('▣', document.pictureInPictureElement === v ? tr('Zamknij obraz w obrazie') : tr('Obraz w obrazie'), async () => {
+          try {
+            if (document.pictureInPictureElement === v) await document.exitPictureInPicture();
+            else await v.requestPictureInPicture();
+          } catch { throw Error(tr('Ten odtwarzacz nie pozwala na obraz w obrazie.')); }
+        }, document.pictureInPictureElement !== v && (v.disablePictureInPicture || v.readyState === 0));
       item(v.paused ? '▶' : '❚❚', v.paused ? tr('Odtwórz') : tr('Wstrzymaj'), () => (v.paused ? v.play() : v.pause()));
       line();
       item('⇩', audio ? tr('Pobierz dźwięk') : tr('Pobierz wideo'), () => download(v, false, x, y));

@@ -994,7 +994,7 @@ async function command(event, cmd, arg) {
         { label: tr("Hasła"), click: open("passwords") },
         { type: "separator" },
         { label: tr("Tryb czytania"), enabled: page, click: () => tab()?.wc.send("myhrome:reader") },
-        { label: tr("Przetłumacz na polski"), enabled: page, click: () => translate(tab()) },
+        { label: tr("Przetłumacz stronę"), enabled: page, submenu: translationPolicy.languages.map(([code,label])=>({label:tr(label),click:()=>void translate(t,code).catch(()=>status(tr("Nie udało się otworzyć tłumaczenia.")))})) },
         { label: tr("Pobierz wideo i audio"), enabled: page, click: open("media") },
         { label: tr("Uzupełnij formularz"), enabled: page&&!t?.priv&&t?.url?.startsWith("https:"), click: ()=>void fillCurrentForm().catch(()=>status(tr("Nie udało się uzupełnić formularza."))) },
         { label: tr("Znajdź na stronie"), accelerator: "CmdOrCtrl+F", enabled: page, click: open("find") },
@@ -1500,16 +1500,26 @@ async function about() {
   };
 }
 // --- translate, PDF, default browser, saved logins -----------------------------------------
-function translate(t) {
-  if (!t || !httpURL(t.url)) return;
-  navigate(t, "https://translate.google.com/translate?sl=auto&tl=pl&u=" + encodeURIComponent(t.url));
+const translationPolicy=require("./translation-policy.cjs");
+async function translate(t,language) {
+  if(!t||tabs.get(t.id)!==t||t!==tab())return;
+  const source=t.url,target=translationPolicy.url(source,language);if(!target)return status(tr("Nie można przetłumaczyć tego adresu."));
+  if(tabs.size>=32)return status(tr("Możesz otworzyć do 32 kart."));
+  const result=await dialog.showMessageBox(win,{type:"question",title:tr("Przetłumacz stronę"),message:tr("Otworzyć tłumaczenie w nowej karcie?"),detail:tr("Adres strony wraz z parametrami zapytania zostanie przekazany do Google Translate. Nie tłumacz w ten sposób poufnych stron."),buttons:[tr("Anuluj"),tr("Przetłumacz")],defaultId:0,cancelId:0,noLink:true});
+  if(result.response!==1||tabs.get(t.id)!==t||t!==tab()||t.url!==source)return;
+  if(tabs.size>=32)return status(tr("Możesz otworzyć do 32 kart."));
+  newTab(target,{priv:t.priv});
 }
 async function savePdf(t) {
   if (!t || !httpURL(t.url)) return;
+  const source=t.url,contents=t.wc;
   const r = await dialog.showSaveDialog(win, { title: tr("Zapisz jako PDF"), defaultPath: path.join(app.getPath("downloads"), (t.title || tr("strona")).replace(/[\\/:*?"<>|]+/g, " ").slice(0, 80) + ".pdf"), filters: [{ name: "PDF", extensions: ["pdf"] }] });
   if (r.canceled || !r.filePath) return;
   try {
-    fs.writeFileSync(r.filePath, await t.wc.printToPDF({ printBackground: true, preferCSSPageSize: true }));
+    if(tabs.get(t.id)!==t||t.url!==source||contents.isDestroyed())throw Error(tr("Strona zmieniła się podczas zapisu PDF."));
+    const pdf=await contents.printToPDF({ printBackground: true, preferCSSPageSize: true });
+    if(tabs.get(t.id)!==t||t.url!==source||contents.isDestroyed())throw Error(tr("Strona zmieniła się podczas zapisu PDF."));
+    fs.writeFileSync(r.filePath,pdf);
     shell.showItemInFolder(r.filePath);
   } catch (e) {
     dialog.showErrorBox(tr("Zapis PDF"), String(e?.message || e));

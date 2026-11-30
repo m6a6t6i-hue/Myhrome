@@ -213,7 +213,7 @@ public class MainActivity extends Activity {
         @Override public void pause(){main.post(()->{if(mediaTab!=null&&mediaTab.mediaSession!=null)mediaTab.mediaSession.pause();});}
         @Override public void stop(){main.post(()->{if(mediaTab!=null&&mediaTab.mediaSession!=null)mediaTab.mediaSession.pause();});}
     };
-    @Override protected void onUserLeaveHint(){super.onUserLeaveHint();if(videoFullscreen&&current!=null&&current.playing&&Build.VERSION.SDK_INT>=26)try{enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(videoAspect).build());}catch(Exception ignored){}}
+    @Override protected void onUserLeaveHint(){super.onUserLeaveHint();if(videoFullscreen&&current!=null&&!current.priv&&current.playing&&mediaTab==current&&lockCover==null&&!authenticating&&Build.VERSION.SDK_INT>=26)try{enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(videoAspect).build());}catch(Exception ignored){}}
     @Override public void onPictureInPictureModeChanged(boolean pip,android.content.res.Configuration c){super.onPictureInPictureModeChanged(pip,c);if(top!=null&&!videoFullscreen)top.setVisibility(pip?View.GONE:View.VISIBLE);}
 
     // --- saved logins (Passwords.java keeps them encrypted) ---------------------------------
@@ -243,6 +243,18 @@ public class MainActivity extends Activity {
     }
     void importPasswordCSV(Uri uri){
         new Thread(()->{try{PasswordCSV.Result parsed=PasswordCSV.parse(BookmarkIO.read(getContentResolver().openInputStream(uri)));main.post(()->{if(isDestroyed())return;try{int[] counts=Passwords.importCSV(this,parsed);toast(L.t("Dodano hasła: ")+counts[0]+L.t(" · Pominięto: ")+counts[1]);showPasswords();}catch(Exception e){toast(L.t("Nie udało się zaimportować haseł."));}});}catch(Exception e){main.post(()->toast(L.t("Nie udało się zaimportować haseł.")));}},"Myhrome password import").start();
+    }
+    void translatePage(Tab t){
+        if(t==null||current!=t||!tabs.contains(t)||!MediaRules.http(t.url))return;
+        final String source=t.url;String[] labels=new String[TranslationPolicy.LABELS.length];for(int i=0;i<labels.length;i++)labels[i]=L.t(TranslationPolicy.LABELS[i]);
+        new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Przetłumacz stronę")).setItems(labels,(d,w)->{
+            if(current!=t||!tabs.contains(t)||!source.equals(t.url))return;
+            final String target=TranslationPolicy.url(source,TranslationPolicy.CODES[w]);if(target==null){toast(L.t("Nie można przetłumaczyć tego adresu."));return;}
+            new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Otworzyć tłumaczenie w nowej karcie?")).setMessage(L.t("Adres strony wraz z parametrami zapytania zostanie przekazany do Google Translate. Nie tłumacz w ten sposób poufnych stron.")).setNegativeButton(L.t("Anuluj"),null).setPositiveButton(L.t("Przetłumacz"),(dd,ww)->{
+                if(current!=t||!tabs.contains(t)||!source.equals(t.url)||!libraryReady())return;
+                if(tabs.size()>=24){toast(L.t("Możesz otworzyć do 24 kart"));return;}Tab translated=createTab(true,t.priv);translated.url=target;select(translated);navigate(translated,target);
+            }).show();
+        }).show();
     }
     // --- printing: the page as PDF from Gecko, handed to Android's print service (printers, Save as PDF) ------
     void printPage(Tab t){if(t==null)return;toast(L.t("Przygotowuję wydruk…"));try{t.session.saveAsPdf().accept(in->main.post(()->printPdf(in,t.title,null)),e->main.post(()->toast(L.t("Nie udało się przygotować wydruku"))));}catch(Exception e){toast(L.t("Nie udało się przygotować wydruku"));}}
@@ -402,7 +414,7 @@ public class MainActivity extends Activity {
         // Clear transient bitmaps before releasing the protected window state.
         if(t.priv)getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if(current!=t&&SnapshotPolicy.privateBoundary(current!=null&&current.priv,t.priv)){fadeSeq++;fading=false;if(fade!=null){fade.animate().cancel();fade.setVisibility(View.GONE);fade.setImageDrawable(null);}slideId++;slideShown=false;swipeAnimating=false;clearSlideImages();turnShot=null;turnTab=null;if(stageShot!=null)stageShot.setImageDrawable(null);if(stageBlur!=null)stageBlur.setImageDrawable(null);}
-        if(current!=t){permissionSelection++;stopCapture();}address.clearFocus();if(web.getSession()!=null)web.releaseSession();current=t;if(t.thumb!=null)t.previewAt=SystemClock.elapsedRealtime();trimPreviews(false);activateRestoredTab(t);for(Tab a:tabs){if(a.session.isOpen()){a.session.setActive(a==t);runtime.getWebExtensionController().setTabActive(a.session,a==t);}}if(t.session.isOpen())web.setSession(t.session);else main.post(()->{if(current==t&&t.session.isOpen())web.setSession(t.session);});if(!t.priv)getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);update();}
+        if(current!=t){videoFullscreen=false;videoAspect=new android.util.Rational(16,9);permissionSelection++;stopCapture();}address.clearFocus();if(web.getSession()!=null)web.releaseSession();current=t;if(t.thumb!=null)t.previewAt=SystemClock.elapsedRealtime();trimPreviews(false);activateRestoredTab(t);for(Tab a:tabs){if(a.session.isOpen()){a.session.setActive(a==t);runtime.getWebExtensionController().setTabActive(a.session,a==t);}}if(t.session.isOpen())web.setSession(t.session);else main.post(()->{if(current==t&&t.session.isOpen())web.setSession(t.session);});if(!t.priv)getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);update();}
     void update(){if(isDestroyed()||current==null)return;if(!address.hasFocus())address.setText("about:blank".equals(current.url)?"":current.url);boolean start=current.url.isEmpty()||current.url.equals("about:blank")||!extensionsSettled;home.setVisibility(start?View.VISIBLE:View.GONE);web.setVisibility(start?View.GONE:View.VISIBLE);tabsButton.setText(tabs.size()>99?":D":String.valueOf(tabs.size()));tabsButton.setContentDescription(L.t("Karty: ")+tabs.size());tabsButton.setTextSize(tabs.size()>9?10:12);tabsButton.setTypeface(null,Typeface.BOLD);GradientDrawable sq=new GradientDrawable();sq.setStroke(dp(2),TEXT);sq.setCornerRadius(dp(4));android.graphics.drawable.RippleDrawable rp=new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RAISED),new android.graphics.drawable.InsetDrawable(sq,dp(11)),background(0xff000000,24));tabsButton.setBackground(rp);boolean page=MediaRules.http(current.url);boolean marked=page&&bookmarked(current.url);star.setVisibility(page&&!address.hasFocus()?View.VISIBLE:View.GONE);star.setImageDrawable(new Glyph(marked?"star-on":"star",marked?ACCENT:MUTED,dp(20)));star.setContentDescription(marked?L.t("Usuń z zakładek"):L.t("Dodaj do zakładek"));back.setAlpha(current.canBack?1:.3f);forward.setAlpha(current.canForward?1:.3f);media.setText(current.media.isEmpty()?"↓":"↓ "+current.media.size());media.setTextSize(16);address.setBackground(background(current.priv?(dark?0xff3b2f5c:0xffe6defa):RAISED,23));address.setHint(current.priv?L.t("Karta prywatna: wyszukaj lub wpisz adres"):L.t("Wyszukaj lub wpisz adres"));
         if(current.note!=null){if(!address.hasFocus())address.setText("");address.setHint(L.t("Notatka"));}
         boolean syncable=(page||current.note!=null)&&!current.priv;syncIcon.setVisibility(syncable&&!address.hasFocus()?View.VISIBLE:View.GONE);syncIcon.setImageDrawable(new Glyph("sync",current.sync!=null?ACCENT:MUTED,dp(20)));syncIcon.setContentDescription(current.sync!=null?L.t("Zsynchronizowano z ")+current.sync.peer.name:L.t("Synchronizuj kartę"));
@@ -580,7 +592,7 @@ public class MainActivity extends Activity {
         menuRow(box,pop,"private",L.t("Nowa karta prywatna"),null,false,()->{Tab p=createTab(true,true);select(p);toast(L.t("Karta prywatna: bez historii i bez zapisanych danych po zamknięciu"));});
         if(page){menuDivider(box);
             menuRow(box,pop,"reader",L.t("Tryb czytania"),null,false,()->{for(WebExtension.Port p:new ArrayList<>(current.ports))try{p.postMessage(new JSONObject().put("type","reader"));}catch(Exception ignored){}});
-            menuRow(box,pop,"translate",L.t("Przetłumacz na polski"),null,false,()->{try{current.session.loadUri("https://translate.google.com/translate?sl=auto&tl="+(L.english()?"en":"pl")+"&u="+java.net.URLEncoder.encode(current.url,"UTF-8"));}catch(Exception ignored){}});
+            menuRow(box,pop,"translate",L.t("Przetłumacz stronę"),null,false,()->translatePage(t));
             menuRow(box,pop,"media",L.t("Pobierz wideo i audio"),null,false,this::showMedia);
             menuRow(box,pop,"print",L.t("Drukuj lub zapisz PDF"),null,false,()->printPage(current));
             if(!t.priv&&t.url.startsWith("https:"))menuRow(box,pop,"note",L.t("Uzupełnij formularz"),null,false,this::fillCurrentForm);
