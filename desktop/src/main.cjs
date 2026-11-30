@@ -1077,6 +1077,14 @@ async function command(event, cmd, arg) {
       if(panel!=="tab-search"||!tabSearch.canOpen(tab(),target))return false;
       panel="";select(target.id);layout();push();return true;
     }
+    case "tab-drop": {
+      const source=tabs.get(arg?.source);
+      const target=arg?.zone==="end"?null:tabs.get(arg?.target);
+      if(!canGroup(source)||arg?.zone!=="end"&&!canGroup(target))return false;
+      const ordered=tabGroups.drop([...tabs.values()],source,target,arg?.zone,tr("Grupa"));
+      if(!ordered)return false;
+      tabs.clear();for(const t of ordered)tabs.set(t.id,t);save();push();return true;
+    }
     case "tab-group-save": {
       if(panel!=="tab-group"||!Number.isInteger(arg?.id)||arg.id!==groupTarget||!tabGroups.clean(arg?.name))return false;
       if(!setTabGroup(tabs.get(groupTarget),arg.name))return false;groupTarget=null;panel="";layout();push();return true;

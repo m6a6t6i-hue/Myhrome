@@ -168,3 +168,6 @@ a.link:hover{text-decoration:underline}
 .tab-group-editor{display:grid;gap:8px}
 
 .tab.split-member .tab-main .ttl{color:var(--accent)}
+
+/* Drag feedback is transient; no layout shift during a gesture. */
+#tabs.dragging-tabs{padding-right:24px;min-width:44px}.tab.drag-source{opacity:.42}.tab.drop-center,.tab-group-chip.drop-center{outline:2px solid var(--accent);outline-offset:-3px;background:var(--raised)}.tab.drop-before{box-shadow:inset 3px 0 var(--accent)}.tab.drop-after{box-shadow:inset -3px 0 var(--accent)}#tabs.drop-end{box-shadow:inset -3px 0 var(--accent)}

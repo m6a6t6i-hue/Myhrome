@@ -896,5 +896,7 @@
   "Pobieranie strumienia · ": "Downloading stream · ",
   "Pobieranie pliku": "Downloading file",
   "Pozostało ok.": "About",
-  "Etap: ok.": "Stage: about"
+  "Etap: ok.": "Stage: about",
+  "Grupa": "Group",
+  "Przytrzymaj i przeciągnij, aby grupować · Przesuń w górę, aby zamknąć": "Hold and drag to group · Swipe up to close"
 }

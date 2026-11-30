@@ -575,6 +575,28 @@ public class MainActivity extends Activity {
     }
     void sortPinnedTabs(){ArrayList<Tab> old=new ArrayList<>(tabs);tabs.clear();for(Tab t:old)if(t.pinned)tabs.add(t);HashSet<String> seen=new HashSet<>();for(Tab t:old){if(t.pinned)continue;if(t.groupName.isEmpty()||t.priv){tabs.add(t);continue;}if(seen.add(t.groupName)){boolean folded=t.groupCollapsed;for(Tab member:old)if(!member.pinned&&!member.priv&&member.groupName.equals(t.groupName)){member.groupCollapsed=folded;tabs.add(member);}}}}
     boolean canGroup(Tab t){return canPin(t)&&!t.pinned;}
+    String groupNameForDrop(){HashSet<String> names=new HashSet<>();for(Tab t:tabs)if(!t.groupName.isEmpty())names.add(t.groupName);return TabGroups.nextName(names,L.t("Grupa"));}
+    boolean dropTab(Tab source,Tab target,String zone){
+        if(!canGroup(source)||source==target||(!"end".equals(zone)&&!canGroup(target)))return false;
+        String old=source.groupName,name=target==null?"":target.groupName;
+        if("center".equals(zone)){
+            String group=name.isEmpty()?groupNameForDrop():name;
+            source.groupName=group;target.groupName=group;
+            for(Tab t:tabs)if(t.groupName.equals(group)&&canGroup(t))t.groupCollapsed=false;
+            tabs.remove(source);int at=0;for(int i=0;i<tabs.size();i++)if(tabs.get(i).groupName.equals(group)&&canGroup(tabs.get(i)))at=i+1;tabs.add(at,source);
+        }else if("before".equals(zone)||"after".equals(zone)||"end".equals(zone)){
+            boolean same=target!=null&&!old.isEmpty()&&old.equals(name);
+            source.groupName=same?old:"";source.groupCollapsed=same&&target.groupCollapsed;
+            tabs.remove(source);int at=tabs.size();
+            if(target!=null){
+                at=tabs.indexOf(target);if(!same&&!name.isEmpty()){
+                    if("before".equals(zone)){for(int i=0;i<tabs.size();i++)if(canGroup(tabs.get(i))&&tabs.get(i).groupName.equals(name)){at=i;break;}}
+                    else for(int i=at;i<tabs.size();i++)if(canGroup(tabs.get(i))&&tabs.get(i).groupName.equals(name))at=i;
+                }if("after".equals(zone))at++;
+            }tabs.add(at,source);
+        }else return false;
+        sortPinnedTabs();saveTabs();update();return true;
+    }
     void refreshGroupGrid(Dialog dialog){sortPinnedTabs();saveTabs();update();dialog.dismiss();tabGrid();}
     void assignGroup(Tab t,String name,Dialog dialog){if(!canGroup(t))return;String clean=TabGroups.clean(name);if(!name.isEmpty()&&clean.isEmpty()){toast(L.t("Nie można zapisać grupy."));return;}boolean collapsed=!clean.isEmpty()&&t.groupName.equals(clean)&&t.groupCollapsed;for(Tab x:tabs)if(x!=t&&!x.priv&&!x.pinned&&x.groupName.equals(clean)&&!clean.isEmpty()){collapsed=x.groupCollapsed;break;}t.groupName=clean;t.groupCollapsed=collapsed;refreshGroupGrid(dialog);}
     void chooseGroup(Tab t,Dialog dialog){if(!canGroup(t))return;java.util.LinkedHashSet<String> unique=new java.util.LinkedHashSet<>();for(Tab x:tabs)if(!x.priv&&!x.pinned&&!x.groupName.isEmpty())unique.add(x.groupName);ArrayList<String> names=new ArrayList<>(unique);ArrayList<String> options=new ArrayList<>();options.add(L.t("Nowa grupa"));options.addAll(names);new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Dodaj do grupy")).setItems(options.toArray(new String[0]),(d,w)->{if(!canGroup(t))return;if(w>0){assignGroup(t,names.get(w-1),dialog);return;}EditText input=new EditText(this);input.setSingleLine(true);input.setHint(L.t("Nazwa grupy"));input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);AlertDialog editor=new AlertDialog.Builder(this,dialogTheme()).setTitle(L.t("Nowa grupa")).setView(input).setNegativeButton(L.t("Anuluj"),null).setPositiveButton(L.t("Zapisz"),null).create();editor.setOnShowListener(v->editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(vv->{String name=TabGroups.clean(input.getText().toString());if(name.isEmpty()){input.setError(L.t("Nazwa grupy"));return;}editor.dismiss();assignGroup(t,name,dialog);}));editor.show();}).show();}
@@ -606,15 +628,59 @@ public class MainActivity extends Activity {
         // one row of cards scrolled sideways, like recent apps: swipe a card up to close it. Cards keep one size in any orientation.
         android.util.DisplayMetrics dm=getResources().getDisplayMetrics();int screenW=dm.widthPixels,screenH=dm.heightPixels;int cardH=Math.min(Math.round(Math.min(dp(230),screenW*.62f)*1.6f),screenH-dp(200)),cardW=Math.round(cardH/1.6f);
         HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);scroll.setClipToPadding(false);scroll.setFillViewport(true);LinearLayout grid=horizontal();grid.setGravity(Gravity.CENTER_VERTICAL);grid.setPadding(Math.max(dp(12),(screenW-cardW)/2-dp(8)),0,Math.max(dp(12),(screenW-cardW)/2-dp(8)),0);grid.setClipChildren(false);grid.setClipToPadding(false);scroll.addView(grid,new FrameLayout.LayoutParams(-2,-1));page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        TextView hint=label(L.t("Przesuń kartę w górę, aby ją zamknąć"),13,MUTED);hint.setGravity(Gravity.CENTER);hint.setPadding(0,dp(6),0,dp(18));page.addView(hint,new LinearLayout.LayoutParams(-1,-2));int delay=0;View focus=null;
+        TextView hint=label(L.t("Przytrzymaj i przeciągnij, aby grupować · Przesuń w górę, aby zamknąć"),13,MUTED);hint.setGravity(Gravity.CENTER);hint.setPadding(0,dp(6),0,dp(18));page.addView(hint,new LinearLayout.LayoutParams(-1,-2));int delay=0;View focus=null;
         HashSet<String> shownGroups=new HashSet<>();
+        final Map<View,Tab> dropTargets=new LinkedHashMap<>();
+        final View[] marked={null};final String[] dropZone={null};final Tab[] targetTab={null},dragSource={null};final int[] edge={0};
+        final Runnable[] autoScroll={null};
+        Runnable clearMark=()->{if(marked[0]!=null){marked[0].setForeground(null);marked[0]=null;}targetTab[0]=null;dropZone[0]=null;};
+        autoScroll[0]=()->{if(dragSource[0]==null||edge[0]==0)return;scroll.scrollBy(edge[0]*dp(12),0);main.postDelayed(autoScroll[0],32);};
+        Runnable stopDrag=()->{edge[0]=0;main.removeCallbacks(autoScroll[0]);clearMark.run();dragSource[0]=null;};
+        scroll.setOnDragListener((v,event)->{
+            switch(event.getAction()){
+                case DragEvent.ACTION_DRAG_STARTED:
+                    if(!(event.getLocalState() instanceof Tab)||!canGroup((Tab)event.getLocalState()))return false;
+                    dragSource[0]=(Tab)event.getLocalState();return true;
+                case DragEvent.ACTION_DRAG_LOCATION:{
+                    clearMark.run();float x=event.getX()+scroll.getScrollX(),y=event.getY();
+                    int direction=event.getX()<dp(42)?-1:event.getX()>scroll.getWidth()-dp(42)?1:0;
+                    if(direction!=edge[0]){edge[0]=direction;main.removeCallbacks(autoScroll[0]);if(direction!=0)main.post(autoScroll[0]);}
+                    for(Map.Entry<View,Tab> entry:dropTargets.entrySet()){
+                        View item=entry.getKey();Tab t=entry.getValue();
+                        if(x<item.getLeft()||x>item.getRight()||y<item.getTop()||y>item.getBottom())continue;
+                        if(t==dragSource[0]||!canGroup(t))return true;
+                        float fraction=(x-item.getLeft())/Math.max(1f,item.getWidth());
+                        String zone=item instanceof TextView?"center":TabGroups.zone(fraction);
+                        marked[0]=item;targetTab[0]=t;dropZone[0]=zone;
+                        GradientDrawable border=background(0x22426681,14);
+                        if("center".equals(zone))border.setStroke(dp(3),ACCENT);
+                        else {border=new GradientDrawable();border.setColor(0x11426681);border.setStroke(dp(1),ACCENT);border.setCornerRadius(dp(14));}
+                        item.setForeground(border);return true;
+                    }
+                    // Dropping into the spaces between cards means moving out of the group.
+                    for(Map.Entry<View,Tab> entry:dropTargets.entrySet()){
+                        View item=entry.getKey();Tab t=entry.getValue();
+                        if(x<item.getLeft()&&item.getLeft()-x<dp(28)&&t!=dragSource[0]&&canGroup(t)){
+                            marked[0]=item;targetTab[0]=t;dropZone[0]="before";GradientDrawable border=background(0x22426681,14);border.setStroke(dp(1),ACCENT);item.setForeground(border);return true;
+                        }
+                    }
+                    if(x>grid.getWidth()-grid.getPaddingRight()&&y>=0&&y<=scroll.getHeight())dropZone[0]="end";
+                    return true;}
+                case DragEvent.ACTION_DRAG_EXITED:edge[0]=0;main.removeCallbacks(autoScroll[0]);clearMark.run();return true;
+                case DragEvent.ACTION_DROP:{
+                    Tab source=dragSource[0],target=targetTab[0];String zone=dropZone[0];stopDrag.run();
+                    if(zone!=null&&dropTab(source,target,zone)){main.post(()->{if(dialog.isShowing())refreshGroupGrid(dialog);});return true;}return false;}
+                case DragEvent.ACTION_DRAG_ENDED:stopDrag.run();return true;
+                default:return true;
+            }
+        });
         for(Tab t:new ArrayList<>(tabs)){
             if(!t.groupName.isEmpty()&&!t.priv&&!t.pinned){
                 String group=t.groupName;
-                if(shownGroups.add(group)){int count=0;for(Tab member:tabs)if(!member.priv&&!member.pinned&&member.groupName.equals(group))count++;TextView chip=label((t.groupCollapsed?"▸ ":"▾ ")+group+" · "+count,14,TEXT);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(10),dp(10),dp(10),dp(10));chip.setMaxWidth(dp(124));chip.setMaxLines(3);chip.setEllipsize(android.text.TextUtils.TruncateAt.END);GradientDrawable gb=background(PANEL,12);gb.setStroke(dp(1),ACCENT);chip.setBackground(gb);chip.setContentDescription(group+" "+L.t(t.groupCollapsed?"Rozwiń grupę":"Zwiń grupę"));chip.setOnClickListener(v->{boolean collapsed=!t.groupCollapsed;for(Tab member:tabs)if(!member.priv&&!member.pinned&&member.groupName.equals(group))member.groupCollapsed=collapsed;refreshGroupGrid(dialog);});LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.setMargins(dp(6),0,dp(6),0);grid.addView(chip,cp);}
+                if(shownGroups.add(group)){int count=0;for(Tab member:tabs)if(!member.priv&&!member.pinned&&member.groupName.equals(group))count++;TextView chip=label((t.groupCollapsed?"▸ ":"▾ ")+group+" · "+count,14,TEXT);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(10),dp(10),dp(10),dp(10));chip.setMaxWidth(dp(124));chip.setMaxLines(3);chip.setEllipsize(android.text.TextUtils.TruncateAt.END);GradientDrawable gb=background(PANEL,12);gb.setStroke(dp(1),ACCENT);chip.setBackground(gb);chip.setContentDescription(group+" "+L.t(t.groupCollapsed?"Rozwiń grupę":"Zwiń grupę"));chip.setOnClickListener(v->{boolean collapsed=!t.groupCollapsed;for(Tab member:tabs)if(!member.priv&&!member.pinned&&member.groupName.equals(group))member.groupCollapsed=collapsed;refreshGroupGrid(dialog);});LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.setMargins(dp(6),0,dp(6),0);grid.addView(chip,cp);dropTargets.put(chip,t);}
                 if(t.groupCollapsed&&t!=current)continue;
             }
-            FrameLayout card=new FrameLayout(this);GradientDrawable bg=background(PANEL,18);if(t==current)bg.setStroke(dp(3),ACCENT);else if(t.priv)bg.setStroke(dp(2),0xff8e7cc3);card.setBackground(bg);card.setClipToOutline(true);card.setElevation(dp(t==current?6:2));
+            FrameLayout card=new FrameLayout(this);GradientDrawable bg=background(PANEL,18);if(t==current)bg.setStroke(dp(3),ACCENT);else if(!t.groupName.isEmpty())bg.setStroke(dp(2),ACCENT);else if(t.priv)bg.setStroke(dp(2),0xff8e7cc3);card.setBackground(bg);card.setClipToOutline(true);card.setElevation(dp(t==current?6:2));
             LinearLayout col=vertical();ImageView shot=new ImageView(this);shot.setBackgroundColor(t.priv?(dark?0xff2a2440:0xffece6fb):(dark?0xff222326:0xffffffff));
             if(!t.priv&&t.thumb==null&&previewPage(t)!=null){t.thumb=previewStore.read(t.previewId,previewPage(t));if(t.thumb!=null){t.thumbUrl=t.url;t.previewAt=SystemClock.elapsedRealtime();}}
             tabGridImages.put(t,shot);renderTabPreview(t,shot);
@@ -622,15 +688,16 @@ public class MainActivity extends Activity {
             col.addView(shot,new LinearLayout.LayoutParams(-1,0,1));LinearLayout bar=horizontal();bar.setPadding(dp(10),dp(6),dp(2),dp(6));String host=MediaRules.http(t.url)?Uri.parse(t.url).getHost():null;
             TextView name=label((t.pinned?"📌 ":"")+(t.priv?"◐ ":"")+(t.url.isEmpty()||"about:blank".equals(t.url)?L.t("Nowa karta"):t.title),13,TEXT);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);bar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
             TextView x=label("×",20,MUTED);x.setGravity(Gravity.CENTER);x.setContentDescription(L.t("Zamknij kartę ")+t.title);ripple(x);bar.addView(x,new LinearLayout.LayoutParams(dp(36),dp(32)));col.addView(bar);card.addView(col,new FrameLayout.LayoutParams(-1,-1));
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(cardW,cardH);lp.setMargins(dp(8),0,dp(8),0);grid.addView(card,lp);
-            card.setOnClickListener(v->{dialog.dismiss();select(t);});card.setOnLongClickListener(v->tabContext(t,dialog));ripple(card);card.setBackground(bg);card.setContentDescription((t==current?L.t("Bieżąca karta: "):L.t("Karta: "))+t.title+(host!=null?", "+host:""));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(cardW,cardH);lp.setMargins(dp(8),0,dp(8),0);grid.addView(card,lp);dropTargets.put(card,t);
+            card.setOnClickListener(v->{dialog.dismiss();select(t);});card.setOnLongClickListener(v->{if(!canGroup(t))return tabContext(t,dialog);card.setPressed(false);return card.startDragAndDrop(ClipData.newPlainText("Myhrome","tab"),new View.DragShadowBuilder(card),t,0);});
+            name.setOnClickListener(v->{dialog.dismiss();select(t);});name.setOnLongClickListener(v->tabContext(t,dialog));ripple(card);card.setBackground(bg);card.setContentDescription((t==current?L.t("Bieżąca karta: "):L.t("Karta: "))+t.title+(host!=null?", "+host:""));
             Runnable gone=()->{if(!reduceEffects())android.transition.TransitionManager.beginDelayedTransition(grid);grid.removeView(card);close(t);int n=tabs.size();title.setText(n==1?L.t("1 karta"):n+(n<5?L.t(" karty"):L.t(" kart")));if(!shownGroups.isEmpty()){dialog.dismiss();if(!tabs.isEmpty())tabGrid();}else if(grid.getChildCount()==0)dialog.dismiss();};
             x.setOnClickListener(v->card.animate().alpha(0).scaleX(.8f).scaleY(.8f).setDuration(reduceEffects()?60:170).withEndAction(gone).start());
             // swipe a card up to close its tab; sideways moves scroll the row
             int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();float[] st=new float[2];boolean[] drag={false};android.view.VelocityTracker[] vt={null};
             card.setOnTouchListener((v,e)->{switch(e.getActionMasked()){
                 case MotionEvent.ACTION_DOWN:st[0]=e.getRawX();st[1]=e.getRawY();drag[0]=false;if(vt[0]!=null)vt[0].recycle();vt[0]=android.view.VelocityTracker.obtain();vt[0].addMovement(e);return false;
-                case MotionEvent.ACTION_MOVE:{if(vt[0]!=null)vt[0].addMovement(e);float dx=e.getRawX()-st[0],dy=e.getRawY()-st[1];
+                case MotionEvent.ACTION_MOVE:{if(dragSource[0]!=null)return true;if(vt[0]!=null)vt[0].addMovement(e);float dx=e.getRawX()-st[0],dy=e.getRawY()-st[1];
                     if(!drag[0]&&dy<-slop*.6f&&Math.abs(dy)>Math.abs(dx)*1.2f){drag[0]=true;card.setPressed(false);card.cancelLongPress();v.getParent().requestDisallowInterceptTouchEvent(true);}
                     if(drag[0]){float up=Math.min(0,dy);card.setTranslationY(up);card.setAlpha(Math.max(.15f,1+up/(cardH*1.1f)));return true;}return false;}
                 case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:{boolean was=drag[0];drag[0]=false;float vy=0;if(vt[0]!=null){vt[0].addMovement(e);vt[0].computeCurrentVelocity(1000);vy=vt[0].getYVelocity();vt[0].recycle();vt[0]=null;}if(!was)return false;
