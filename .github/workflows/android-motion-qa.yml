@@ -184,3 +184,5 @@ jobs:
           cd qa
           sha256sum *.apk > Myhrome-0.9.19-motion-test-arm64.apk.sha256
           gh release create "android-motion-qa-${GITHUB_SHA:0:12}" * --target "$GITHUB_SHA" --prerelease --latest=false --title "Myhrome 0.9.19 – Android motion QA" --notes "Isolated signed test build. TextureView composition and opaque transition layer. Android emulator results reported separately; physical phone performance not verified. Windows unchanged."
+
+# Run the signed QA build and visual emulator regression independently.
