@@ -855,5 +855,19 @@
   "Pętla": "Loop",
   "Obraz": "Picture",
   "Narzędzia strony": "Page tools",
-  "Narzędzia kart": "Tab tools"
+  "Narzędzia kart": "Tab tools",
+  "Pobrać aplikację?": "Download app?",
+  "Pobrać plik?": "Download file?",
+  "Zapis do:": "Save to:",
+  "Pobierz": "Download",
+  "Instaluj tylko aplikacje z zaufanych źródeł.": "Only install apps from trusted sources.",
+  "Pobieraj takie pliki tylko z zaufanych źródeł.": "Only download these files from trusted sources.",
+  "Format zapisu: MP4": "Save format: MP4",
+  "Zainstalować aplikację?": "Install app?",
+  "Instaluj": "Install",
+  "Otworzyć plik?": "Open file?",
+  "Zezwól na instalowanie aplikacji": "Allow app installation",
+  "W ustawieniach Androida zezwól Myhrome na instalowanie aplikacji. Potem wróć tutaj.": "Allow Myhrome to install apps in Android settings, then return here.",
+  "Nie udzielono zgody na instalację.": "Installation permission was not granted.",
+  "Nie można uruchomić instalatora. Otwórz APK w folderze Pobrane / Myhrome.": "Could not launch the installer. Open the APK in Downloads / Myhrome."
 }
