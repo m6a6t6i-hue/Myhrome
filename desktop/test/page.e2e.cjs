@@ -446,6 +446,12 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
         });
         await page.click('#site-fs');
         await page.waitForFunction(()=>{const fs=document.fullscreenElement,v=document.getElementById('v');if(!fs||fs.id!=='site-fullscreen'||!document.querySelector('myhrome-controls'))return false;const a=fs.getBoundingClientRect(),b=v.getBoundingClientRect();return Math.abs(a.width-b.width)<2&&Math.abs(a.height-b.height)<2&&Math.abs(a.x-b.x)<2&&Math.abs(a.y-b.y)<2&&getComputedStyle(v).objectFit==='contain';});
+        // Original and Myhrome controls are exclusive, with site chrome restored in place.
+        await page.evaluate(()=>{const fs=document.fullscreenElement,b=document.createElement('div');b.className='ytp-chrome-bottom';b.id='site-bar';b.style.cssText='position:absolute;bottom:0;left:0;width:100%;height:30px;opacity:.7';fs.append(b);});
+        await page.waitForFunction(()=>getComputedStyle(document.getElementById('site-bar')).opacity==='0');
+        const switcher=page.locator('myhrome-controls').locator('button.mode-switch');await switcher.click();
+        await page.waitForFunction(()=>{const c=document.querySelector('myhrome-controls');return c.hasAttribute('data-myhrome-original')&&c.shadowRoot.querySelector('.root').hidden&&c.style.pointerEvents==='none'&&getComputedStyle(document.getElementById('site-bar')).opacity==='0.7';});
+        await switcher.click();await page.waitForFunction(()=>!document.querySelector('myhrome-controls').hasAttribute('data-myhrome-original')&&getComputedStyle(document.getElementById('site-bar')).opacity==='0');
         // Rotation changes the video only, not the controls or the device orientation.
         const rotate=page.locator('myhrome-controls').locator('button.rotate');
         const geometry=()=>page.evaluate(()=>{const fs=document.fullscreenElement,v=document.getElementById('v'),c=document.querySelector('myhrome-controls').shadowRoot;const a=fs.getBoundingClientRect(),b=v.getBoundingClientRect(),bar=c.querySelector('.row').getBoundingClientRect(),exit=c.querySelector('.row button:last-child').getBoundingClientRect();return {w:a.width,h:a.height,bw:b.width,bh:b.height,x:b.x-a.x,y:b.y-a.y,transform:v.style.transform,fit:getComputedStyle(v).objectFit,controlsFit:exit.right<=bar.right+1};});

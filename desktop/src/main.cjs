@@ -98,6 +98,7 @@ let recorder,
   filtersBuilt = "",
   blending = false,
   blendHold = null,
+  blendWaiting = null,
   blendSeq = 0;
 // hosts the user chose to open without encryption this session; favicons fetched through the page session
 const insecureOk = new Set(),
@@ -336,8 +337,8 @@ function trimPreviews(){if(!store||store.memorySaver===false)return;for(const t 
 const {updateView}=require("./view-budget.cjs"),splitPolicy=require("./split-view.cjs");
 let splitPair=null,splitVisible=false;
 function splitEligible(t){return !!t&&tabs.get(t.id)===t&&splitPolicy.eligible(t)&&!t.wc.isDestroyed()&&!!httpURL(t.wc.getURL());}
-function stopSplit(){if(!splitPair)return;splitPair=null;splitVisible=false;++blendSeq;blending=false;blendHold=null;layout();push();}
-function startSplit(t){const a=tab();if(!splitEligible(a)||!splitEligible(t)||a===t||!win||win.isDestroyed())return;const [w]=win.getContentSize();if(w<splitPolicy.MIN_WIDTH)return status(tr("Powiększ okno, aby użyć widoku dzielonego."));panel="";splitPair=[a.id,t.id];++blendSeq;blending=false;blendHold=null;win.webContents.send("blend-end");layout();push();}
+function stopSplit(){if(!splitPair)return;splitPair=null;splitVisible=false;++blendSeq;blending=false;blendHold=null;blendWaiting=null;win?.webContents.send("blend-end");layout();push();}
+function startSplit(t){const a=tab();if(!splitEligible(a)||!splitEligible(t)||a===t||!win||win.isDestroyed())return;const [w]=win.getContentSize();if(w<splitPolicy.MIN_WIDTH)return status(tr("Powiększ okno, aby użyć widoku dzielonego."));panel="";splitPair=[a.id,t.id];++blendSeq;blending=false;blendHold=null;blendWaiting=null;win.webContents.send("blend-end");layout();push();}
 function focusSplit(t){if(!splitVisible||!splitPair?.includes(t.id)||!splitEligible(t)||active===t.id)return;const from=tab();if(from)from.permissionSelection=(from.permissionSelection||0)+1;t.permissionSelection=(t.permissionSelection||0)+1;active=t.id;push();save();}
 function layout() {
   if (!win || win.isDestroyed()) return;
@@ -366,7 +367,7 @@ function captureTabShot(t){
 function shotWithin(p,ms){return new Promise(resolve=>{const timer=setTimeout(()=>resolve(null),ms);p.then(v=>{clearTimeout(timer);resolve(v);},()=>{clearTimeout(timer);resolve(null);});});}
 function endBlend(n,focus=true){
   if(n!==blendSeq||!win||win.isDestroyed())return;
-  blending=false;blendHold=null;layout();
+  blending=false;blendHold=null;blendWaiting=null;layout();
   win.webContents.send("blend-end",n);
   if(focus){const t=tab();if(t?.url&&!t.error&&!t.wc.isDestroyed())t.wc.focus();else focusAddress();}
 }
@@ -376,14 +377,14 @@ async function select(id, opts = {}) {
   const shown=[...tabs.values()].find(t=>t.lastViewVisible&&!t.priv);
   // A fast second switch cancels the previous transition, without leaving a hidden view.
   if(blending){blending=false;blendHold=null;layout();win?.webContents.send("blend-end");}
-  blendHold=null;active=id;
+  blendHold=null;blendWaiting=null;active=id;
   if(splitPair){if(!splitPair.includes(id)){splitPair=null;splitVisible=false;}opts={...opts,instant:true};}
   if(from!==to&&(panel==="tab-search"||panel==="tab-group")){panel="";groupTarget=null;}
   if(from!==to){if(from)from.permissionSelection=(from.permissionSelection||0)+1;to.permissionSelection=(to.permissionSelection||0)+1;}
   if(to.shot&&to.shotUrl===to.url)to.previewAt=Date.now();
   const pending=lazyRestore.take(to,!restoringSession||restoreProtectionSettled);
   const instant=pending||from===to||store.lowMotion||store.batterySaver===true||opts.instant||!win||win.isDestroyed()||from?.priv||to.priv;
-  if(!instant&&shown&&shown!==to)blendHold=shown.id;
+  if(!instant&&(shown||from)&&(shown||from)!==to)blendHold=(shown||from).id;
   if(pending)navigate(to,pending);
   try{win?.setContentProtection(!!to.priv);}catch{}
   push();save();
@@ -400,12 +401,13 @@ async function select(id, opts = {}) {
   trimPreviews();
   // Never fade to an empty black image when the hidden renderer has no preview.
   if(page&&!toShot||!fromShot&&!toShot){endBlend(n);return;}
+  blendWaiting=n;
   win.webContents.send("blend",{n,from:fromShot||null,to:page?toShot:null,page});
-  setTimeout(()=>{if(n===blendSeq&&blending!==n)endBlend(n);},400);
+  setTimeout(()=>{if(n===blendSeq&&blendWaiting===n)endBlend(n);},400);
 }
 function blendHide(n) {
-  if(n!==blendSeq||blending===n||!win||win.isDestroyed())return;
-  blending=n;blendHold=null;layout();
+  if(n!==blendSeq||blendWaiting!==n||!win||win.isDestroyed())return;
+  blendWaiting=null;blending=n;blendHold=null;layout();
   win.webContents.send("blend",{n,phase:"go"});
   setTimeout(()=>{if(n===blendSeq&&blending===n)endBlend(n);},300);
 }
