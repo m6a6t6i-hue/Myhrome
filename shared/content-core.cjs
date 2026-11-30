@@ -54,13 +54,14 @@ function startContent(host) {
   const seen = { classes: new Set(), ids: new Set(), hrefs: new Set() };
 
   // Video tap protection starts at once (before page scripts add their listeners) and stops if the site is excepted.
-  let videoGuard = startVideoGuard(document, { armTap: host.armTap });
+  const conservative = host.conservativePage === true;
+  let videoGuard = conservative ? () => {} : startVideoGuard(document, { armTap: host.armTap });
   // blurred page + favicon spinner until ads, banners and cookie prompts are gone
-  const veil = host.veil === false ? Object.assign(() => {}, { poke() {} }) : startVeil(document);
-  if (host.veil !== false) softLeave(document);
+  const veil = conservative || host.veil === false ? Object.assign(() => {}, { poke() {} }) : startVeil(document);
+  if (!conservative && host.veil !== false) softLeave(document);
 
   host.onBlocked?.((urls) => {
-    if(stopped)return;
+    if(stopped || conservative)return;
     if (cleanup) cleanup.collapse(urls);
     else early.push(...urls);
   });
@@ -135,6 +136,9 @@ function startContent(host) {
     }
     const begin = () => {
       if (stopped) return;
+      // Network blocking, maintained cosmetic rules, scriptlets and AutoConsent remain active.
+      // Do not guess which player/feed ancestors to hide on these pages.
+      if (conservative) { if (status.ads && !document.documentElement?.isConnected) return; if (status.ads) schedule(); return; }
       cleanup = startCleanup(document, { ...status, incremental, onActivity: veil.poke });
       if (early.length) cleanup.collapse(early.splice(0));
       schedule();

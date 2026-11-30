@@ -63,4 +63,6 @@ jobs:
         if: always()
         with:
           name: windows-live-report
-          path: ${{ runner.temp }}/windows-live*.log
+          path: |
+            ${{ runner.temp }}/windows-live*.log
+            ${{ runner.temp }}/windows-live*.png
