@@ -51,7 +51,7 @@ final class SyncHub {
     static final byte[] INFO = "myhrome-sync-1".getBytes(StandardCharsets.UTF_8);
 
     static final class Device { String id, name, platform, host; int port; }
-    static final class Peer { String id = "", name = "Myhrome", platform = ""; }
+    static final class Peer { String id = "", name = "Myhrome", platform = ""; boolean heartbeat; }
     interface Answer { void accept(boolean yes); }
     interface Host {
         String liveSecret(Peer peer);
@@ -185,7 +185,7 @@ final class SyncHub {
             Socket s = new Socket();Link allocated=null;if(!track(s,epoch)){result.done(null,"stopped");return;}
             try {
                 s.connect(new InetSocketAddress(d.host, d.port), 8000);
-                s.setTcpNoDelay(true);s.setSoTimeout(10000);
+                s.setTcpNoDelay(true);s.setKeepAlive(true);s.setSoTimeout(10000);
                 Session session = handshake(s, true);if(!d.id.equals(session.peer.id))throw new IOException("Authentication");s.setSoTimeout(0);
                 Link link = new Link(s, session, UUID.randomUUID().toString());allocated=link;
                 if(pairedSecret!=null){
@@ -205,6 +205,7 @@ final class SyncHub {
                     result.done(null, answer != null && "reject".equals(answer.optString("t")) ? "rejected" : "closed");
                     return;
                 }
+                link.liveHeartbeat=session.peer.heartbeat&&("web".equals(payload.optString("kind"))||"note".equals(payload.optString("kind")));
                 result.done(link, null);
             } catch (Exception e) {
                 if(allocated!=null)allocated.close(false);
@@ -217,7 +218,7 @@ final class SyncHub {
     private void incoming(Socket s) {
         Link allocated=null;
         try {
-            s.setTcpNoDelay(true);
+            s.setTcpNoDelay(true);s.setKeepAlive(true);
             s.setSoTimeout(15000);
             Session session = handshake(s, false);
             JSONObject offer=session.open(readFrame(session.in));String id=offer.optString("link");if(!id.matches("[A-Za-z0-9_-]{1,64}"))throw new IOException("bad link");
@@ -239,6 +240,7 @@ final class SyncHub {
                 return;
             }
             JSONObject r = new JSONObject(); r.put("t", "accept"); link.send(r);
+            link.liveHeartbeat=session.peer.heartbeat&&("web".equals(offer.optString("kind"))||"note".equals(offer.optString("kind")));
             host.linked(link, offer);
         } catch (Exception e) {
             if(allocated!=null)allocated.close(false);
@@ -274,7 +276,7 @@ final class SyncHub {
         KeyPair pair = g.generateKeyPair();
         byte[] mine = pair.getPublic().getEncoded();
         JSONObject hello = new JSONObject();
-        hello.put("t", "hello"); hello.put("v", 1); hello.put("id", id); hello.put("name", name); hello.put("platform", "android");
+        hello.put("t", "hello"); hello.put("v", 1); hello.put("id", id); hello.put("name", name); hello.put("platform", "android");hello.put("heartbeat",true);
         hello.put("pub", Base64.getEncoder().encodeToString(mine));
         if (initiator) writeFrame(session.out, hello.toString().getBytes(StandardCharsets.UTF_8));
         JSONObject theirsHello = new JSONObject(new String(readFrame(session.in), StandardCharsets.UTF_8));
@@ -282,7 +284,7 @@ final class SyncHub {
         byte[] theirs = Base64.getDecoder().decode(theirsHello.getString("pub"));
         session.peer.id = theirsHello.optString("id");
         session.peer.name = cut(theirsHello.optString("name", "Myhrome"), 60);
-        session.peer.platform = theirsHello.optString("platform");
+        session.peer.platform = theirsHello.optString("platform");session.peer.heartbeat=theirsHello.optBoolean("heartbeat",false);
         if (!initiator) writeFrame(session.out, hello.toString().getBytes(StandardCharsets.UTF_8));
         PublicKey other = KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(theirs));
         KeyAgreement ka = KeyAgreement.getInstance("ECDH");
@@ -318,7 +320,9 @@ final class SyncHub {
     /** A live synced tab with one device. */
     final class Link {
         final Socket socket; final Session session; final String id; final Peer peer;
-        private volatile boolean closed; private Listener listener;volatile boolean authenticatedLive;
+        private volatile boolean closed; private Listener listener;volatile boolean authenticatedLive,liveHeartbeat;
+        private volatile long lastReceive;
+        private volatile Thread heartbeatThread;
         private final java.util.concurrent.ExecutorService sender = java.util.concurrent.Executors.newSingleThreadExecutor();
         Link(Socket socket, Session session, String id) { this.socket = socket; this.session = session; this.id = id; this.peer = session.peer; }
         String verificationCode()throws Exception{return LibrarySync.code(session.key.getEncoded(),id);}
@@ -337,12 +341,18 @@ final class SyncHub {
         /** Starts delivering messages; closed() comes once, when either side ends the link. */
         void listen(Listener l) {
             synchronized(this){if(closed){l.closed();return;}if(listener!=null)throw new IllegalStateException("Listener already attached");listener=l;}
+            if(liveHeartbeat){lastReceive=android.os.SystemClock.elapsedRealtime();Thread monitor=new Thread(()->{
+                try{while(!closed){Thread.sleep(15000);if(closed)return;if(android.os.SystemClock.elapsedRealtime()-lastReceive>=90000){close(false);return;}send(new JSONObject().put("t","live-ping"));}}catch(InterruptedException ignored){}catch(Exception e){close(false);}
+            },"sync-heartbeat");monitor.setDaemon(true);heartbeatThread=monitor;monitor.start();}
             thread("sync-link", () -> {
                 try {
                     while (!closed) {
                         JSONObject m = read();
                         if(!id.equals(m.optString("link")))break;
+                        lastReceive=android.os.SystemClock.elapsedRealtime();
                         if ("end".equals(m.optString("t"))) break;
+                        if(liveHeartbeat&&"live-ping".equals(m.optString("t"))){send(new JSONObject().put("t","live-pong"));continue;}
+                        if(liveHeartbeat&&"live-pong".equals(m.optString("t")))continue;
                         l.message(m);
                     }
                 } catch (EOFException ignored) {
@@ -352,7 +362,11 @@ final class SyncHub {
         }
         void close(boolean notify) {
             Listener l; synchronized (this) { if (closed) return; closed = true;l=listener; }
+            Thread monitor=heartbeatThread;heartbeatThread=null;if(monitor!=null&&monitor!=Thread.currentThread())monitor.interrupt();
+            if(!notify){closeSocket(socket);sender.shutdownNow();if(l!=null)l.closed();return;}
             if (l != null) l.closed();
+            // A blocked writer must not keep the socket alive indefinitely.
+            thread("sync-close",()->{try{Thread.sleep(500);}catch(InterruptedException ignored){}closeSocket(socket);sender.shutdownNow();});
             try {
                 sender.execute(() -> {
                     if (notify) try { JSONObject m = new JSONObject(); m.put("t", "end"); m.put("link", id); writeFrame(session.out, session.seal(m)); } catch (Exception ignored) {}

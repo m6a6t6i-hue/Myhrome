@@ -57,6 +57,9 @@ class Link extends EventEmitter {
     this.id = linkId;
     this.closed = false;
     this.authenticatedLive=false;
+    this.liveHeartbeat=false;
+    this.heartbeatTimer=null;
+    this.lastReceive=0;
   }
   verificationCode(){return require('./library-sync.cjs').code(this.key,this.id);}
   pairSecret(){return require('./pairing.cjs').derive(this.key,this.id);}
@@ -66,12 +69,31 @@ class Link extends EventEmitter {
     if (this.closed) return;
     try {
       writeFrame(this.socket, seal(this.key, { ...msg, link: this.id }));
-    } catch {}
+    } catch {this.close(false);}
+  }
+  startHeartbeat(interval,deadline){
+    if(this.closed||!this.peer.heartbeat||this.heartbeatTimer)return;
+    this.liveHeartbeat=true;this.lastReceive=performance.now();
+    this.heartbeatTimer=setInterval(()=>{
+      if(this.closed)return;
+      if(performance.now()-this.lastReceive>=deadline){this.close(false);return;}
+      this.send({t:'live-ping'});
+    },interval);this.heartbeatTimer.unref?.();
+  }
+  receive(msg){
+    if(this.closed)return;
+    if(!msg||msg.link!==this.id){this.close(false);return;}
+    this.lastReceive=performance.now();
+    if(this.liveHeartbeat&&msg.t==='live-ping'){this.send({t:'live-pong'});return;}
+    if(this.liveHeartbeat&&msg.t==='live-pong')return;
+    this.emit('message',msg);
   }
   close(notify = true) {
     if (this.closed) return;
     if (notify) this.send({ t: 'end' });
     this.closed = true;
+    clearInterval(this.heartbeatTimer);this.heartbeatTimer=null;
+    if(!notify){this.socket.destroy();this.emit('close');return;}
     try {
       this.socket.end();
       setTimeout(() => this.socket.destroy(), 500);
@@ -92,7 +114,7 @@ function handshake(socket, me, initiator) {
       socket.destroy();
       reject(Error('timeout'));
     }, 10000);
-    const hello = () => writeFrame(socket, Buffer.from(JSON.stringify({ t: 'hello', v: 1, id: me.id, name: me.name, platform: me.platform, pub: mine.toString('base64') })));
+    const hello = () => writeFrame(socket, Buffer.from(JSON.stringify({ t: 'hello', v: 1, id: me.id, name: me.name, platform: me.platform, heartbeat: me.heartbeat, pub: mine.toString('base64') })));
     frames(socket, (frame) => {
       if (!key) {
         try {
@@ -101,7 +123,7 @@ function handshake(socket, me, initiator) {
           const theirs = Buffer.from(h.pub, 'base64');
           const secret = crypto.diffieHellman({ privateKey, publicKey: crypto.createPublicKey({ key: theirs, format: 'der', type: 'spki' }) });
           key = initiator ? keyFor(secret, mine, theirs) : keyFor(secret, theirs, mine);
-          peer = { id: String(h.id || ''), name: String(h.name || 'Myhrome').slice(0, 60), platform: String(h.platform || '') };
+          peer = { id: String(h.id || ''), name: String(h.name || 'Myhrome').slice(0, 60), platform: String(h.platform || ''), heartbeat:h.heartbeat===true };
           if (!initiator) hello();
           clearTimeout(timer);
           resolve({ key, peer, next: (cb) => (queue.length ? queue.splice(0).forEach(cb) : null, (queue.cb = cb)) });
@@ -141,15 +163,15 @@ function broadcastAddresses() {
   return [...out];
 }
 
-function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecret=()=>null, listenPort=PORT, log = () => {} }) {
-  const me = { id, name, platform };
+function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecret=()=>null, listenPort=PORT, heartbeat=true, heartbeatInterval=15000, heartbeatDeadline=90000, log = () => {} }) {
+  const me = { id, name, platform, heartbeat };
   let udp,
     server,
     port = 0;
   const found = new Map();
   let scanning = null, cancelScan = null;
   const sockets=new Set();
-  function track(socket){sockets.add(socket);socket.once('close',()=>sockets.delete(socket));return socket;}
+  function track(socket){socket.setKeepAlive(true,30000);sockets.add(socket);socket.once('close',()=>sockets.delete(socket));return socket;}
 
   function start() {
     if (udp) return;
@@ -207,7 +229,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
     let pre=null,offering=false,authTimer=setTimeout(()=>socket.destroy(),15000);
     socket.once('close',()=>clearTimeout(authTimer));
     s.next(async msg=>{
-      if(s.link){if(msg.link!==s.link.id)return s.link.close();s.link.emit('message',msg);return;}
+      if(s.link){s.link.receive(msg);return;}
       if(offering)return socket.destroy();
       try{
         if(msg.t==='live-auth'){
@@ -228,12 +250,13 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
         const approvalTimeout=setTimeout(()=>link.close(false),60000);const clearApproval=()=>clearTimeout(approvalTimeout);link.once('close',clearApproval);
         let ok=false;try{ok=await onOffer(msg,s.peer,link);}catch{}finally{clearApproval();link.removeListener('close',clearApproval);}
         if(!ok||link.closed||(pre&&liveSecret(s.peer)!==pre.secret)){link.send({t:'reject'});link.close(false);return;}
-        link.send({t:'accept'});wire(link);onLink(link,msg);
+        link.send({t:'accept'});wire(link,msg.kind);onLink(link,msg);
       }catch{socket.destroy();}
     });
   }
 
-  function wire(link) {
+  function wire(link,kind) {
+    if(heartbeat&&['web','note'].includes(kind))link.startHeartbeat(heartbeatInterval,heartbeatDeadline);
     link.on('message', (m) => {
       if (m.t === 'end') link.close(false);
     });
@@ -279,7 +302,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
             if (msg.t === 'accept') {
               settled = true;
               clearTimeout(wait);
-              wire(link);
+              wire(link,payload.kind);
               if(await confirmed&&!link.closed)resolve(link);else{link.close();reject(Error('rejected'));}
             } else if (msg.t === 'reject') {
               settled = true;
@@ -289,8 +312,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
             }
             return;
           }
-          if(link.authenticatedLive&&msg.link!==link.id){link.close();return;}
-          link.emit('message', msg);
+          link.receive(msg);
         });
         socket.once('close', () => {
           if (!settled) {

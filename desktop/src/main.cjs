@@ -2245,9 +2245,11 @@ const sameAddress = (a, b) => {
   return n(a) === n(b);
 };
 function attachSync(t, link) {
+  if(link.closed)return;
+  t.syncApply=null;t.syncRemote=null;t.syncQuiet=0;
   t.sync = { link, peer: link.peer };
   link.on("message", (m) => {
-    if (!tabs.has(t.id)||t.sync?.link!==link||m.t!=="update")return;
+    if (!tabs.has(t.id)||t.sync?.link!==link||link.closed||m.t!=="update")return;
     if (typeof m.note === "string" && t.note) {
       store.notes[t.note] = m.note;
       t.wc.send("myhrome:note-remote", m.note);
@@ -2269,7 +2271,7 @@ function attachSync(t, link) {
   });
   link.on("close", () => {
     if (t.sync?.link !== link) return;
-    t.sync = null;
+    t.sync = null;t.syncApply=null;t.syncRemote=null;t.syncQuiet=0;
     if (tabs.has(t.id)) {
       try {
         t.wc.send("myhrome:sync", { type: "sync", on: false });
