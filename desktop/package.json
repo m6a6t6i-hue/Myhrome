@@ -1,6 +1,6 @@
 {
   "name": "myhrome-browser",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "description": "Myhrome: browser without ads, pop-ups and cookie prompts, with video download",
   "main": "src/main.cjs",
   "author": "Myhrome contributors",
@@ -17,7 +17,8 @@
     "@ghostery/adblocker": "2.20.3",
     "@ghostery/adblocker-extended-selectors": "2.20.3",
     "@mozilla/readability": "^0.6.0",
-    "tldts-experimental": "7.6.2"
+    "tldts-experimental": "7.6.2",
+    "qrcode-generator": "1.4.4"
   },
   "devDependencies": {
     "@electron/asar": "^4.0.1",

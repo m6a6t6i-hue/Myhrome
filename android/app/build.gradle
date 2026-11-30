@@ -7,8 +7,8 @@ android {
         applicationId 'io.myhrome.browser'
         minSdk 29
         targetSdk 35
-        versionCode 62
-        versionName '0.6.7'
+        versionCode 63
+        versionName '0.6.8'
         ndk { abiFilters (project.findProperty('myhromeAbi') ?: 'arm64-v8a') }
     }
     compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
@@ -29,5 +29,6 @@ dependencies {
 dependencies {
     // YouTube, SoundCloud, Bandcamp: real stream addresses for downloading (GPLv3)
     implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.26.5'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
 }

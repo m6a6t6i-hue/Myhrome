@@ -141,13 +141,15 @@ function broadcastAddresses() {
   return [...out];
 }
 
-function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecret=()=>null, log = () => {} }) {
+function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecret=()=>null, listenPort=PORT, log = () => {} }) {
   const me = { id, name, platform };
   let udp,
     server,
     port = 0;
   const found = new Map();
   let scanning = null;
+  const sockets=new Set();
+  function track(socket){sockets.add(socket);socket.once('close',()=>sockets.delete(socket));return socket;}
 
   function start() {
     if (udp) return;
@@ -172,13 +174,10 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
         udp.setBroadcast(true);
       } catch {}
     });
-    server = net.createServer((socket) => incoming(socket));
-    server.on('error', (e) => {
-      if (e.code === 'EADDRINUSE' && !port) server.listen(0);
-      else log('sync tcp', e.message);
-    });
-    server.on('listening', () => (port = server.address().port));
-    server.listen(PORT);
+    const listener=net.createServer(socket=>incoming(track(socket)));server=listener;
+    listener.on('error',e=>{if(server!==listener)return;if(e.code==='EADDRINUSE'&&!port)listener.listen(0);else log('sync tcp',e.message);});
+    listener.on('listening',()=>{if(server===listener)port=listener.address().port;else listener.close();});
+    listener.listen(listenPort);
   }
 
   function scan(ms = 1600) {
@@ -243,7 +242,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
   function offer(device, payload, verify, pairedSecret) {
     start();
     return new Promise((resolve, reject) => {
-      const socket = net.connect({ host: device.host, port: device.port, timeout: 8000 });
+      const socket = track(net.connect({ host: device.host, port: device.port, timeout: 8000 }));
       socket.setNoDelay(true);
       socket.on('timeout', () => socket.destroy(Error('timeout')));
       socket.once('error', (e) => reject(e));
@@ -302,6 +301,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
   }
 
   function stop() {
+    for(const socket of sockets)socket.destroy();sockets.clear();
     try {
       udp?.close();
     } catch {}

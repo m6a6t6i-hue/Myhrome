@@ -260,6 +260,7 @@ function renderPanel() {
   if (p === "find" && body.querySelector(".find-input")) return;
   if(p==="form-profile"&&body.querySelector(".form-profile"))return;
   if(p==="backup"&&body.querySelector(".backup-panel"))return;
+  if(p==="sync-qr"&&body.querySelector(".sync-qr-panel"))return;
   // the about panel refreshes itself; state updates must not rebuild it
   if (p === "about" && body.querySelector(".about-head")) return;
   if (p === "sync" && body.dataset.tab === String(t?.id) && body.dataset.sync === String(t?.sync || "")) return;
@@ -279,11 +280,13 @@ function renderPanel() {
     about: tr("O Myhrome"),
     sync: tr("Synchronizuj kartę"),
     "sync-center":tr("Myhrome Sync"),
+    "sync-qr":tr("Kod QR"),
     "form-profile":tr("Dane formularzy"),
     backup:tr("Kopia zapasowa"),
   }[p];
   if (p === "settings") renderSettings(body);
   if(p==="sync-center")renderSyncCenter(body);
+  if(p==="sync-qr")renderPairQR(body);
   if(p==="form-profile")renderFormProfile(body);
   if(p==="backup")renderBackup(body);
   if (p === "about") renderAbout(body);
@@ -751,9 +754,15 @@ $("recstop").onclick = () => cmd("record-stop");
 $("insecure").onclick = () => cmd("insecure");
 
 // Sync panel: find Myhrome on other devices in this network and link the current tab with one of them.
+async function renderPairQR(body){const root=node("div",null,"sync-qr-panel");body.append(root);
+ async function refresh(){root.replaceChildren();const info=node("p",tr("Zeskanuj kod w Myhrome na telefonie. Następnie potwierdź kod bezpieczeństwa na obu urządzeniach."));root.append(info);const qr=await cmd("device-qr");if(!root.isConnected||state.panel!=="sync-qr")return;
+ if(qr&&typeof qr.image==="string"&&qr.image.startsWith("data:image/gif;base64,")){const img=node("img");img.src=qr.image;img.alt=tr("Kod QR");img.style.cssText="display:block;width:100%;max-width:260px;margin:12px auto;image-rendering:pixelated;background:white";root.append(img);const label=node("p",tr("Ważny przez 2 minuty"),"muted");root.append(label);setTimeout(()=>{if(img.isConnected){img.remove();label.textContent=tr("Kod wygasł. Wygeneruj nowy.");}},Math.max(0,qr.expires-Date.now()));}
+ root.append(button(tr("Wygeneruj nowy kod"),refresh),button(tr("Wróć"),()=>cmd("panel","sync-center")));}
+ await refresh();}
 function renderSyncCenter(body){
  const devices=group(body,tr("Urządzenia"));
  row(devices,tr("Sparuj urządzenie"),null,"›",async()=>{await cmd("device-pair");if(state.panel==="sync-center")renderPanel();});
+ row(devices,tr("Pokaż kod QR"),null,"›",()=>cmd("panel","sync-qr"));
  row(devices,tr("Sparowane urządzenia"),null,"›",async()=>{await cmd("library-pairs");if(state.panel==="sync-center")renderPanel();});
  const transfers=group(body,tr("Synchronizacja"));
  if(active()&&!active().priv)row(transfers,tr("Synchronizuj kartę"),null,"›",()=>cmd("panel","sync"));

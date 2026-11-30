@@ -718,5 +718,15 @@
  "Nie znaleziono nowych urządzeń.": "No new devices found.",
  "Urządzenie sparowane": "Device paired",
  "Nie udało się sparować urządzenia. Jeśli widnieje na drugim urządzeniu, usuń tam parowanie i spróbuj ponownie.": "Pairing failed. If the pairing appears on the other device, remove it there and try again.",
- "Wyślij zakładki lub historię": "Send bookmarks or history"
+ "Wyślij zakładki lub historię": "Send bookmarks or history",
+ "Kod QR": "QR code",
+ "Pokaż kod QR": "Show QR code",
+ "Zeskanuj kod QR": "Scan QR code",
+ "Nieprawidłowy kod Myhrome.": "Invalid Myhrome code.",
+ "Zeskanuj kod w Myhrome na telefonie. Następnie potwierdź kod bezpieczeństwa na obu urządzeniach.": "Scan the code in Myhrome on your phone. Then confirm the security code on both devices.",
+ "Ważny przez 2 minuty": "Valid for 2 minutes",
+ "Kod wygasł. Wygeneruj nowy.": "Code expired. Generate a new one.",
+ "Wygeneruj nowy kod": "Generate new code",
+ "Nie udało się uruchomić skanera.": "Could not start scanner.",
+ "Wróć": "Back"
 }

@@ -54,15 +54,15 @@ jobs:
         run: cd android && gradle assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v5
         with:
-          name: Myhrome-0.6.7-android-arm64
+          name: Myhrome-0.6.8-android-arm64
           path: android/app/build/outputs/apk/debug/*.apk
       - name: Release (nadpisuje build-latest)
         if: github.ref == 'refs/heads/main'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          cp android/app/build/outputs/apk/debug/*.apk Myhrome-0.6.7-arm64.apk
+          cp android/app/build/outputs/apk/debug/*.apk Myhrome-0.6.8-arm64.apk
           gh release delete build-latest -y --cleanup-tag || true
-          gh release create build-latest Myhrome-0.6.7-arm64.apk --prerelease --target "$GITHUB_SHA" -t "Myhrome 0.6.7 (build ${GITHUB_SHA::7})" -n "APK debug arm64 z GitHub Actions."
+          gh release create build-latest Myhrome-0.6.8-arm64.apk --prerelease --target "$GITHUB_SHA" -t "Myhrome 0.6.8 (build ${GITHUB_SHA::7})" -n "APK debug arm64 z GitHub Actions."
   exe:
     needs: apk
     runs-on: ubuntu-latest
@@ -79,15 +79,15 @@ jobs:
           (cd desktop; npm ci --no-audit --no-fund; npm test)
           node tools/prepare-assets.cjs
           python tools/package-windows.py
-          cp "$MYHROME_OUTPUT"/Myhrome_*_Windows_x64.zip Myhrome-0.6.7-Windows-x64.zip
+          cp "$MYHROME_OUTPUT"/Myhrome_*_Windows_x64.zip Myhrome-0.6.8-Windows-x64.zip
       - name: Instalator (NSIS)
         env: { MYHROME_OUTPUT: "${{ runner.temp }}/out" }
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq nsis >/dev/null
           SRC=$(ls -d "$MYHROME_OUTPUT"/Myhrome_*_Windows_x64 | head -1)
-          makensis -V2 -DSRC="$SRC" -DOUT="$PWD/Myhrome-0.6.7-Setup.exe" -DICON="$PWD/assets/Myhrome.ico" -DVERSION=0.6.7 tools/installer.nsi
+          makensis -V2 -DSRC="$SRC" -DOUT="$PWD/Myhrome-0.6.8-Setup.exe" -DICON="$PWD/assets/Myhrome.ico" -DVERSION=0.6.8 tools/installer.nsi
       - name: Release (dokłada ZIP do build-latest)
         if: github.ref == 'refs/heads/main'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release upload build-latest Myhrome-0.6.7-Windows-x64.zip Myhrome-0.6.7-Setup.exe --clobber
+          gh release upload build-latest Myhrome-0.6.8-Windows-x64.zip Myhrome-0.6.8-Setup.exe --clobber
