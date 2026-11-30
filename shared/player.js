@@ -250,7 +250,9 @@ function installPlayer(host) {
             throw Error(tr('Odtwarzacz nie pozwala na pełny ekran.'));
           });
         });
-      if (!audio && host.pictureInPicture && document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function')
+      if (!audio && host.enterPip)
+        item('▣', tr('Obraz w obrazie'), () => host.enterPip(v), v.readyState === 0);
+      else if (!audio && host.pictureInPicture && document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function')
         item('▣', document.pictureInPictureElement === v ? tr('Zamknij obraz w obrazie') : tr('Obraz w obrazie'), async () => {
           try {
             if (document.pictureInPictureElement === v) await document.exitPictureInPicture();

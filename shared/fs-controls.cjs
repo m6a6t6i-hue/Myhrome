@@ -112,35 +112,44 @@ let framed = null;
 function frameVideo(video) {
   unframe();
   const frame = document.createElement('myhrome-fs');
-  Object.assign(frame.style, FRAME_STYLE);
+  Object.assign(frame.style, FRAME_STYLE, { visibility: 'hidden', pointerEvents: 'none' });
   const marker = document.createComment('myhrome-fs');
   const playing = !video.paused;
   video.before(marker);
-  framed = { frame, video, marker, style: video.getAttribute('style') };
+  framed = { frame, video, marker, style: video.getAttribute('style'), parent: marker.parentNode };
   (document.body || document.documentElement).append(frame);
   frame.append(video);
   Object.assign(video.style, VIDEO_STYLE);
   if (playing && video.paused) video.play().catch(() => {});
   return frame;
 }
-function unframe() {
-  if (!framed) return;
-  const { frame, video, marker, style } = framed;
+function unframe(expected = framed) {
+  if (!framed || framed !== expected) return;
+  const { frame, video, marker, style, parent } = framed;
   framed = null;
   const playing = !video.paused;
   if (marker.isConnected) marker.replaceWith(video);
+  else if (parent?.isConnected && video.parentNode === frame) parent.append(video);
   if (style == null) video.removeAttribute('style');
   else video.setAttribute('style', style);
   frame.remove();
   if (playing && video.paused) video.play().catch(() => {});
 }
 // our own "play fullscreen" (menu, turning the phone): call inside the user's tap
-function enterFullscreen(video) {
-  const frame = frameVideo(video);
-  return frame.requestFullscreen({ navigationUI: 'hide' }).catch((e) => {
-    unframe();
+async function enterFullscreen(video) {
+  if (!video?.isConnected) throw Error('Video is no longer on the page');
+  if (document.fullscreenElement?.contains(video) || document.fullscreenElement === video) return;
+  if (document.fullscreenElement || framed) throw Error('Fullscreen transition already active');
+  const frame = frameVideo(video), attempt = framed;
+  try {
+    await frame.requestFullscreen({ navigationUI: 'hide' });
+    if (framed !== attempt || document.fullscreenElement !== frame) throw Error('Fullscreen not granted');
+    frame.style.removeProperty('visibility');
+    frame.style.removeProperty('pointer-events');
+  } catch (e) {
+    unframe(attempt);
     throw e;
-  });
+  }
 }
 const gecko = () => typeof navigator !== 'undefined' && /\bGecko\/\d/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
 
@@ -185,6 +194,10 @@ function startFullscreenControls(opts = {}) {
     ui = build(v, fs);
   };
   document.addEventListener('fullscreenchange', () => setTimeout(sync, 0));
+  document.addEventListener('fullscreenerror', () => {
+    if (framed && document.fullscreenElement !== framed.frame) unframe();
+  });
+  addEventListener('pagehide', () => { close(); unframe(); }, { once: true });
   // a site that swaps the element (an ad, the next episode) gets the controls moved to the new one
   document.addEventListener('play', (e) => document.fullscreenElement && e.target instanceof HTMLVideoElement && ui?.video !== e.target && sync(), true);
   // the browser's own fullscreen button on a bare <video>

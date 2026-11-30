@@ -127,26 +127,29 @@ function pageGuard() {
   //    and goes back to its place afterwards.
   try {
     let framed = null;
-    const restore = () => {
-      if (!framed || document.fullscreenElement) return;
-      const { frame, video, marker, style } = framed;
+    const restore = (expected = framed, force = false) => {
+      if (!framed || framed !== expected || (!force && document.fullscreenElement === framed.frame)) return;
+      const { frame, video, marker, style, parent } = framed;
       framed = null;
       const playing = !video.paused;
       if (marker.isConnected) marker.replaceWith(video);
+      else if (parent?.isConnected && video.parentNode === frame) parent.append(video);
       if (style == null) video.removeAttribute('style');
       else video.setAttribute('style', style);
       frame.remove();
       if (playing && video.paused) video.play().catch(() => {});
     };
-    document.addEventListener('fullscreenchange', restore);
+    document.addEventListener('fullscreenchange', () => restore());
+    document.addEventListener('fullscreenerror', () => restore());
+    addEventListener('pagehide', () => restore(framed, true), { once: true });
     const tapped = () => !navigator.userActivation || navigator.userActivation.isActive;
     const frameFor = (video) => {
       const frame = document.createElement('myhrome-fs');
-      Object.assign(frame.style, { position: 'fixed', inset: '0', margin: '0', padding: '0', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '2147483647' });
+      Object.assign(frame.style, { position: 'fixed', inset: '0', margin: '0', padding: '0', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '2147483647', visibility: 'hidden', pointerEvents: 'none' });
       const marker = document.createComment('myhrome-fs');
       const playing = !video.paused;
       video.before(marker);
-      framed = { frame, video, marker, style: video.getAttribute('style') };
+      framed = { frame, video, marker, style: video.getAttribute('style'), parent: marker.parentNode };
       (document.body || document.documentElement).append(frame);
       frame.append(video);
       Object.assign(video.style, { width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: '0', objectFit: 'contain', position: 'static', transform: 'none', inset: 'auto' });
@@ -157,11 +160,15 @@ function pageGuard() {
     const enter = (el, args, fallback) => {
       if (!tapped()) return Promise.reject(new TypeError('Fullscreen requires a user gesture'));
       if (el instanceof HTMLVideoElement && el.isConnected && !document.fullscreenElement && request) {
-        const frame = frameFor(el);
-        return Reflect.apply(request, frame, args).catch((e) => {
-          framed && (document.fullscreenElement || restore());
-          throw e;
-        });
+        if (framed) return Promise.reject(new TypeError('Fullscreen transition already active'));
+        const frame = frameFor(el), attempt = framed;
+        try {
+          return Promise.resolve(Reflect.apply(request, frame, args)).then(() => {
+            if (framed !== attempt || document.fullscreenElement !== frame) throw new TypeError('Fullscreen not granted');
+            frame.style.removeProperty('visibility');
+            frame.style.removeProperty('pointer-events');
+          }).catch(e => { restore(attempt, true); throw e; });
+        } catch (e) { restore(attempt, true); return Promise.reject(e); }
       }
       return Reflect.apply(fallback, el, args);
     };
@@ -169,6 +176,22 @@ function pageGuard() {
       if (typeof Element.prototype[name] === 'function') Element.prototype[name] = new Proxy(Element.prototype[name], { apply: (target, el, args) => enter(el, args, target) });
     if (typeof HTMLVideoElement.prototype.webkitEnterFullscreen === 'function')
       HTMLVideoElement.prototype.webkitEnterFullscreen = new Proxy(HTMLVideoElement.prototype.webkitEnterFullscreen, { apply: (target, el, args) => enter(el, [], target) });
+  } catch {}
+  // Page scripts must not start native floating playback on ordinary play/scroll/blur.
+  // The trusted isolated-world Myhrome context menu owns explicit PiP on desktop.
+  try {
+    const pip = HTMLVideoElement.prototype.requestPictureInPicture;
+    if (typeof pip === 'function') HTMLVideoElement.prototype.requestPictureInPicture = new Proxy(pip, {
+      apply() { return Promise.reject(new DOMException('Use Myhrome picture-in-picture menu', 'NotAllowedError')); },
+    });
+    const documentPip = window.documentPictureInPicture;
+    if (documentPip && typeof documentPip.requestWindow === 'function') {
+      const proto = Object.getPrototypeOf(documentPip);
+      const requestWindow = proto.requestWindow;
+      if (typeof requestWindow === 'function') proto.requestWindow = new Proxy(requestWindow, {
+        apply() { return Promise.reject(new DOMException('Use Myhrome picture-in-picture menu', 'NotAllowedError')); },
+      });
+    }
   } catch {}
   try {
     if (window.PushManager && PushManager.prototype.permissionState)

@@ -41,6 +41,13 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
     // players without a file (YouTube, SoundCloud, Bandcamp): the app finds the streams itself
     resolve: /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|soundcloud\.com|bandcamp\.com)$/.test(location.hostname),
     audioFormat: 'M4A',
+    enterPip: async (v) => {
+      if (!v.isConnected || v.readyState === 0) throw Error(tr('Ten odtwarzacz nie pozwala na obraz w obrazie.'));
+      if (v.paused) await v.play();
+      if (document.fullscreenElement !== v && !document.fullscreenElement?.contains(v)) await enterFullscreen(v);
+      if (document.fullscreenElement !== v && !document.fullscreenElement?.contains(v)) throw Error(tr('Ten odtwarzacz nie pozwala na obraz w obrazie.'));
+      port.postMessage({ type: 'explicit-pip', width: v.videoWidth, height: v.videoHeight });
+    },
     save: async (m) => {
       if (m.resolve) {
         port.postMessage({ type: 'save-player', resolve: true, page: window.top === window ? location.href : m.page, audio: !!(m.audio || m.only) });

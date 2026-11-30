@@ -345,6 +345,20 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await context.close();
     });
 
+    await t.test('ordinary inline playback and denied fullscreen do not leave a floating player', { skip: !ffmpegPath() }, async () => {
+      const {page,context}=await open(browser,SITE+'video');
+      await page.waitForFunction(()=>document.getElementById('v').readyState>=1);
+      const inline=()=>page.evaluate(()=>{const v=document.getElementById('v');return !document.fullscreenElement&&!document.pictureInPictureElement&&!document.querySelector('myhrome-fs,myhrome-controls')&&v.parentElement.style.width==='640px'&&getComputedStyle(v).position!=='fixed';});
+      await page.evaluate(()=>document.getElementById('v').play());
+      await page.waitForTimeout(500);
+      assert.equal(await inline(),true,'playing remains embedded');
+      const pip=await page.evaluate(async()=>{const v=document.getElementById('v');if(!v.requestPictureInPicture)return 'unsupported';try{await v.requestPictureInPicture();return 'entered';}catch(e){return e.name;}});
+      assert.ok(pip==='unsupported'||pip==='NotAllowedError','page cannot automatically enter PiP');
+      await page.evaluate(async()=>{const v=document.getElementById('v');try{await v.requestFullscreen();}catch{}});
+      await page.waitForTimeout(150);
+      assert.equal(await inline(),true,'rejected fullscreen does not move video');
+      await context.close();
+    });
     await t.test('video: right click through an overlay opens the classic menu; download, full screen, record', { skip: !ffmpegPath() }, async () => {
       const { page, context } = await open(browser, SITE + 'video');
       await page.waitForFunction(() => document.getElementById('v').readyState >= 1);
