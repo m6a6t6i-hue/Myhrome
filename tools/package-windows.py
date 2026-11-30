@@ -12,7 +12,13 @@ cache.mkdir(parents=True,exist_ok=True)
 def obtain(url,name):
     destination=cache/name
     if not destination.exists():
-        with urllib.request.urlopen(url,timeout=60) as response,destination.open('wb') as stream:shutil.copyfileobj(response,stream,1024*1024)
+        print(f'Downloading {name}', flush=True)
+        partial=destination.with_suffix(destination.suffix+'.part')
+        try:
+            with urllib.request.urlopen(url,timeout=60) as response,partial.open('wb') as stream:shutil.copyfileobj(response,stream,1024*1024)
+            partial.replace(destination)
+        finally:
+            partial.unlink(missing_ok=True)
     return destination
 
 runtime=obtain(f'https://github.com/electron/electron/releases/download/v{electron}/electron-v{electron}-win32-x64.zip','electron-win.zip')
@@ -24,7 +30,8 @@ encoder=cache/'ffmpeg-win.zip'
 if not encoder.exists() or os.environ.get('MYHROME_REFRESH_FFMPEG'):
     ffsums=urllib.request.urlopen(ffbase+'checksums.sha256',timeout=60).read().decode()
     ffexpected=next(l.split()[0] for l in ffsums.splitlines() if l.strip().endswith(' '+ffname))
-    ffdata=urllib.request.urlopen(ffbase+ffname,timeout=600).read()
+    print('Downloading FFmpeg', flush=True)
+    with urllib.request.urlopen(ffbase+ffname,timeout=60) as response: ffdata=response.read()
     if hashlib.sha256(ffdata).hexdigest()!=ffexpected.lower():raise RuntimeError('FFmpeg archive checksum mismatch')
     encoder.write_bytes(ffdata)
 # yt-dlp changes often (sites change), so the newest release is bundled and verified against its published SHA2-256SUMS.
@@ -33,7 +40,8 @@ ytdlp=cache/'yt-dlp.exe'
 if not ytdlp.exists() or os.environ.get('MYHROME_REFRESH_YTDLP'):
     sums=urllib.request.urlopen('https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS',timeout=60).read().decode()
     expected=next(l.split()[0] for l in sums.splitlines() if l.strip().endswith(' yt-dlp.exe'))
-    data=urllib.request.urlopen('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe',timeout=300).read()
+    print('Downloading yt-dlp', flush=True)
+    with urllib.request.urlopen('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe',timeout=60) as response: data=response.read()
     if hashlib.sha256(data).hexdigest()!=expected.lower():raise RuntimeError('yt-dlp.exe checksum mismatch')
     ytdlp.write_bytes(data)
 vendor_checks=json.loads((project/'desktop/node_modules/electron/checksums.json').read_text())
@@ -47,6 +55,7 @@ if pins_path.exists():
         raise RuntimeError('The upstream FFmpeg asset changed. Use the FFmpeg runtime supplied with this release, or explicitly update the pinned dependency and source archives.')
 folder=output/f'Myhrome_{package["version"]}_Windows_x64'
 folder.mkdir(exist_ok=True)
+print('Extracting Electron', flush=True)
 with ZipFile(runtime) as archive:archive.extractall(folder)
 exe=folder/'Myhrome.exe'
 if (folder/'electron.exe').exists():(folder/'electron.exe').replace(exe)
@@ -55,7 +64,7 @@ appfolder.mkdir(parents=True,exist_ok=True)
 for name in ['src','assets']:
     shutil.copytree(project/'desktop'/name,appfolder/name,dirs_exist_ok=True,ignore=shutil.ignore_patterns('*.baseline.*','lists'))
 for name in ['package.json','package-lock.json']:shutil.copy2(project/'desktop'/name,appfolder/name)
-subprocess.run(['npm' if os.name!='nt' else 'npm.cmd','ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],cwd=appfolder,check=True)
+subprocess.run(['npm' if os.name!='nt' else 'npm.cmd','ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],cwd=appfolder,check=True,timeout=180)
 binary=folder/'resources/bin';binary.mkdir(parents=True,exist_ok=True)
 licensefolder=folder/'Licenses';licensefolder.mkdir(exist_ok=True)
 with ZipFile(encoder) as archive:
@@ -64,18 +73,19 @@ with ZipFile(encoder) as archive:
             (binary/Path(name).name).write_bytes(archive.read(name))
         if name.endswith('/LICENSE.txt'):(licensefolder/'FFmpeg-LGPL-3.0.txt').write_bytes(archive.read(name))
 shutil.copy2(ytdlp,binary/'yt-dlp.exe')
-subprocess.run(['node',str(project/'tools/brand-windows.cjs'),str(exe),str(project/'assets/Myhrome.ico')],check=True)
+subprocess.run(['node',str(project/'tools/brand-windows.cjs'),str(exe),str(project/'assets/Myhrome.ico')],check=True,timeout=120)
 for name in ['LICENSES.chromium.html','LICENSE']:
     if (folder/name).exists():shutil.copy2(folder/name,licensefolder/('Electron-'+name))
 for name in ['LICENSE','THIRD_PARTY.md','README.md']:
     if (project/name).exists():shutil.copy2(project/name,folder/name)
 if (project/'LICENSES').is_dir():shutil.copytree(project/'LICENSES',folder/'LICENSES',dirs_exist_ok=True)
 (folder/'URUCHOM_MYHROME.txt').write_text('Rozpakuj cały folder. Uruchom Myhrome.exe.\nZachowaj podfolder resources oraz pliki DLL obok programu.\nWersja testowa '+package['version']+' dla Windows 10/11 x64.\n',encoding='utf-8')
-subprocess.run(['node',str(project/'tools/package-asar.cjs'),str(folder)],check=True)
+subprocess.run(['node',str(project/'tools/package-asar.cjs'),str(folder)],check=True,timeout=120)
 records={path.name:hashlib.sha256(path.read_bytes()).hexdigest() for path in [runtime,encoder,ytdlp]}
 (folder/'BUILD_INPUT_SHA256.json').write_text(json.dumps(records,indent=2))
 # Preserve all vendor runtime files, including Chromium licenses and locales.
 archive=output/f'Myhrome_{package["version"]}_Windows_x64.zip'
+print('Compressing Windows package', flush=True)
 with ZipFile(archive,'w',ZIP_DEFLATED,compresslevel=6) as zip:
     for path in sorted(folder.rglob('*')):
         if path.is_file():zip.write(path,path.relative_to(output))

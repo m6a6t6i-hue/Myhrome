@@ -16,19 +16,18 @@ final class UpdateCheck {
     static final String API="https://api.github.com/repos/m6a6t6i-hue/Myhrome/releases/tags/build-latest";
     private static final String VERSION="([0-9]{1,8}\\.[0-9]{1,8}\\.[0-9]{1,8})";
     private static final Pattern APK=Pattern.compile("Myhrome-"+VERSION+"-arm64\\.apk");
-    private static final Pattern EXE=Pattern.compile("Myhrome-"+VERSION+"-Setup\\.exe");
     static final class Result {final String status,version;Result(String s,String v){status=s;version=v;}}
     static boolean newer(String a,String b){return UpdateVersion.newer(a,b);}
     static String releaseVersion(JSONObject release){
         if(release.optBoolean("draft"))return null;
         JSONArray assets=release.optJSONArray("assets");if(assets==null)return null;
-        String apk=null,exe=null;
+        String apk=null;
         for(int i=0;i<assets.length();i++){
             JSONObject a=assets.optJSONObject(i);if(a==null||!"uploaded".equals(a.optString("state"))||a.optLong("size")<=0)continue;
-            String name=a.optString("name");Matcher x=APK.matcher(name),y=EXE.matcher(name);
-            if(x.matches())apk=x.group(1);if(y.matches())exe=y.group(1);
+            String name=a.optString("name");Matcher x=APK.matcher(name);
+            if(x.matches()&&(apk==null||newer(x.group(1),apk)))apk=x.group(1);
         }
-        return apk!=null&&apk.equals(exe)?apk:null;
+        return apk;
     }
     static Result check(String local)throws Exception{
         HttpsURLConnection c=(HttpsURLConnection)new URL(API).openConnection();

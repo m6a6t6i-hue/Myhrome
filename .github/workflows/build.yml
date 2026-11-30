@@ -4,12 +4,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-# one build at a time: two runs replacing the same release collide
-concurrency: { group: build-latest, cancel-in-progress: false }
+# Serialize releases, but let the explicit recovery commit unblock the stuck legacy run.
+concurrency:
+  group: build-latest
+  cancel-in-progress: ${{ contains(github.event.head_commit.message || '', '[recover-ci]') }}
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -45,51 +47,80 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with: { gradle-version: 9.3.1 }
       - name: Filtry i skrypty
+        timeout-minutes: 5
         run: |
-          cd desktop && npm ci --no-audit --no-fund && cd ..
+          cd desktop && npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=90000 && cd ..
           node tools/prepare-assets.cjs
       - name: Klucz testowy (opcjonalny sekret MYHROME_DEBUG_KEYSTORE, base64)
         env: { KEY: "${{ secrets.MYHROME_DEBUG_KEYSTORE }}" }
         run: |
           if [ -n "$KEY" ]; then mkdir -p android/.signing && echo "$KEY" | base64 -d > android/.signing/myhrome-debug.keystore; echo "Uzywam klucza z sekretu"; else echo "Brak sekretu: domyslny klucz debug (APK nie zaktualizuje obecnej instalacji)"; fi
       - name: Build
+        timeout-minutes: 15
         run: cd android && gradle assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v5
         with:
-          name: Myhrome-0.6.9-android-arm64
+          name: Myhrome-Android-${{ github.sha }}
           path: android/app/build/outputs/apk/debug/*.apk
-      - name: Release (nadpisuje build-latest)
+      - name: Publish Android independently
         if: github.ref == 'refs/heads/main'
+        timeout-minutes: 5
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          cp android/app/build/outputs/apk/debug/*.apk Myhrome-0.6.9-arm64.apk
-          gh release delete build-latest -y --cleanup-tag || true
-          gh release create build-latest Myhrome-0.6.9-arm64.apk --prerelease --target "$GITHUB_SHA" -t "Myhrome 0.6.9 (build ${GITHUB_SHA::7})" -n "APK debug arm64 z GitHub Actions."
+          set -euo pipefail
+          v=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" android/app/build.gradle)
+          cp android/app/build/outputs/apk/debug/*.apk "Myhrome-$v-arm64.apk"
+          bash tools/publish-build.sh android "$v" "Myhrome-$v-arm64.apk"
   exe:
-    needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
-      - name: Testy, filtry, paczka Windows
+      - name: Cache Windows vendor downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/dl
+          key: windows-vendor-v2-${{ hashFiles('desktop/package-lock.json', 'tools/build-inputs.json') }}
+      - name: Install dependencies and run tests
+        timeout-minutes: 5
+        run: |
+          cd desktop
+          npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=90000
+          npm test
+      - name: Prepare filters
+        timeout-minutes: 3
+        run: node tools/prepare-assets.cjs
+      - name: Package Windows
+        timeout-minutes: 10
         env: { MYHROME_BUILD_CACHE: "${{ runner.temp }}/dl", MYHROME_OUTPUT: "${{ runner.temp }}/out" }
         run: |
-          (cd desktop; npm ci --no-audit --no-fund; npm test)
-          node tools/prepare-assets.cjs
-          python tools/package-windows.py
-          cp "$MYHROME_OUTPUT"/Myhrome_*_Windows_x64.zip Myhrome-0.6.9-Windows-x64.zip
+          python -u tools/package-windows.py
+          v=$(node -p "require('./desktop/package.json').version")
+          cp "$MYHROME_OUTPUT"/Myhrome_*_Windows_x64.zip "Myhrome-$v-Windows-x64.zip"
       - name: Instalator (NSIS)
+        timeout-minutes: 7
         env: { MYHROME_OUTPUT: "${{ runner.temp }}/out" }
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq nsis >/dev/null
           SRC=$(ls -d "$MYHROME_OUTPUT"/Myhrome_*_Windows_x64 | head -1)
-          makensis -V2 -DSRC="$SRC" -DOUT="$PWD/Myhrome-0.6.9-Setup.exe" -DICON="$PWD/assets/Myhrome.ico" -DVERSION=0.6.9 tools/installer.nsi
-      - name: Release (dokłada ZIP do build-latest)
+          v=$(node -p "require('./desktop/package.json').version")
+          makensis -V2 -DSRC="$SRC" -DOUT="$PWD/Myhrome-$v-Setup.exe" -DICON="$PWD/assets/Myhrome.ico" -DVERSION="$v" tools/installer.nsi
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Myhrome-Windows-${{ github.sha }}
+          path: |
+            Myhrome-*-Setup.exe
+            Myhrome-*-Windows-x64.zip
+          if-no-files-found: error
+      - name: Publish Windows independently
         if: github.ref == 'refs/heads/main'
+        timeout-minutes: 7
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release upload build-latest Myhrome-0.6.9-Windows-x64.zip Myhrome-0.6.9-Setup.exe --clobber
+          set -euo pipefail
+          v=$(node -p "require('./desktop/package.json').version")
+          bash tools/publish-build.sh windows "$v" "Myhrome-$v-Setup.exe" "Myhrome-$v-Windows-x64.zip"

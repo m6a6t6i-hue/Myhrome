@@ -12,10 +12,9 @@ function newer(remote, local) {
 }
 function releaseVersion(r) {
   if (!r || r.draft || !Array.isArray(r.assets)) return null;
-  const version = pattern => r.assets.filter(a => a && a.state === "uploaded" && a.size > 0).map(a => pattern.exec(a.name)).find(Boolean)?.[1];
-  const a=version(/^Myhrome-(\d{1,8}\.\d{1,8}\.\d{1,8})-arm64\.apk$/);
-  const w=version(/^Myhrome-(\d{1,8}\.\d{1,8}\.\d{1,8})-Setup\.exe$/);
-  return a && a===w ? w : null;
+  const versions = r.assets.filter(a => a && a.state === "uploaded" && a.size > 0)
+    .map(a => /^Myhrome-(\d{1,8}\.\d{1,8}\.\d{1,8})-Setup\.exe$/.exec(a.name)?.[1]).filter(Boolean);
+  return versions.reduce((best,v)=>!best||newer(v,best)?v:best,null);
 }
 async function check(local, request=fetch) {
   const r=await request(RELEASE,{headers:{"Accept":"application/vnd.github+json","User-Agent":"Myhrome-update-check"},signal:AbortSignal.timeout(8000),redirect:"error",cache:"no-store"});
