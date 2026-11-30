@@ -19,7 +19,7 @@ app.whenReady().then(async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const win=await until(()=>BrowserWindow.getAllWindows()[0],'main window');
   const ui=win.webContents;
-  await until(()=>ui.executeJavaScript('!!window.myhrome&&!document.readyState.startsWith("load")'),'preload ready');
+  await until(async()=>{try{return await ui.executeJavaScript('!!window.myhrome&&document.readyState!=="loading"');}catch{return false;}},'preload ready');
   await ui.executeJavaScript('window.myhrome.subscribe(state=>window.__qaState=state);window.myhrome.command("state")');
   const state=()=>ui.executeJavaScript('window.__qaState');
   const cmd=(name,arg)=>ui.executeJavaScript('window.myhrome.command('+JSON.stringify(name)+','+JSON.stringify(arg??null)+')');
@@ -54,7 +54,7 @@ app.whenReady().then(async()=>{
   await until(async()=>(await state()).tabs.find(t=>t.id===originalId).groupName==='QA group','joined group');
   assert.equal(await cmd('tab-group-toggle','QA group'),true);
   await until(async()=>{const s=await state();return s.tabs.every(t=>t.groupCollapsed);},'group collapsed');
-  assert.equal(await ui.executeJavaScript('document.querySelectorAll("#tabs .tab:not([hidden])").length'),1,'active tab stays visible');
+  await until(()=>ui.executeJavaScript('document.querySelectorAll("#tabs .tab:not([hidden])").length===1'),'active tab stays visible');
   assert.equal(await cmd('tab-group-toggle','QA group'),true);
   await until(async()=>(await state()).tabs.every(t=>!t.groupCollapsed),'group expanded');
   click(await openMenu(second.id),/^(Pokaż obok bieżącej karty|Show beside current tab)$/i);
