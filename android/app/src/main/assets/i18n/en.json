@@ -672,5 +672,10 @@
  "Zapamiętać urządzenie?": "Remember this device?",
  "Zapamiętaj urządzenie i zezwól na kolejne transfery tych danych.": "Remember this device and allow future transfers of these data categories.",
  "Tylko raz": "Just once",
- "Sparuj": "Pair"
+ "Sparuj": "Pair",
+ "Automatyczna synchronizacja zakładek": "Automatic bookmark sync",
+ "Automatyczna synchronizacja niedostępna.": "Automatic sync unavailable.",
+ "Wymieniaj zakładki z zaufanymi urządzeniami, gdy Myhrome jest aktywne. Włącz na obu urządzeniach.": "Exchange bookmarks with trusted devices when Myhrome is active. Enable on both devices.",
+ "Historia i hasła nie są wysyłane. Usunięcia i zmiany nazw nie są synchronizowane.": "History and passwords are not sent. Deletions and renames are not synced.",
+ "Włącz": "Enable"
 }

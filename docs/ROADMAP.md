@@ -13,7 +13,8 @@ Every phase must pass APK/EXE build, existing tests and platform smoke tests bef
 - 0.5.x: remaining security audit, malware/file reputation, signed updates, validate platform passkeys/WebAuthn with actual sites.
 - 0.6.0: explicit one-way LAN bookmark/history transfer, AES-GCM transport with verification code displayed on both devices, additive merge, no password payloads.
 - 0.6.1: optional persistent pairing after code verification, encrypted pair store, scoped mutual challenge/response on subsequent manual transfers, revocation.
-- 0.6.x: automatic bidirectional sync and conflicts, QR, encrypted backups, settings and password sync after review.
+- 0.6.2: opt-in foreground bidirectional bookmark exchange with paired devices, local deletion suppression, no automatic history/password transfer.
+- 0.6.x: history deletion policy, edit conflict resolution, QR, encrypted backups, settings and password sync after review.
 - 0.7: sleeping tabs, session restoration and memory/battery benchmarks; never suspend active downloads/media or dirty forms.
 - 0.8: profiles, PiP, tab groups/pinning, PDF viewer, PWA support, DNS over HTTPS where platform permits, constrained extension compatibility after security review.
 - 0.9: site compatibility, accessibility, offline/error conditions, long-running tests and signed installers.

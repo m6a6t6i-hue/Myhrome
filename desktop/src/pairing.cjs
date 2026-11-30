@@ -5,7 +5,7 @@ const validId=id=>typeof id==="string"&&/^[a-zA-Z0-9_-]{1,100}$/.test(id);
 const validSecret=s=>typeof s==="string"&&/^[0-9a-f]{64}$/.test(s);
 const hmac=(key,message)=>crypto.createHmac("sha256",key).update(message).digest("hex");
 function derive(key,id){return hmac(key,"myhrome-pair-v1:"+id);}
-function proof(secret,key,id,role,c){if(!validSecret(secret)||!["sender","receiver"].includes(role))throw Error("Invalid pair");return hmac(Buffer.from(secret,"hex"),"myhrome-paired-v1:"+key.toString("hex")+":"+id+":"+role+":"+(c.bookmarks?"1":"0")+(c.history?"1":"0"));}
+function proof(secret,key,id,role,c){if(!validSecret(secret)||!["sender","receiver"].includes(role))throw Error("Invalid pair");return hmac(Buffer.from(secret,"hex"),(c.kind==="library-auto-v1"?"myhrome-auto-v1:":"myhrome-paired-v1:")+key.toString("hex")+":"+id+":"+role+":"+(c.bookmarks?"1":"0")+(c.history?"1":"0"));}
 function verify(value,expected){return validSecret(value)&&validSecret(expected)&&crypto.timingSafeEqual(Buffer.from(value,"hex"),Buffer.from(expected,"hex"));}
 function allows(p,c){return !!p&&validSecret(p.secret)&&(!c.bookmarks||p.bookmarks===true)&&(!c.history||p.history===true);}
 function normalize(p){if(!p||!validId(p.id)||!validSecret(p.secret)||(!p.bookmarks&&!p.history))throw Error("Invalid pair");return {id:p.id,name:String(p.name||"Myhrome").slice(0,60),secret:p.secret,bookmarks:p.bookmarks===true,history:p.history===true};}
