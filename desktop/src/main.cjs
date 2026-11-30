@@ -39,6 +39,7 @@ const bookmarkIO = require("./bookmark-io.cjs");
 const historyIO = require("./history-io.cjs");
 const boundaries=require("./security-boundaries.cjs");
 const webAuthnPolicy=require("./webauthn-policy.cjs");
+const {lifecycle:privateLifecycle}=require("./private-context.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
 const passwordImport = require("./password-import.cjs");
@@ -60,7 +61,7 @@ const tabURL = (u) => httpURL(u) || (noteId(u) ? u : null);
 let recorder,
   win,
   webSession,
-  privateSession,
+  privateContexts,
   active = null,
   seq = 0,
   panel = "",
@@ -442,7 +443,7 @@ function newTab(url, opts = {}) {
   const view = new WebContentsView({
       webPreferences: {
         ...prefs,
-        session: opts.priv ? privateSession : webSession,
+        session: opts.priv ? privateContexts.get() : webSession,
         spellcheck: true,
         nodeIntegrationInSubFrames: true,
         preload: path.join(__dirname, "guest-preload.cjs"),
@@ -513,7 +514,7 @@ function newTab(url, opts = {}) {
   wc.on("page-favicon-updated", async (_e, icons) => {
     const u = (icons || []).find((x) => /^https:\/\//.test(x) && x.length < 2000);
     if (!u) return;
-    let data = faviconCache.get(u);
+    let data = t.priv?undefined:faviconCache.get(u);
     if (data === undefined) {
       data = "";
       try {
@@ -522,8 +523,7 @@ function newTab(url, opts = {}) {
         const buf = Buffer.from(await r.arrayBuffer());
         if (r.ok && /^image\//.test(type) && buf.length < 200000) data = "data:" + type + ";base64," + buf.toString("base64");
       } catch {}
-      if (faviconCache.size > 300) faviconCache.clear();
-      faviconCache.set(u, data);
+      if(!t.priv){if(faviconCache.size>300)faviconCache.clear();faviconCache.set(u,data);}
     }
     if (tabs.has(t.id)) {
       t.favicon = data;
@@ -625,6 +625,7 @@ function closeTab(id) {
   win.contentView.removeChildView(t.view);
   t.wc.close();
   tabs.delete(id);
+  if(t.priv&&![...tabs.values()].some(x=>x.priv))privateContexts.retire();
   // closing the last tab closes the browser, like Chrome
   if (!tabs.size) {
     saveNow();
@@ -706,7 +707,7 @@ function installRequestFilters(s = webSession) {
       // plain http is upgraded to https; a site without https gets a warning page instead of a silent downgrade
       if (d.resourceType === "mainFrame" && store.httpsOnly && d.url.startsWith("http://")) {
         const host = new URL(d.url).hostname;
-        if (!localHost(host) && !insecureOk.has(host)) {
+        if (!localHost(host) && !(t.priv?t.privateInsecure?.has(host):insecureOk.has(host))) {
           const n = t.upgraded?.host === host && Date.now() - t.upgraded.at < 8000 ? t.upgraded.n + 1 : 1;
           // the https address sends us back to http: the site has no working https
           if (n > 2) {
@@ -906,9 +907,9 @@ async function command(event, cmd, arg) {
         if (store.manual.includes(h)) store.manual = store.manual.filter((x) => x !== h);
         else {
           store.manual.push(h);
-          for (const c of await webSession.cookies.get({ url: t.url }))
+          for (const c of await t.wc.session.cookies.get({ url: t.url }))
             if (/^(OptanonConsent|OptanonAlertBoxClosed|CookieConsent|didomi_token|euconsent-v2|cmplz_.*|cookieyes-consent|__cmpcc|__cmpconsent.*|addtl_consent|FCCDCF|FCNEC|uc_settings|CookieScriptConsent|cookielawinfo-.*|borlabs-cookie|axeptio_.*|klaro|tarteaucitron|_iub_cs-.*|consentUUID|consentDate|OTAdditionalConsentString|wp-consent|cookie_consent|cookies_accepted|cookieconsent_status)$/i.test(c.name))
-              await webSession.cookies.remove(new URL(t.url).origin + c.path, c.name);
+              await t.wc.session.cookies.remove(new URL(t.url).origin + c.path, c.name);
         }
         syncFilters();
         save();
@@ -1026,7 +1027,7 @@ async function command(event, cmd, arg) {
     case "insecure":
       if (t?.insecure) {
         const u = t.insecure;
-        insecureOk.add(new URL(u).hostname);
+        if(t.priv){t.privateInsecure??=new Set();t.privateInsecure.add(new URL(u).hostname);}else insecureOk.add(new URL(u).hostname);
         t.insecure = "";
         navigate(t, u);
       }
@@ -1106,7 +1107,7 @@ async function command(event, cmd, arg) {
       return scan();
     case "variants": {
       if (!t?.media.has(arg) || t.media.get(arg).kind !== "stream") return [];
-      const result = await converter.inspect(arg, t.url);
+      const result = await converter.inspect(arg,t.url,t.wc.session);
       if (tab() !== t) return [];
       for (const v of result.variants || []) addMedia(t, v.url, "stream", { label: v.label });
       push();
@@ -1117,7 +1118,7 @@ async function command(event, cmd, arg) {
       break;
     case "convert": {
       if (!arg || typeof arg !== "object" || !t?.media.has(arg.url)) throw Error(tr("Nie odnaleziono źródła w bieżącej karcie."));
-      await converter.add(t.media.get(arg.url), arg.mode, t.url);
+      await converter.add(t.media.get(arg.url),arg.mode,t.url,undefined,t.wc.session);
       panel = "downloads";
       layout();
       push();
@@ -1177,7 +1178,7 @@ async function command(event, cmd, arg) {
       break;
     case "grab-page":
       if (!httpURL(t?.url)) throw Error(tr("Najpierw otwórz stronę z wideo."));
-      await grabber.add({ page: t.url, referer: t.url, audio: arg === "audio", title: t.title, manifests: streamsOf(t) });
+      await grabber.add({ page: t.url, referer: t.url, audio: arg === "audio", title: t.title, manifests: streamsOf(t),sourceSession:t.wc.session });
       panel = "downloads";
       layout();
       push();
@@ -1562,6 +1563,7 @@ app.whenReady().then(async () => {
   s.on("will-download", (_e, item) => {
     const id = require("node:crypto").randomUUID(),
       d = { id, item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), status: "progress", file: "", pausable: true };
+    const release=privateContexts?.retain(s)||(()=>{});
     downloads.set(id, d);
     item.setSaveDialogOptions({
       title: threatProtection.riskyFile(item.getFilename(),item.getMimeType())?tr("Uwaga: plik wykonywalny. Zapisz tylko z zaufanego źródła."):tr("Zapisz plik"),
@@ -1574,6 +1576,7 @@ app.whenReady().then(async () => {
       push();
     });
     item.once("done", (_ev, state) => {
+      release();
       d.status = state;
       d.file = state === "completed" ? item.getSavePath() : "";
       d.item = null;
@@ -1585,11 +1588,7 @@ app.whenReady().then(async () => {
   });
   };
   setupSession(webSession);
-  privateSession = session.fromPartition("myhrome-private");
-  installRequestFilters(privateSession);
-  setupSession(privateSession);
-  for (const s of [webSession, privateSession])
-    s.protocol.handle("myhrome", (req) => {
+  const registerNoteProtocol=s=>s.protocol.handle("myhrome", (req) => {
       const u = new URL(req.url),
         file = u.pathname === "/" ? "note.html" : u.pathname.slice(1);
       if (u.hostname !== "note" || !/^note\.(html|css|js)$/.test(file)) return new Response("", { status: 404 });
@@ -1605,7 +1604,11 @@ app.whenReady().then(async () => {
   const agent = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split(".")[0]}.0.0.0 Safari/537.36`;
   app.userAgentFallback = agent;
   webSession.setUserAgent(agent, LANG === "en" ? "en-US,en" : "pl-PL,pl,en-US,en");
-  privateSession.setUserAgent(agent, LANG === "en" ? "en-US,en" : "pl-PL,pl,en-US,en");
+  registerNoteProtocol(webSession);
+  privateContexts=privateLifecycle({
+    create:()=>{const s=session.fromPartition("myhrome-private-"+require("node:crypto").randomUUID());installRequestFilters(s);setupSession(s);registerNoteProtocol(s);s.setUserAgent(agent,LANG==="en"?"en-US,en":"pl-PL,pl,en-US,en");return s;},
+    cleanup:async s=>{await s.closeAllConnections().catch(()=>{});await s.clearData().catch(()=>{});await s.clearCache().catch(()=>{});await s.clearAuthCache().catch(()=>{});}
+  });
   // the window opens where and how it was closed: same place and size, maximized if it was
   const saved = store.window;
   const onScreen = saved && screen.getAllDisplays().some((d) => {
@@ -1626,17 +1629,18 @@ app.whenReady().then(async () => {
     webPreferences: { ...prefs, preload: path.join(__dirname, "preload.cjs") },
   });
   recorder = require("./capture.cjs").capture(win, dialog, downloads, push);
-  converter = createConverter({ session: webSession, dialog, window: () => win, downloads, changed: push });
+  converter = createConverter({ session: webSession, retainSession:s=>privateContexts.retain(s), dialog, window: () => win, downloads, changed: push });
   grabber = createGrabber({
     app,
     session: webSession,
+    retainSession:s=>privateContexts.retain(s),
     dialog,
     window: () => win,
     downloads,
     changed: push,
     ffmpegPath,
     // a page yt-dlp does not know, but whose player exposed an HLS/DASH manifest
-    fallback: (job) => converter.add({ url: job.manifests[0], kind: "stream" }, job.audio ? "mp3" : "original", job.referer, job.base + (job.audio ? ".mp3" : ".mp4")),
+    fallback: (job) => converter.add({ url: job.manifests[0], kind: "stream" }, job.audio ? "mp3" : "original", job.referer, job.base + (job.audio ? ".mp3" : ".mp4"),job.sourceSession),
   });
   grabber.warm();
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -1683,6 +1687,7 @@ app.whenReady().then(async () => {
     clearTimeout(pushTimer);
     for (const t of tabs.values()) if (!t.wc.isDestroyed()) t.wc.close();
     tabs.clear();
+    privateContexts?.retire();
     win = null;
   });
   ipcMain.handle("browser:command", command);
@@ -1800,7 +1805,7 @@ app.whenReady().then(async () => {
     if (m.resolve) {
       // No plain file: let the extractor read the player's page (the iframe URL for embedded players).
       const manifests = [...new Set([...(Array.isArray(m.manifests) ? m.manifests : []), ...streamsOf(t, e.senderFrame.frameTreeNodeId)])].filter(httpURL);
-      const job = await grabber.add({ page: frameUrl, referer: t.url, audio, title: t.title, manifests });
+      const job = await grabber.add({ page: frameUrl, referer: t.url, audio, title: t.title, manifests,sourceSession:t.wc.session });
       if (!job) return;
       panel = "downloads";
       layout();
@@ -1811,7 +1816,7 @@ app.whenReady().then(async () => {
     if (!url) throw Error(tr("Nieobsługiwany adres materiału."));
     const kind = m.stream ? "stream" : mediaKind(url) || (m.audio ? "audio" : "video");
     if (m.only || kind === "stream") {
-      await converter.add({ url, kind }, m.only ? "mp3" : "original", frameUrl);
+      await converter.add({url,kind},m.only?"mp3":"original",frameUrl,undefined,t.wc.session);
       return tr("Zapisuję. Postęp w panelu Pobieranie.");
     }
     t.wc.downloadURL(url);

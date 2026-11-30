@@ -652,5 +652,6 @@
  "Nie można potwierdzić bezpieczeństwa połączenia TLS. Myhrome nie otworzył tej strony.": "The TLS connection could not be verified. Myhrome did not open this page.",
  "Klucz dostępu": "Passkey",
  "Wybierz klucz dostępu": "Choose a passkey",
- "Domena klucza: ": "Relying party: "
+ "Domena klucza: ": "Relying party: ",
+ "Otwieraj tylko pliki z zaufanego źródła.": "Only open files from a trusted source."
 }

@@ -1,0 +1,9 @@
+# Private context lifecycle 0.5.3
+
+Windows uses a fresh in-memory Electron partition for each group of private tabs. The last close retires the partition immediately; the next private tab cannot reuse it. Cleanup is deferred until native downloads and media jobs release their session leases. Cleanup is best effort; retired partitions are not reused. Electron may retain empty partition objects until process exit. Direct media extraction and conversion now use the source tab's session rather than normal cookies, without changing output formats or queue limits. The favicon cache excludes private pages and HTTP exceptions are tab-local in private mode. Normal cookies are not cleared.
+
+Android uses GeckoView private mode with an additional unique context ID per private browsing group, requests context-specific clearing after the last private session closes, and on activity destruction. No global clearData(ALL) is called by private closure. The context clear API does not provide completion feedback. Explicitly saved downloads/bookmarks remain. Android download service cookie behavior has not been independently audited; engine and device testing required.
+
+Android executable opening adds explicit confirmation; Windows already reveals files in Explorer rather than executing them. No malware scan or guarantee of safe files.
+
+Smoke tests on devices: normal login stays after private close; two private tabs share cookies, a new private group has none; close last private tab during download and immediately open new private tab; verify download finishes, new group cannot access old cookies, normal and private media export still work; cancel queued media; verify private favicon and HTTP exceptions do not leak; test APK confirmation and regular MP4/PDF opening, normal navigation and address cancellation. Verify downloads and user bookmarks remain.

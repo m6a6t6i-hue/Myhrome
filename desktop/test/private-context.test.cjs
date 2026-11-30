@@ -1,0 +1,4 @@
+const test=require("node:test"),assert=require("node:assert/strict"),{lifecycle}=require("../src/private-context.cjs");
+const tick=()=>new Promise(r=>setImmediate(r));
+test("new context after retirement, previous download survives until release",async()=>{let seq=0,cleaned=[];const m=lifecycle({create:()=>({id:++seq}),cleanup:s=>cleaned.push(s.id)});const a=m.get();assert.equal(m.get(),a);const done=m.retain(a);m.retire();const b=m.get();assert.notEqual(a,b);await tick();assert.deepEqual(cleaned,[]);done();done();await tick();assert.deepEqual(cleaned,[1]);m.retire();await tick();assert.deepEqual(cleaned,[1,2]);});
+test("normal session not registered or cleared",async()=>{const cleaned=[];const m=lifecycle({create:()=>({}),cleanup:s=>cleaned.push(s)});m.retain({})();m.retire();await tick();assert.deepEqual(cleaned,[]);});

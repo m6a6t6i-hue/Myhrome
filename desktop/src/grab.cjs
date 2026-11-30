@@ -81,7 +81,7 @@ function needsJsRuntime(log) {
   return /JavaScript runtime|n challenge solving failed|signature solving failed|jsc|EJS/i.test(log) && /youtube/i.test(log);
 }
 
-function createGrabber({ app, session, dialog, window, downloads, changed, ffmpegPath, fallback }) {
+function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window, downloads, changed, ffmpegPath, fallback }) {
   const binDir = path.join(app.getPath('userData'), 'bin');
   const stamp = path.join(binDir, 'yt-dlp.updated');
   const queue = [];
@@ -246,7 +246,7 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
     // YouTube embeds and Google sign-in
     if ([...domains].some((d) => /youtube|youtu\.be|google/.test(d))) domains.add('youtube.com').add('google.com');
     const all = [];
-    for (const d of domains) if (d) all.push(...(await session.cookies.get({ domain: d })));
+    for (const d of domains) if (d) all.push(...(await job.sourceSession.cookies.get({ domain: d })));
     const file = path.join(os.tmpdir(), 'myhrome-' + job.id + '.cookies');
     fs.writeFileSync(file, cookieFile(all), { mode: 0o600 });
     return file;
@@ -394,7 +394,8 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
         job.error = e.message;
       }
     } finally {
-      if (cookies) fs.rmSync(cookies, { force: true });
+      try{if(cookies)fs.rmSync(cookies,{force:true});}catch{}
+      job.releaseSession?.();delete job.releaseSession;delete job.sourceSession;
       if (job.status !== 'completed') cleanupParts(job);
       running--;
       changed();
@@ -404,17 +405,17 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
   function next() {
     while (running < 2 && queue.length) {
       const job = queue.shift();
-      if (job.status === 'cancelled') continue;
+      if(job.status==='cancelled'){job.releaseSession?.();delete job.releaseSession;delete job.sourceSession;continue;}
       running++;
       void run(job);
     }
   }
 
-  async function add({ page, referer, audio, title, manifests }) {
+  async function add({ page, referer, audio, title, manifests, sourceSession=session }) {
     if (!/^https?:\/\//i.test(page || '')) throw Error(tr('Nieobsługiwany adres strony.'));
     if (queue.length >= 12) throw Error(tr('Kolejka jest pełna. Poczekaj na zakończenie bieżących pobrań.'));
     const ext = audio ? 'mp3' : 'mp4';
-    const choice = await dialog.showSaveDialog(window(), {
+    const releaseSession=retainSession(sourceSession);let queued=false;try{const choice = await dialog.showSaveDialog(window(), {
       title: audio ? tr('Zapisz dźwięk') : tr('Zapisz wideo'),
       defaultPath: path.join(app.getPath('downloads'), safeName(title) + '.' + ext),
       filters: [{ name: audio ? tr('Dźwięk MP3') : tr('Wideo MP4'), extensions: [ext] }],
@@ -424,7 +425,7 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
     const id = randomUUID();
     const job = {
       id,
-      type: 'grab',
+      type: 'grab',sourceSession,releaseSession,
       name: path.basename(file) + '.' + ext,
       page,
       referer,
@@ -440,10 +441,10 @@ function createGrabber({ app, session, dialog, window, downloads, changed, ffmpe
       file: '',
     };
     downloads.set(id, job);
-    queue.push(job);
+    queue.push(job);queued=true;
     changed();
     next();
-    return job;
+    return job;}finally{if(!queued)releaseSession();}
   }
   function cancel(id) {
     const job = downloads.get(id);

@@ -9,7 +9,8 @@ Every phase must pass APK/EXE build, existing tests and platform smoke tests bef
 - 0.5.0: private child tabs retain privacy; isolate permission decisions by origin and private tab; restrict desktop credential and note IPC to origin/frame; guard against overwriting unreadable desktop vault.
 - 0.5.1: local exact-URL phishing list and executable download warnings. No URL reputation queries for browsing history; no claim of antivirus scanning.
 - 0.5.2: native GeckoView WebAuthn ActivityDelegate, Electron discoverable-credential account selection, deny HTTPS downgrade after TLS/certificate errors. Native device testing pending.
-- 0.5.x: remaining security audit, malware/file reputation, private session cleanup, signed updates, validate platform passkeys/WebAuthn with actual sites.
+- 0.5.3: rotate private contexts after last private tab, retire old desktop context after downloads finish, isolate desktop media credentials, warn before opening executables on Android.
+- 0.5.x: remaining security audit, malware/file reputation, signed updates, validate platform passkeys/WebAuthn with actual sites.
 - 0.6: authenticated, encrypted device pairing and opt-in sync of selected categories; encrypted backup and recovery; no private data; conflict handling.
 - 0.7: sleeping tabs, session restoration and memory/battery benchmarks; never suspend active downloads/media or dirty forms.
 - 0.8: profiles, PiP, tab groups/pinning, PDF viewer, PWA support, DNS over HTTPS where platform permits, constrained extension compatibility after security review.
