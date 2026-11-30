@@ -253,11 +253,12 @@ async function refreshMedia() {
   }
 }
 function renderPanel() {
-  if (!state?.panel) return;
+  if (!state?.panel) {const b=$("sidebody");if(b.querySelector(".form-profile"))b.replaceChildren();return;}
   const body = $("sidebody"),
     p = state.panel,
     t = active();
   if (p === "find" && body.querySelector(".find-input")) return;
+  if(p==="form-profile"&&body.querySelector(".form-profile"))return;
   // the about panel refreshes itself; state updates must not rebuild it
   if (p === "about" && body.querySelector(".about-head")) return;
   if (p === "sync" && body.dataset.tab === String(t?.id) && body.dataset.sync === String(t?.sync || "")) return;
@@ -276,8 +277,10 @@ function renderPanel() {
     settings: tr("Ustawienia"),
     about: tr("O Myhrome"),
     sync: tr("Synchronizuj kartę"),
+    "form-profile":tr("Dane formularzy"),
   }[p];
   if (p === "settings") renderSettings(body);
+  if(p==="form-profile")renderFormProfile(body);
   if (p === "about") renderAbout(body);
   if (p === "sync") renderSync(body, t);
   if (p === "passwords") {
@@ -533,6 +536,15 @@ function when(iso) {
   const d = iso ? new Date(iso) : null;
   return d && !isNaN(d) ? d.toLocaleDateString(navigator.language || "pl-PL", { day: "numeric", month: "short", year: "numeric" }) : "wbudowane";
 }
+function renderFormProfile(body){
+  const root=node("div",null,"form-profile");body.append(root);
+  const fields=[["given-name","Imię"],["family-name","Nazwisko"],["email","E-mail"],["tel","Telefon"],["organization","Firma"],["address-line1","Ulica i numer"],["address-line2","Lokal"],["address-level2","Miasto"],["address-level1","Region"],["postal-code","Kod pocztowy"],["country-name","Kraj"]];
+  const open=button(tr("Edytuj"),async()=>{open.disabled=true;const data=await cmd("form-profile-read");if(!root.isConnected)return;if(data===null){open.disabled=false;return;}root.replaceChildren();const values={};for(const [k,name] of fields){const field=node("label",null,"field"),input=node("input");input.className="find-input";input.maxLength=512;input.value=data[k]||"";input.autocomplete="off";field.append(node("span",tr(name)),input);values[k]=input;root.append(field);}
+    const actions=node("div",null,"actions");const save=button(tr("Zapisz"),async()=>{save.disabled=true;const result=await cmd("form-profile-save",Object.fromEntries(Object.entries(values).map(([k,v])=>[k,v.value])));if(!root.isConnected)return;if(result){root.replaceChildren();root.append(open);open.disabled=false;}else save.disabled=false;});
+    const clear=button(tr("Usuń"),async()=>{if(!confirm(tr("Usunąć zapisane dane formularzy?")))return;const result=await cmd("form-profile-save",{});if(result&&root.isConnected){root.replaceChildren();root.append(open);open.disabled=false;}});
+    actions.append(save,clear);root.append(actions);
+  });root.append(open);
+}
 function renderSettings(body) {
   const t = active();
   // "this site" only for web pages, not for notes
@@ -578,6 +590,7 @@ function renderSettings(body) {
     lists.querySelector(".v").textContent = when(state.listsDate);
   });
   row(safe, tr("Hasła"), null, String(state.passwords.length) + "  ›", () => cmd("panel", "passwords"));
+  row(safe,tr("Dane formularzy"),null,"›",()=>cmd("panel","form-profile"));
   const wipe = group(body, tr("Czyszczenie"));
   row(wipe, tr("Historia"), null, String(state.history.length) + "  ›", () => confirm(tr("Wyczyścić historię?")) && cmd("clear-history"));
   row(wipe, tr("Uprawnienia stron"), tr("Kamera, mikrofon i lokalizacja zapytają ponownie"), "›", () => confirm(tr("Wyczyścić uprawnienia stron?")) && cmd("clear-permissions"));

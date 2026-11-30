@@ -510,3 +510,14 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
     await browser.close();
   }
 });
+
+test('form fill: explicit visible empty fields, same origin and no submission', {skip:!playwright},async()=>{
+ const browser=await playwright[process.env.E2E_BROWSER||'chromium'].launch();
+ try{const page=await browser.newPage();await page.route('https://form-test.example/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><form action="/save"><input id="name" autocomplete="given-name"><input id="old" autocomplete="family-name" value="Keep"><input id="hidden" style="display:none" autocomplete="email"><input id="password" type="password" autocomplete="given-name"><input id="card" autocomplete="cc-number"><button>Submit</button></form><form action="https://other.example/"><input id="cross" autocomplete="email"></form>'}));await page.goto('https://form-test.example/');
+ const {fillForm}=require('../src/form-fill.cjs');const data={'given-name':'Example','family-name':'Changed',email:'x@example.test','cc-number':'111'};
+ assert.equal(await page.evaluate(({source,data})=>(new Function('return ('+source+')')())(location.href+'other',data),{source:fillForm.toString(),data}),0);
+ assert.equal(await page.evaluate(({source,data})=>(new Function('return ('+source+')')())(location.href,data),{source:fillForm.toString(),data}),1);
+ assert.deepEqual(await page.locator('input').evaluateAll(nodes=>nodes.map(x=>x.value)),['Example','Keep','','','','']);
+ assert.equal(page.url(),'https://form-test.example/');
+ }finally{await browser.close();}
+});

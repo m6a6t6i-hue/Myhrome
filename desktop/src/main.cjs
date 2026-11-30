@@ -37,6 +37,7 @@ app.commandLine.appendSwitch("lang", LANG === "en" ? "en-US" : "pl");
 const { tr } = require("./i18n.cjs");
 const bookmarkIO = require("./bookmark-io.cjs");
 const historyIO = require("./history-io.cjs");
+const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
 const passwordImport = require("./password-import.cjs");
 const updateCheck = require("./update-check.cjs");
 const { httpURL, address, mediaKind, blocked, nameFor, stripTracking } = require("./core.cjs");
@@ -934,6 +935,7 @@ async function command(event, cmd, arg) {
         { label: tr("Tryb czytania"), enabled: page, click: () => tab()?.wc.send("myhrome:reader") },
         { label: tr("Przetłumacz na polski"), enabled: page, click: () => translate(tab()) },
         { label: tr("Pobierz wideo i audio"), enabled: page, click: open("media") },
+        { label: tr("Uzupełnij formularz"), enabled: page&&!t?.priv&&t?.url?.startsWith("https:"), click: ()=>void fillCurrentForm().catch(()=>status(tr("Nie udało się uzupełnić formularza."))) },
         { label: tr("Znajdź na stronie"), accelerator: "CmdOrCtrl+F", enabled: page, click: open("find") },
         { label: tr("Drukuj…"), accelerator: "CmdOrCtrl+P", enabled: page, click: () => tab()?.wc.print({}) },
         { label: tr("Zapisz jako PDF…"), enabled: page, click: () => savePdf(tab()) },
@@ -997,6 +999,16 @@ async function command(event, cmd, arg) {
       return about();
     case "check-update":
       return checkForUpdate(true);
+    case "form-profile-read":
+      if(panel!=="form-profile"||await hello(tr("Dane formularzy"))!=="ok")throw Error(tr("Nie potwierdzono tożsamości."));
+      if(panel!=="form-profile")return null;
+      return formProfile.read(formProfilePath(),safeStorage);
+    case "form-profile-save":
+      if(panel!=="form-profile"||await hello(tr("Dane formularzy"))!=="ok")throw Error(tr("Nie potwierdzono tożsamości."));
+      if(panel!=="form-profile")return false;
+      formProfile.write(formProfilePath(),safeStorage,arg);status(tr("Dane formularzy zapisane."));return true;
+    case "fill-form":
+      return fillCurrentForm();
     case "insecure":
       if (t?.insecure) {
         const u = t.insecure;
@@ -1072,7 +1084,7 @@ async function command(event, cmd, arg) {
       break;
     case "panel":
       if (arg === "passwords" && panel !== "passwords" && !(await unlock(tr("Pokaż zapisane hasła")))) throw Error(tr("Nie potwierdzono tożsamości."));
-      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about", "sync"].includes(arg) ? arg : "";
+      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about", "sync", "form-profile"].includes(arg) ? arg : "";
       layout();
       push();
       break;
@@ -1265,6 +1277,22 @@ async function command(event, cmd, arg) {
       throw Error("Unknown command");
   }
   return null;
+}
+const formProfilePath=()=>path.join(app.getPath("userData"),"form-profile.bin");
+async function fillCurrentForm(){
+  const t=tab();if(!t||t.priv||t.wc.isDestroyed()||t.wc.isLoadingMainFrame())return;
+  const url=t.wc.getURL();if(!httpURL(url)||!url.startsWith("https:"))return;
+  const check=()=>tab()===t&&!t.priv&&!t.wc.isDestroyed()&&!t.wc.isLoadingMainFrame()&&t.wc.getURL()===url;
+  if(await hello(tr("Uzupełnij formularz"))!=="ok")throw Error(tr("Nie potwierdzono tożsamości."));
+  if(!check())return;
+  const p=formProfile.read(formProfilePath(),safeStorage);
+  if(!Object.keys(p).length){status(tr("Najpierw zapisz dane formularzy w ustawieniach."));return;}
+  const origin=new URL(url).origin;
+  const answer=await dialog.showMessageBox(win,{type:"question",title:tr("Uzupełnij formularz"),message:origin,detail:tr("Uzupełnić puste pola formularza zapisanymi danymi? Strona będzie mogła je odczytać."),buttons:[tr("Anuluj"),tr("Uzupełnij")],defaultId:0,cancelId:0});
+  if(answer.response!==1||!check())return;
+  const code="("+fillForm.toString()+")("+JSON.stringify(url)+","+JSON.stringify(formProfile.expanded(p))+")";
+  const count=await t.wc.executeJavaScriptInIsolatedWorld(997,[{code}],false);
+  status(count>0?tr("Uzupełniono pola: ")+count:tr("Nie znaleziono odpowiednich pustych pól formularza."));
 }
 // Version check is independent of page filters, cookies and downloads.
 let checkingUpdate=false;

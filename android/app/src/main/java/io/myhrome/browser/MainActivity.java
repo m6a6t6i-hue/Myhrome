@@ -133,7 +133,7 @@ public class MainActivity extends Activity {
     GeckoResult<GeckoSession> extensionPopup(){GeckoSession popup=new GeckoSession();popup.open(runtime);GeckoView view=new GeckoView(this);view.setSession(popup);Dialog dialog=sheet(L.t("Ochrona witryny"),view,dp(530));dialog.setOnDismissListener(d->{view.releaseSession();popup.close();});return GeckoResult.fromValue(popup);}
     final WebExtension.MessageDelegate messages=new WebExtension.MessageDelegate(){
         @Override public void onConnect(WebExtension.Port port){Tab owner=null;for(Tab t:tabs)if(port.sender.session!=null&&t.session==port.sender.session)owner=t;if(owner==null&&port.sender.url!=null&&port.sender.url.contains("/note/note.html#"))for(Tab t:tabs)if(t.note!=null&&port.sender.url.endsWith("#"+t.note))owner=t;if(owner==null||owner.ports.size()>=12){port.disconnect();return;}final Tab t=owner;t.ports.add(port);if(t.sync!=null)main.post(()->{try{JSONObject on=new JSONObject();on.put("type","sync");on.put("on",true);port.postMessage(on);if(t.syncApply!=null){JSONObject a=new JSONObject(t.syncApply.toString());a.put("type","sync-apply");port.postMessage(a);}}catch(Exception ignored){}});port.setDelegate(new WebExtension.PortDelegate(){
-            @Override public void onPortMessage(Object message,WebExtension.Port p){if(!(message instanceof JSONObject)||!tabs.contains(t))return;JSONObject data=(JSONObject)message;if(handleSync(t,data,p))return;if("levels".equals(data.optString("type"))){try{JSONObject r=new JSONObject();r.put("type","levels");r.put("volume",volumeLevel());r.put("brightness",brightnessLevel());p.postMessage(r);}catch(Exception ignored){}return;}
+            @Override public void onPortMessage(Object message,WebExtension.Port p){if(!(message instanceof JSONObject)||!tabs.contains(t))return;JSONObject data=(JSONObject)message;if("form-filled".equals(data.optString("type"))){if(t==current&&!t.priv&&p.sender.session==t.session&&p.sender.isTopLevel()&&t.url.equals(p.sender.url)&&pendingFormToken!=null&&pendingFormToken.equals(data.optString("token"))){pendingFormToken=null;int n=data.optInt("count",0);toast(n>0?L.t("Uzupełniono pola: ")+n:L.t("Nie znaleziono odpowiednich pustych pól formularza."));}return;}if(handleSync(t,data,p))return;if("levels".equals(data.optString("type"))){try{JSONObject r=new JSONObject();r.put("type","levels");r.put("volume",volumeLevel());r.put("brightness",brightnessLevel());p.postMessage(r);}catch(Exception ignored){}return;}
                 if("level".equals(data.optString("type"))&&t==current){setLevel(data.optString("kind"),data.optDouble("value",0));return;}
                 if("open-tab".equals(data.optString("type"))){String u=data.optString("url");if(MediaRules.http(u)&&tabs.size()<24){Tab n=createTab(true,t.priv);navigate(n,u);toast(L.t("Otwarto w nowej karcie"));}return;}if("toast".equals(data.optString("type"))){if(t==current)toast(data.optString("text"));return;}if("capture".equals(data.optString("type"))&&t==current){requestCapture(t,data.optBoolean("audio"));return;}if("save-player".equals(data.optString("type"))&&current==t&&data.optBoolean("resolve")){String page=data.optString("page");if(MediaRules.http(page)&&Extract.supported(page))download(page,page,t.title!=null&&!t.title.isEmpty()?t.title:L.t("wideo"),"extract",data.optBoolean("audio")?"audio":"original",null);else toast(L.t("Ta strona nie udostępnia pliku. Możesz go nagrać podczas odtwarzania."));return;}
                 if("save-player".equals(data.optString("type"))&&current==t){String u=data.optString("url");if(MediaRules.http(u)){String k=data.optBoolean("image")?"image":data.optBoolean("stream")?"stream":MediaRules.kind(u,"");download(u,p.sender.url,MediaRules.filename(u),k!=null?k:data.optBoolean("audio")?"audio":"video",data.optBoolean("only")?"audio":"original",null);}return;}if(!"media".equals(data.optString("type")))return;JSONArray items=data.optJSONArray("items");if(items==null)return;for(int i=0;i<items.length()&&i<150&&t.media.size()<150;i++){JSONObject item=items.optJSONObject(i);if(item==null)continue;String url=item.optString("url"),kind=MediaRules.kind(url,item.optString("type"));if(kind==null&&MediaRules.http(url)){String tag=item.optString("tag");if("VIDEO".equals(tag)||"AUDIO".equals(tag))kind=tag.toLowerCase(Locale.ROOT);}if(kind!=null&&MediaRules.http(url))t.media.put(url,kind);}if(t==current)update();}
@@ -271,6 +271,7 @@ public class MainActivity extends Activity {
         String lists="updating".equals(listsState)?L.t("pobieram…"):"error".equals(listsState)?L.t("błąd"):listsDate>0?android.text.format.DateFormat.getMediumDateFormat(this).format(new Date(listsDate)):L.t("brak");
         valueRow(safe,L.t("Filtry reklam"),"error".equals(listsState)?listsError:L.t("Aktualizują się same co tydzień. Dotknij, żeby teraz."),lists,()->{if(shieldPort==null){toast(L.t("Ochrona jeszcze się uruchamia"));return;}try{shieldPort.postMessage(new JSONObject().put("type","update-lists"));}catch(Exception ignored){}listsState="updating";again.run();});
         valueRow(safe,L.t("Hasła"),null,String.valueOf(Passwords.load(this).length()),()->{dialog.dismiss();showPasswords();});
+        valueRow(safe,L.t("Dane formularzy"),null,"›",()->{dialog.dismiss();strictFormAuth(L.t("Dane formularzy"),this::editFormProfile);});
         LinearLayout wipe=section(list,L.t("Czyszczenie"));
         valueRow(wipe,L.t("Historia"),null,String.valueOf(history.length()),()->confirm(L.t("Wyczyścić historię?"),null,L.t("Wyczyść"),()->{history=new JSONArray();closedTabs.clear();Vault.write(prefs,"history","[]");toast(L.t("Historia wyczyszczona"));again.run();}));
         valueRow(wipe,L.t("Uprawnienia stron"),L.t("Kamera, mikrofon i lokalizacja zapytają ponownie"),null,()->confirm(L.t("Wyczyścić uprawnienia stron?"),null,L.t("Wyczyść"),()->{SharedPreferences.Editor ed=prefs.edit();for(String k:prefs.getAll().keySet())if(k.startsWith("perm:"))ed.remove(k);ed.apply();toast(L.t("Uprawnienia wyczyszczone"));}));
@@ -467,6 +468,7 @@ public class MainActivity extends Activity {
             menuRow(box,pop,"translate",L.t("Przetłumacz na polski"),null,false,()->{try{current.session.loadUri("https://translate.google.com/translate?sl=auto&tl="+(L.english()?"en":"pl")+"&u="+java.net.URLEncoder.encode(current.url,"UTF-8"));}catch(Exception ignored){}});
             menuRow(box,pop,"media",L.t("Pobierz wideo i audio"),null,false,this::showMedia);
             menuRow(box,pop,"print",L.t("Drukuj lub zapisz PDF"),null,false,()->printPage(current));
+            if(!t.priv&&t.url.startsWith("https:"))menuRow(box,pop,"note",L.t("Uzupełnij formularz"),null,false,this::fillCurrentForm);
             menuRow(box,pop,"desktop",L.t("Wersja na komputer"),null,t.desktop,()->desktopMode(current,!current.desktop));
             String host=Uri.parse(t.url).getHost();menuRow(box,pop,"shield",L.t("Ochrona witryny"),!blockerReady?"startuje":host!=null&&allowedHosts.contains(host)?L.t("wyłączona"):L.t("włączona"),false,this::showShield);}
         menuDivider(box);
@@ -480,6 +482,42 @@ public class MainActivity extends Activity {
         // never taller than the screen: the list scrolls instead
         box.measure(View.MeasureSpec.makeMeasureSpec(dp(284),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));int room=root.getHeight()-dp(16);if(room>0&&box.getMeasuredHeight()>room)pop.setHeight(room);
         pop.showAsDropDown(menuButton,0,-menuButton.getHeight(),Gravity.END);}
+    void strictFormAuth(String reason,Runnable run){
+        if(!secureDevice()||authenticating){toast(L.t("Nie potwierdzono tożsamości."));return;}authenticating=true;
+        try{android.hardware.biometrics.BiometricPrompt.Builder b=new android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Myhrome").setSubtitle(reason);
+            if(Build.VERSION.SDK_INT>=30)b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK|android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL);else b.setDeviceCredentialAllowed(true);
+            b.build().authenticate(new CancellationSignal(),getMainExecutor(),new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+                @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult result){authenticating=false;if(!isDestroyed()&&!isFinishing())run.run();}
+                @Override public void onAuthenticationError(int code,CharSequence msg){authenticating=false;}
+            });
+        }catch(Exception e){authenticating=false;toast(L.t("Nie potwierdzono tożsamości."));}
+    }
+    void editFormProfile(){
+        final JSONObject data;try{data=FormProfile.read(prefs);}catch(Exception e){toast(L.t("Nie udało się odczytać danych formularzy."));return;}
+        String[] names={"Imię","Nazwisko","E-mail","Telefon","Firma","Ulica i numer","Lokal","Miasto","Region","Kod pocztowy","Kraj"};
+        LinearLayout form=vertical();Dialog dialog=sheet(L.t("Dane formularzy"),form,0);if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        EditText[] inputs=new EditText[FormProfile.KEYS.length];for(int i=0;i<inputs.length;i++){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(L.t(names[i]));field.setText(data.optString(FormProfile.KEYS[i]));field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(512)});field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);inputs[i]=field;form.addView(label(L.t(names[i]),12,MUTED));form.addView(field);}
+        valueRow(form,L.t("Zapisz"),null,"",()->{try{JSONObject p=new JSONObject();for(int i=0;i<inputs.length;i++)p.put(FormProfile.KEYS[i],inputs[i].getText().toString());FormProfile.write(prefs,p);dialog.dismiss();toast(L.t("Dane formularzy zapisane."));}catch(Exception e){toast(L.t("Nie udało się zapisać danych formularzy."));}});
+        valueRow(form,L.t("Usuń"),null,"",()->confirm(L.t("Usunąć zapisane dane formularzy?"),null,L.t("Usuń"),()->{try{FormProfile.write(prefs,new JSONObject());dialog.dismiss();toast(L.t("Dane formularzy zapisane."));}catch(Exception e){toast(L.t("Nie udało się zapisać danych formularzy."));}}));
+    }
+    String pendingFormToken;
+    void fillCurrentForm(){
+        Tab t=current;if(t==null||t.priv||!MediaRules.http(t.url)||!t.url.startsWith("https:")||t.loading)return;String expected=t.url;
+        strictFormAuth(L.t("Uzupełnij formularz"),()->{if(current!=t||t.priv||t.loading||!expected.equals(t.url))return;
+            final JSONObject p;try{p=FormProfile.read(prefs);}catch(Exception e){toast(L.t("Nie udało się odczytać danych formularzy."));return;}
+            if(p.length()==0){toast(L.t("Najpierw zapisz dane formularzy w ustawieniach."));return;}
+            Uri u=Uri.parse(expected);String origin=u.getScheme()+"://"+u.getEncodedAuthority();
+            confirm(origin,L.t("Uzupełnić puste pola formularza zapisanymi danymi? Strona będzie mogła je odczytać."),L.t("Uzupełnij"),()->{
+                if(current!=t||t.priv||t.loading||!expected.equals(t.url))return;
+                try{for(WebExtension.Port port:new ArrayList<>(t.ports)){
+                    if(port.sender.session!=t.session||!port.sender.isTopLevel()||!expected.equals(port.sender.url))continue;
+                    pendingFormToken=UUID.randomUUID().toString();
+                    port.postMessage(new JSONObject().put("type","fill-form").put("url",expected).put("token",pendingFormToken).put("profile",FormProfile.expanded(p)));return;
+                }}catch(Exception ignored){}
+                toast(L.t("Nie znaleziono odpowiednich pustych pól formularza."));
+            });
+        });
+    }
     private static boolean startupUpdateChecked;
     private boolean updateChecking,updateResumed;
     private UpdateCheck.Result pendingUpdate;

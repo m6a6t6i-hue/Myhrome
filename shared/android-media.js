@@ -5,6 +5,7 @@ import { startReader } from './reader.cjs';
 import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
 import { tr } from './i18n.cjs';
 import { startTabSync } from './tab-sync.cjs';
+import { fillForm } from '../desktop/src/form-fill.cjs';
 
 (() => {
   'use strict';
@@ -118,6 +119,10 @@ import { startTabSync } from './tab-sync.cjs';
     if (message?.type === 'levels' && levelWait) {
       levelWait(message);
       levelWait = null;
+    }
+    if (message?.type === 'fill-form' && window.top === window && location.protocol === 'https:' && location.href === message.url) {
+      let count=0;try{count=fillForm(message.url,message.profile);}catch{}
+      port.postMessage({type:'form-filled',token:message.token,count});
     }
     if (message?.type === 'scan') scan();
     if (message?.type === 'reader' && window.top === window) {
