@@ -40,6 +40,20 @@ app.whenReady().then(async()=>{
   const second=await until(async()=>{const s=await state();return s.tabs.find(t=>t.url===base+'group'&&!t.loading);},'second tab');
   const secondWc=await until(()=>webContents.getAllWebContents().find(w=>w.getURL()===base+'group'&&!w.isLoading()),'second page');
   await cmd('select',originalId);await until(async()=>(await state()).active===originalId,'original active');
+  // Exercise the real snapshot handshake, including repeated quick switches.
+  await cmd('set',{key:'lowMotion',value:false});await cmd('set',{key:'batterySaver',value:false});
+  await ui.executeJavaScript(`window.__qaBlendCount=0;window.__qaBlendObserver=new MutationObserver(()=>{if(document.querySelector('#blend.on.go'))window.__qaBlendCount++;});window.__qaBlendObserver.observe(document.getElementById('blend'),{attributes:true,attributeFilter:['class']});`);
+  const selectVisible=async(id,wc)=>{
+    await cmd('select',id);
+    await until(async()=>{const s=await state(),view=win.contentView.children.find(v=>v.webContents===wc);return s.active===id&&view?.getVisible()&&await ui.executeJavaScript('!document.querySelector("#blend.on")');},'tab and live view restored '+id,5000);
+    await delay(350);
+  };
+  await selectVisible(second.id,secondWc);await selectVisible(originalId,original);await selectVisible(second.id,secondWc);await selectVisible(originalId,original);
+  assert.ok(await ui.executeJavaScript('window.__qaBlendCount')>0,'real snapshot fade ran');
+  await cmd('select',second.id);await cmd('select',originalId);
+  await until(async()=>{const v=win.contentView.children.find(x=>x.webContents===original);return (await state()).active===originalId&&v?.getVisible()&&await ui.executeJavaScript('!document.querySelector("#blend.on")');},'rapid switch recovers',5000);
+  await ui.executeJavaScript('window.__qaBlendObserver.disconnect()');report.tabAnimation=true;
+  await cmd('set',{key:'lowMotion',value:true});
   click(await openMenu(second.id),/^(Przypnij kartę|Pin tab)$/i);
   await until(async()=>{const s=await state();return s.tabs[0].id===second.id&&s.tabs[0].pinned;},'pin sorted first');
   click(await openMenu(second.id),/^(Odepnij kartę|Unpin tab)$/i);

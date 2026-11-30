@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Myhrome Shield",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Bundled network, cosmetic, scriptlet and cookie-consent protection for Myhrome",
   "browser_specific_settings": {
     "gecko": {

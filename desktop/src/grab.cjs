@@ -58,10 +58,12 @@ function registrable(host) {
 
 // Progress lines printed by our --progress-template.
 function parseProgress(line) {
-  const m = /^MYH (\S+) (\S+) (\S+)/.exec(line);
+  const m = /^MYH (\S+) (\S+) (\S+)(?: (\S+))?/.exec(line);
   if (!m) return null;
   const n = (x) => (x === 'NA' || x === 'None' ? 0 : Math.round(Number(x)) || 0);
-  return { received: n(m[1]), total: n(m[2]) || n(m[3]) };
+  const p={received:n(m[1]),total:n(m[2])||n(m[3])};
+  if(m[4]!==undefined)p.speed=Number.isFinite(Number(m[4]))&&Number(m[4])>=0?Number(m[4]):null;
+  return p;
 }
 
 function explain(log) {
@@ -262,7 +264,7 @@ function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window,
       '--progress',
       '--no-simulate',
       '--progress-template',
-      'download:MYH %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s',
+      'download:MYH %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s',
       '--print',
       'after_move:MYHFILE %(filepath)s',
       '--cookies',
@@ -302,14 +304,15 @@ function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window,
         if (p) {
           job.received = p.received;
           job.total = p.total;
+          job.networkSpeed=p.speed??null;job.networkSpeedAt=Date.now();
           job.detail = (job.audio ? tr('Pobieranie dźwięku') : job.part > 1 ? tr('Pobieranie ścieżki dźwięku') : tr('Pobieranie wideo')) + (p.total ? ' ' + Math.min(100, Math.round((p.received / p.total) * 100)) + '%' : '');
           changed();
           return;
         }
         if (/^MYHFILE /.test(l)) job.result = l.slice(8).trim();
         else if (/^\[download\] Destination:/.test(l)) job.part = (job.part || 0) + 1;
-        else if (/^\[Merger\]/.test(l)) (job.detail = tr('Łączenie obrazu i dźwięku')), changed();
-        else if (/^\[ExtractAudio\]/.test(l)) (job.detail = tr('Konwersja do MP3')), changed();
+        else if (/^\[Merger\]/.test(l)) (job.networkSpeed=null,job.detail = tr('Łączenie obrazu i dźwięku')), changed();
+        else if (/^\[ExtractAudio\]/.test(l)) (job.networkSpeed=null,job.detail = tr('Konwersja do MP3')), changed();
         else if (/^\[youtube\]|^\[info\]|^\[generic\]/.test(l) && !job.received) (job.detail = tr('Analiza strony')), changed();
         log = (log + l + '\n').slice(-8000);
       };

@@ -1,7 +1,7 @@
 name: Build APK + EXE
 on:
   push:
-    branches-ignore: ['qa/youtube-native-api-0915']
+    branches-ignore: ['qa/youtube-native-api-0915', 'qa/download-speed-motion-0916']
     paths-ignore:
       - 'docs/**'
       - 'desktop/test/**'
@@ -85,6 +85,8 @@ jobs:
           java -cp /tmp/myhrome-tests io.myhrome.browser.BackupCountsTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/{HlsCatalog,MediaTimeline}.java android/tests/VideoDownloadTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.VideoDownloadTest
+          javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/TransferRate.java android/tests/TransferRateTest.java
+          java -cp /tmp/myhrome-tests io.myhrome.browser.TransferRateTest
       - name: SDK components
         run: |
           SDKM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager

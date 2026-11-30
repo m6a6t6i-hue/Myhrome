@@ -1,6 +1,7 @@
 'use strict';
 const { tr } = require('./i18n.cjs');
 const { fitFullscreenVideo } = require('./fullscreen-fit.cjs');
+const { originalControls, preferredPlayer } = require('./fullscreen-original.cjs');
 const { createColorControls, validSegment } = require('./fullscreen-adjustments.cjs');
 // Our own controls over any fullscreen video: seek bar, play and pause, 10 s back and forward, speed, exit.
 // They sit inside the fullscreen element: everything outside it is inert while it is fullscreen. A bare <video>
@@ -41,6 +42,12 @@ const CSS = `
 .level svg{width:22px;height:22px}
 .level b{font-size:12px;font-variant-numeric:tabular-nums}
 .root.hidden{cursor:none}
+.root[hidden]{display:none!important}
+.mode-switch{position:absolute;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);height:32px;min-width:76px;padding:0 12px;box-sizing:border-box;border:1px solid #ffffff30;border-radius:16px;background:#141518bd;font:600 12px/1 system-ui,sans-serif;pointer-events:auto;z-index:3;transition:opacity .2s}
+.mode-switch:active{transform:translateX(-50%) scale(.96)}
+:host(:not([data-myhrome-original])) .root.hidden+.mode-switch{opacity:0;pointer-events:none}
+:host([data-myhrome-original]) .mode-switch{opacity:.85}
+
 .shade{position:absolute;left:0;right:0;bottom:0;height:190px;background:linear-gradient(transparent,rgba(0,0,0,.72));pointer-events:none;transition:opacity .22s}
 .top{position:absolute;left:0;right:0;top:0;height:90px;background:linear-gradient(rgba(0,0,0,.45),transparent);pointer-events:none;transition:opacity .22s}
 .hidden .shade,.hidden .top,.hidden .bar,.hidden .mid{opacity:0;pointer-events:none}
@@ -161,6 +168,8 @@ async function enterFullscreen(video) {
   if (!video?.isConnected) throw Error('Video is no longer on the page');
   if (document.fullscreenElement?.contains(video) || document.fullscreenElement === video) return;
   if (document.fullscreenElement || framed) throw Error('Fullscreen transition already active');
+  const originalPlayer=preferredPlayer(video);
+  if(originalPlayer){await originalPlayer.requestFullscreen({navigationUI:'hide'});return;}
   const frame = frameVideo(video), attempt = framed;
   try {
     await frame.requestFullscreen({ navigationUI: 'hide' });
@@ -178,7 +187,7 @@ function startFullscreenControls(opts = {}) {
   let ui = null,
     // the chosen speed carries over to the next video in this page (next episode, autoplay)
     remembered = 1;
-  let swapping = false;
+  let swapping = false, originalMode = false;
   const pick = () => {
     const fs = document.fullscreenElement;
     if (!fs) return null;
@@ -265,6 +274,8 @@ function startFullscreenControls(opts = {}) {
     let fitted=opts.fitVideo ? fitFullscreenVideo(video,parent) : null;
     let angle=0,flipped=false;
     const colors=createColorControls(video);
+    const siteControls=originalControls(video,parent);
+    let original=false;
     let loopMode='off',pointA=null,pointB=null,loopTimer=0,loopOriginal=video.loop,loopApplied=null;
     // a custom element name: the video guard and the cleanup leave it alone, and it can hold a shadow root
     const host = document.createElement('myhrome-controls');
@@ -348,6 +359,7 @@ function startFullscreenControls(opts = {}) {
       updateTools();
     }
     function checkSegment(){
+      if(original)return;
       if(loopMode!=='ab'||dragging||video.seeking||video.paused||!validSegment(pointA,pointB,video.duration))return;
       if(video.currentTime>=pointB||video.currentTime<pointA)video.currentTime=pointA;
     }
@@ -397,11 +409,27 @@ function startFullscreenControls(opts = {}) {
       lightBox = levelBox('l');
     const bar=el('div','bar',seek,row);
     const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, bar, speeds, tools, hud, volBox.box, lightBox.box);
-    shadow.append(style, root);
+    const modeSwitch=btn(tr('Oryginalny'),tr('Przełącz na oryginalny odtwarzacz'),()=>setOriginal(!original),'mode-switch');
+    for(const type of ['pointerdown','pointerup','dblclick'])modeSwitch.addEventListener(type,e=>e.stopPropagation());
+    shadow.append(style, root, modeSwitch);
     parent.append(host);
+    function setOriginal(on){
+      original=originalMode=!!on;
+      host.toggleAttribute('data-myhrome-original',original);
+      host.style.pointerEvents=original?'none':'auto';root.hidden=original;
+      modeSwitch.textContent=original?'Myhrome':tr('Oryginalny');
+      const label=tr(original?'Przełącz na odtwarzacz Myhrome':'Przełącz na oryginalny odtwarzacz');
+      modeSwitch.title=label;modeSwitch.setAttribute('aria-label',label);modeSwitch.setAttribute('aria-pressed',String(original));
+      if(original){
+        clearTimeout(hideTimer);clearTimeout(tapTimer);cancelAnimationFrame(frame);frame=0;dragging=false;swipe=null;
+        setToolsOpen(false);speeds.classList.add('closed');
+        siteControls.useOriginal();
+      }else{siteControls.useMyhrome();layoutPanels();poke();}
+    }
     // Reserve the entire seek/control bar plus a real gap. Use its actual rectangle,
     // not viewport orientation assumptions, so browser chrome/insets/zoom are respected.
     function layoutPanels(){
+      if(original)return;
       const viewport=root.getBoundingClientRect(),controls=bar.getBoundingClientRect();
       const available=Math.max(0,controls.top-viewport.top-16);
       root.style.setProperty('--panel-bottom',Math.max(0,viewport.bottom-controls.top+8)+'px');
@@ -477,10 +505,12 @@ function startFullscreenControls(opts = {}) {
       if(!tools.hidden||loopMode!=='off')updateTools();
     }
     const loop = () => {
+      if(original){frame=0;return;}
       paint();
       frame = !root.classList.contains('hidden') || dragging ? requestAnimationFrame(loop) : 0;
     };
     function show() {
+      if(original)return;
       root.classList.remove('hidden');
       if (!frame) frame = requestAnimationFrame(loop);
     }
@@ -489,6 +519,7 @@ function startFullscreenControls(opts = {}) {
       root.classList.add('hidden');
     }
     function poke() {
+      if(original)return;
       show();
       clearTimeout(hideTimer);
       hideTimer = setTimeout(hide, 3000);
@@ -690,9 +721,9 @@ function startFullscreenControls(opts = {}) {
 
     // --- keys (PC)
     const keys = (e) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (original || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.composedPath?.()[0]||e.target;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||(t===modeSwitch&&(e.key===' '||e.key==='Enter')))) return;
       const i = SPEEDS.indexOf(video.playbackRate);
       const act = {
         ' ': toggle,
@@ -719,6 +750,7 @@ function startFullscreenControls(opts = {}) {
 
     const events = ['play', 'pause', 'ratechange', 'seeked', 'durationchange', 'progress', 'ended','timeupdate','emptied'];
     const onMedia = (e) => {
+      if(original)return;
       if(e.type==='emptied'||(loopMode==='ab'&&!validSegment(pointA,pointB,video.duration))){pointA=null;pointB=null;setLoop('off');}
       if(loopMode==='ab'&&e.type==='ended'&&validSegment(pointA,pointB,video.duration)){video.currentTime=pointA;video.play().catch(()=>{});}
       checkSegment();paint();
@@ -728,7 +760,7 @@ function startFullscreenControls(opts = {}) {
     for (const t of events) video.addEventListener(t, onMedia);
     if (remembered !== 1 && video.playbackRate === 1) setRate(remembered);
     updateTools();paint();
-    poke();
+    setOriginal(originalMode);
 
     return {
       video,
@@ -737,7 +769,7 @@ function startFullscreenControls(opts = {}) {
       fit(){fitted?.refresh();layoutPanels();},
       destroy() {
         clearInterval(loopTimer);if(loopApplied!==null&&video.loop===loopApplied)video.loop=loopOriginal;
-        colors.restore();fitted?.restore();
+        siteControls.destroy();colors.restore();fitted?.restore();
         panelResize.disconnect();keeper.disconnect();
         clearTimeout(hideTimer);
         clearTimeout(tapTimer);

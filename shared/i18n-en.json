@@ -889,5 +889,10 @@
   "Do dodania": "To add",
   "Już istnieją": "Already present",
   "Poza limitem": "Over limit",
-  "Dane zmieniły się podczas podglądu. Otwórz kopię ponownie.": "Data changed during preview. Open the backup again."
+  "Dane zmieniły się podczas podglądu. Otwórz kopię ponownie.": "Data changed during preview. Open the backup again.",
+  "Oryginalny": "Original",
+  "Przełącz na oryginalny odtwarzacz": "Switch to original player",
+  "Przełącz na odtwarzacz Myhrome": "Switch to Myhrome player",
+  "Pobieranie strumienia · ": "Downloading stream · ",
+  "Pobieranie pliku": "Downloading file"
 }

@@ -82,8 +82,9 @@ body.loading #progress{opacity:1}
 #blend.on{display:block}
 #blend.page{background:var(--bg)}
 #blend img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:left top;will-change:opacity,transform}
-#blend .from{transition:opacity .19s ease-out,transform .19s ease-out}
-#blend .to{opacity:0;transform:scale(1.012);transition:opacity .19s ease-out,transform .22s cubic-bezier(.2,.8,.2,1)}
+#blend img[hidden]{display:none}
+#blend .from{transition:opacity .21s ease-out,transform .22s ease-out}
+#blend .to{opacity:0;transform:scale(1.008);transition:opacity .21s ease-out,transform .22s cubic-bezier(.2,.8,.2,1)}
 #blend.go .from{opacity:0;transform:scale(.988)}
 #blend.go .to{opacity:1;transform:none}
 

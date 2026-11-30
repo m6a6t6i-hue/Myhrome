@@ -4,7 +4,8 @@
 //    are refused when they leave the site.
 //    During a tap on a video nothing may open at all (see video-guard.cjs).
 // 2. Push notification soft prompts ("Allow notifications?") never appear: the page sees the permission as denied.
-function pageGuard() {
+const { PLAYER_ROOTS } = require('./fullscreen-original.cjs');
+function pageGuard(playerRoots = PLAYER_ROOTS) {
   if (window.__myhromeGuard) return;
   Object.defineProperty(window, '__myhromeGuard', { value: true });
   const clickable = 'a[href],button,[role=button],[role=link],[role=menuitem],[role=tab],input,select,label,summary,area';
@@ -163,6 +164,8 @@ function pageGuard() {
       if (!tapped()) return Promise.reject(new TypeError('Fullscreen requires a user gesture'));
       if (el instanceof HTMLVideoElement && el.isConnected && !document.fullscreenElement && request) {
         if (framed) return Promise.reject(new TypeError('Fullscreen transition already active'));
+        const player=el.closest(playerRoots);
+        if(player&&player!==el&&player.querySelectorAll('video').length===1)return Reflect.apply(request,player,args);
         const frame = frameFor(el), attempt = framed;
         try {
           return Promise.resolve(Reflect.apply(request, frame, args)).then(() => {
@@ -203,5 +206,5 @@ function pageGuard() {
   } catch {}
 }
 
-const pageGuardSource = '(' + pageGuard.toString() + ')();';
+const pageGuardSource = '(' + pageGuard.toString() + ')(' + JSON.stringify(PLAYER_ROOTS) + ');';
 module.exports = { pageGuard, pageGuardSource };
