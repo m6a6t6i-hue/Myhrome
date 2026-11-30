@@ -410,6 +410,7 @@ function startFullscreenControls(opts = {}) {
     const bar=el('div','bar',seek,row);
     const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, bar, speeds, tools, hud, volBox.box, lightBox.box);
     const modeSwitch=btn(tr('Oryginalny'),tr('Przełącz na oryginalny odtwarzacz'),()=>setOriginal(!original),'mode-switch');
+    for(const type of ['pointerdown','pointerup','dblclick'])modeSwitch.addEventListener(type,e=>e.stopPropagation());
     shadow.append(style, root, modeSwitch);
     parent.append(host);
     function setOriginal(on){
@@ -722,7 +723,7 @@ function startFullscreenControls(opts = {}) {
     const keys = (e) => {
       if (original || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.composedPath?.()[0]||e.target;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName))) return;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||(t===modeSwitch&&(e.key===' '||e.key==='Enter')))) return;
       const i = SPEEDS.indexOf(video.playbackRate);
       const act = {
         ' ': toggle,

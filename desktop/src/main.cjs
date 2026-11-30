@@ -357,7 +357,7 @@ function layout() {
 function captureTabShot(t){
   if(!t||t.priv||!t.url||t.error||t.wc.isDestroyed()||t.pendingRestore)return Promise.resolve(null);
   const url=t.url;
-  return t.wc.capturePage(undefined,{stayHidden:true}).then(img=>{
+  return Promise.resolve().then(()=>t.wc.capturePage(undefined,{stayHidden:!t.lastViewVisible})).then(img=>{
     if(img.isEmpty()||t.priv||tabs.get(t.id)!==t||t.url!==url)return null;
     const {width,height}=img.getSize(),k=Math.min(1,1280/Math.max(width,height));
     const data="data:image/jpeg;base64,"+(k<1?img.resize({width:Math.max(1,Math.round(width*k)),height:Math.max(1,Math.round(height*k))}):img).toJPEG(78).toString("base64");

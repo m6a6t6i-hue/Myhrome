@@ -198,7 +198,7 @@ public final class DownloadService extends Service {
     // Progress maps onto from..to percent of the whole task.
     private void fetchParts(Task task,String url,Map<String,String> headers,File out,int from,int to)throws Exception{
         if(url==null)throw new IOException(L.t("Brak adresu pliku."));long total=-1,done=0;final long CHUNK=8L<<20;
-        task.rate.start(SystemClock.elapsedRealtime());update(task,L.t("Pobieranie")+" · "+from+"%");
+        task.rate.start(SystemClock.elapsedRealtime());update(task,L.t("Pobieranie pliku")+" · "+from+"%");
         try(OutputStream output=new BufferedOutputStream(new FileOutputStream(out),1<<16)){
             while(total<0||done<total){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));long end=done+CHUNK-1;if(total>0)end=Math.min(end,total-1);
                 for(int attempt=1;;attempt++){java.net.HttpURLConnection c=null;long wrote=0;
@@ -206,7 +206,7 @@ public final class DownloadService extends Service {
                         int code=c.getResponseCode();if(code==403||code==410)throw new IOException(L.t("Serwer odmówił pliku (")+code+L.t("). Odśwież stronę i spróbuj ponownie."));if(code!=206&&code!=200)throw new IOException(L.t("Błąd serwera ")+code);
                         if(total<0){String range=c.getHeaderField("Content-Range");if(range!=null&&range.contains("/"))try{total=Long.parseLong(range.substring(range.lastIndexOf('/')+1).trim());}catch(Exception ignored){}if(total<0&&code==200)total=Math.max(0,c.getContentLengthLong());}
                         if(code==200&&done>0)throw new IOException(L.t("Serwer nie obsługuje wznawiania."));
-                        try(InputStream in=c.getInputStream()){task.input=in;byte[] buf=new byte[1<<16];for(int n;(n=in.read(buf))>0;){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));output.write(buf,0,n);networkBytes(task,n);wrote+=n;long now=done+wrote;if(total>0){int pct=from+(int)((to-from)*now/total);update(task,L.t("Pobieranie")+" · "+pct+"%");}}}
+                        try(InputStream in=c.getInputStream()){task.input=in;byte[] buf=new byte[1<<16];for(int n;(n=in.read(buf))>0;){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));output.write(buf,0,n);networkBytes(task,n);wrote+=n;long now=done+wrote;if(total>0){int pct=from+(int)((to-from)*now/total);update(task,L.t("Pobieranie pliku")+" · "+pct+"%");}}}
                         done+=wrote;if(code==200)total=done;break;
                     }catch(InterruptedIOException e){throw e;}catch(IOException e){if(wrote>0){done+=wrote;break;}if(attempt>=4||String.valueOf(e.getMessage()).startsWith(L.t("Serwer odmówił")))throw e;Thread.sleep(1200L*attempt);}
                     finally{task.input=null;if(c!=null)c.disconnect();}}
@@ -214,7 +214,7 @@ public final class DownloadService extends Service {
         }finally{task.rate.stop();}
     }
     private void copyResuming(Task task,WebResponse first,OutputStream output)throws Exception{WebResponse r=first;int failures=0;
-        task.rate.start(SystemClock.elapsedRealtime());update(task,L.t("Pobieranie"));
+        task.rate.start(SystemClock.elapsedRealtime());update(task,L.t("Pobieranie pliku"));
         try{while(true){try{copy(task,r.body,output);if(task.total>0&&task.received<task.total)throw new IOException(L.t("Połączenie przerwane"));return;}
             catch(IOException e){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));if(++failures>6)throw new IOException(L.t("Połączenie zrywało się zbyt wiele razy"),e);
                 update(task,L.t("Wznawianie pobierania…"));Thread.sleep(1500L*failures);if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));
