@@ -53,6 +53,7 @@ const remoteTabs=require("./remote-tabs.cjs");
 const deviceCenter=require("./device-center.cjs");
 const sessionState=require("./session-state.cjs"),{readImage}=require("./image-fetch.cjs");
 const performanceReport=require("./performance-report.cjs");
+const lazyRestore=require("./lazy-restore.cjs");
 const backupCrypto=require("./backup-crypto.cjs"),backupLibrary=require("./backup-library.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
@@ -128,7 +129,7 @@ let filtersReady = false;
 const closedTabs = [];
 const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false };
 const file = () => path.join(app.getPath("userData"), "myhrome.json");
-let vaultReadFailed=false,vaultWasEncrypted=false,restoringSession=true;
+let vaultReadFailed=false,vaultWasEncrypted=false,restoringSession=true,restoreProtectionSettled=false;
 function load() {
   try {
     const s = JSON.parse(fs.readFileSync(file(), "utf8"));
@@ -330,13 +331,15 @@ async function select(id, opts = {}) {
   const from = tab(),
     to = tabs.get(id);
   active = id;
+  const pending=lazyRestore.take(to,!restoringSession||restoreProtectionSettled);
+  if(pending)navigate(to,pending);
   try {
     win?.setContentProtection(!!to.priv);
   } catch {}
   push();
   save();
   const keys = () => (to.url && !to.error ? to.wc.focus() : focusAddress());
-  if (from === to || store.lowMotion || opts.instant || !win || from?.priv || to.priv) {
+  if (pending || from === to || store.lowMotion || opts.instant || !win || from?.priv || to.priv) {
     ++blendSeq;blending=false;
     if(win&&!win.isDestroyed())win.webContents.send("blend-end");
     layout();
@@ -594,7 +597,7 @@ function newTab(url, opts = {}) {
       push();
     }
   });
-  wc.on("did-finish-load",()=>{if(t.id===active&&!t.priv&&httpURL(t.url))mark("firstPageLoad");});
+  wc.on("did-finish-load",()=>{if(t.id===active&&!t.pendingRestore&&!t.priv&&httpURL(t.wc.getURL()))mark("firstPageLoad");});
   wc.on("render-process-gone", () => {
     t.error = tr("Strona została zamknięta. Odśwież kartę, aby ją przywrócić.");
     layout();
@@ -625,7 +628,7 @@ function newTab(url, opts = {}) {
     layout();
     push();
   } else select(id, { instant: opts.instant });
-  if (tabURL(url)) navigate(t, url);
+  if (tabURL(url)){if(opts.deferRestore)prepareRestoredTab(t,url);else navigate(t,url);}
   return t;
 }
 function newNote(html = "", opts = {}) {
@@ -660,7 +663,9 @@ function closeTab(id) {
   push();
   save();
 }
+function prepareRestoredTab(t,url){lazyRestore.defer(t,url);t.note=noteId(url);t.title=t.note?tr("Notatka"):new URL(url).hostname;t.allowed=allowed(t);push();}
 function navigate(t, url) {
+  if(t&&tabURL(url))lazyRestore.cancel(t);
   const note = noteId(url);
   if (t && note) {
     t.note = note;
@@ -861,7 +866,7 @@ async function initShield(refresh = false) {
     shield = "lists";
     mark("protectionReady");
     push();
-    if (refresh && refresh !== "auto") for (const t of tabs.values()) if (t.url) t.wc.reload();
+    if (refresh && refresh !== "auto") for (const t of tabs.values()) if (t.url&&!t.pendingRestore) t.wc.reload();
     if (!refresh) {
       // filter lists older than a week are refreshed quietly in the background
       const info = readInfo(dir);
@@ -1152,6 +1157,7 @@ async function command(event, cmd, arg) {
       if (t?.wc.navigationHistory.canGoForward()) t.wc.navigationHistory.goForward();
       break;
     case "reload":
+      if(t?.pendingRestore){const url=lazyRestore.take(t,restoreProtectionSettled);if(url)navigate(t,url);break;}
       if (t?.url) {
         t.error = "";
         layout();
@@ -1415,7 +1421,7 @@ async function dirSize(dir) {
   }
   return sum;
 }
-function performanceSnapshot(metrics=app.getAppMetrics()){const all=[...tabs.values()].map(t=>({priv:t.priv,sync:!!t.sync,audible:!t.wc.isDestroyed()&&t.wc.isCurrentlyAudible()}));return {...performanceReport.collect(metrics,startup,all,require("node:os").availableParallelism()),version:require("../package.json").version,platform:process.platform};}
+function performanceSnapshot(metrics=app.getAppMetrics()){const all=[...tabs.values()].map(t=>({priv:t.priv,sync:!!t.sync,deferred:!!t.pendingRestore,audible:!t.wc.isDestroyed()&&t.wc.isCurrentlyAudible()}));return {...performanceReport.collect(metrics,startup,all,require("node:os").availableParallelism()),version:require("../package.json").version,platform:process.platform};}
 async function about() {
   const os = require("node:os");
   const metrics = app.getAppMetrics();
@@ -1900,16 +1906,19 @@ app.whenReady().then(async () => {
     void initShield().finally(()=>{
       if(!win||win.isDestroyed())return;
       try{
+        restoreProtectionSettled=true;
         const launch=urlFromArgs(process.argv),restored=[],untouched=tabs.get(placeholder.id)===placeholder&&!placeholder.url&&!placeholder.note&&!placeholder.priv;
         const priorActive=active;
         for(const url of urls){
-          if(restored.length===0&&untouched){navigate(placeholder,url);restored.push(placeholder.id);}
-          else if(tabs.size<sessionState.LIMIT){const t=newTab(url,{instant:true});restored.push(t.id);}
+          if(restored.length===0&&untouched){prepareRestoredTab(placeholder,url);restored.push(placeholder.id);}
+          else if(tabs.size<sessionState.LIMIT){const t=newTab(url,{instant:true,background:true,deferRestore:true});restored.push(t.id);}
           else break;
         }
         if(launch&&tabs.size<sessionState.LIMIT)newTab(launch,{instant:true});
         else if(untouched&&priorActive===placeholder.id&&restored.length)select(restored[Math.min(Math.max(0,selected),restored.length-1)],{instant:true});
         else if(tabs.has(priorActive))select(priorActive,{instant:true});
+        if(tab()?.pendingRestore){const pending=lazyRestore.take(tab(),true);if(pending)navigate(tab(),pending);}
+        layout();
       }finally{restoringSession=false;save();push();}
     });
   });
