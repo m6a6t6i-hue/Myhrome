@@ -93,7 +93,7 @@ jobs:
         run: |
           cd desktop
           npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=90000
-          npm test
+          node --test --test-timeout=30000 test/*.test.cjs
       - name: Prepare filters
         timeout-minutes: 3
         run: node tools/prepare-assets.cjs

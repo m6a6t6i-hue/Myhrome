@@ -19,4 +19,4 @@ function create(file,storage){
  function remove(id){write(read().filter(x=>x.id!==id));}
  return {read,get,put,remove};
 }
-module.exports={PAIR,TRUSTED,DEVICE,deviceScope,derive,proof,liveProof,verify,allows,create,validId};
+module.exports={PAIR,TRUSTED,DEVICE,deviceScope,derive,proof,liveProof,verify,allows,create,validId,validSecret};

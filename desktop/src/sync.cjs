@@ -240,6 +240,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
 
   // Offer a tab to a device; resolves with the live link once the other user accepts.
   function offer(device, payload, verify, pairedSecret) {
+    if(pairedSecret!==undefined&&(!pairing.validSecret(pairedSecret)||!['web','note'].includes(payload.kind)))return Promise.reject(Error('authentication'));
     start();
     return new Promise((resolve, reject) => {
       const socket = track(net.connect({ host: device.host, port: device.port, timeout: 8000 }));
@@ -257,7 +258,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
         const linkId = crypto.randomUUID();
         const link = new Link(socket, s.key, s.peer, linkId);
         let settled=false,confirmed=Promise.resolve(true),authPending=pairedSecret!==undefined;
-        if(authPending&&(!pairing.validSecret(pairedSecret)||s.peer.id!==device.id||!['web','note'].includes(payload.kind))){link.close(false);reject(Error('authentication'));return;}
+        if(authPending&&s.peer.id!==device.id){link.close(false);reject(Error('authentication'));return;}
         const wait = setTimeout(() => {
           if (!settled) {
             settled = true;
