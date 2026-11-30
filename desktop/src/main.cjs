@@ -335,6 +335,7 @@ async function select(id, opts = {}) {
   const from = tab(),
     to = tabs.get(id);
   active = id;
+  if(from!==to){if(from)from.permissionSelection=(from.permissionSelection||0)+1;to.permissionSelection=(to.permissionSelection||0)+1;}
   if(to.shot)to.previewAt=Date.now();trimPreviews();
   const pending=lazyRestore.take(to,!restoringSession||restoreProtectionSettled);
   if(pending)navigate(to,pending);
@@ -516,6 +517,7 @@ function newTab(url, opts = {}) {
   });
   wc.on("did-start-navigation", (_e, url, inPlace, main) => {
     if (main && !inPlace) {
+      t.permissionEpoch=(t.permissionEpoch||0)+1;clearTabPermissions(t.id);
       recorder.stop(t.wc);
       t.media.clear();
       t.count = 0;
@@ -642,6 +644,7 @@ function newNote(html = "", opts = {}) {
   return newTab("myhrome://note/#" + id, opts);
 }
 function reopenClosedTab(){if(!closedTabs.length){status(tr("Brak zamkniętych kart"));return;}if(tabs.size>=32){status(tr("Możesz otworzyć do 32 kart."));return;}newTab(closedTabs.pop());}
+function clearTabPermissions(id){if(permissionsRef)for(const key of permissionsRef){try{if(JSON.parse(key)[0]===id)permissionsRef.delete(key);}catch{}}}
 function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
@@ -651,7 +654,7 @@ function closeTab(id) {
     closedTabs.push(t.url);
     if (closedTabs.length > 20) closedTabs.shift();
   }
-  if(t.priv&&permissionsRef)for(const key of permissionsRef){try{const [mode,owner]=JSON.parse(key);if(mode==="private"&&owner===t.id)permissionsRef.delete(key);}catch{}}
+  clearTabPermissions(t.id);
   recorder.stop(t.wc);
   win.contentView.removeChildView(t.view);
   t.wc.close();
@@ -1593,46 +1596,33 @@ app.whenReady().then(async () => {
     }catch{}finally{if(owns)choosingPasskey=false;try{callback(selected);}catch{}}
   });
   s.setSpellCheckerLanguages(["pl", "en-US"]);
-  s.setPermissionCheckHandler((wc, permission, origin) => {
-      const t=wcTab(wc?.id);if(!t||wc.session!==s)return false;
-      if(permission==="fullscreen")return t===tab();
-      const key=boundaries.permissionKey(t.priv,t.id,permission,origin);return key!==null&&permissions.has(key);
-    });
-  s.setPermissionRequestHandler(async (wc, permission, callback, details) => {
-    const t = wcTab(wc?.id);
-    if (permission === "fullscreen") {
-      callback(!!t && t === tab());
-      return;
-    }
-    // push notifications are refused without asking: no "Allow notifications?" prompts
-    if (!t || wc.session!==s || !["media", "geolocation", "clipboard-sanitized-write"].includes(permission)) {
-      callback(false);
-      return;
-    }
-    if (permission === "clipboard-sanitized-write") {
-      callback(true);
-      return;
-    }
-    const labels = { media: tr("kamerę lub mikrofon"), geolocation: tr("lokalizację") };
-    try {
-      const origin=boundaries.originOf(details.requestingUrl||t.url),page=t.url;
-      const key=boundaries.permissionKey(t.priv,t.id,permission,origin);
-      if(!key||t!==tab()){callback(false);return;}
-      const result = await dialog.showMessageBox(win, {
-        type: "question",
-        buttons: [tr("Odmów"), tr("Zezwól teraz")],
-        defaultId: 0,
-        cancelId: 0,
-        title: tr("Uprawnienie witryny"),
-        message: origin,
-        detail: tr("Strona prosi o ") + labels[permission] + ".",
-      });
-      const allowed=result.response===1&&tab()===t&&tabs.get(t.id)===t&&t.url===page&&!wc.isDestroyed();
-      if(allowed)permissions.add(key);
-      callback(allowed);
-    } catch {
-      callback(false);
-    }
+  s.setPermissionCheckHandler((wc,permission,origin,details={})=>{
+    const t=wcTab(wc?.id);if(!t||wc.session!==s||t!==tab())return false;
+    if(permission==="fullscreen")return true;
+    if(permission==="clipboard-sanitized-write")return boundaries.sameOrigin(t.url,origin);
+    const types=boundaries.permissionTypes(permission,permission==="media"?[details.mediaType]:[]);
+    if(!types||!boundaries.securePermissionOrigin(t.url,origin))return false;
+    return types.every(type=>permissions.has(boundaries.documentPermissionKey(t.id,t.permissionEpoch||0,type,origin)));
+  });
+  s.setPermissionRequestHandler(async(wc,permission,callback,details={})=>{
+    const t=wcTab(wc?.id);if(!t||wc.session!==s||t!==tab()){callback(false);return;}
+    if(permission==="fullscreen"){callback(true);return;}
+    const origin=boundaries.originOf(details.requestingUrl);
+    if(permission==="clipboard-sanitized-write"){callback(!!origin&&boundaries.sameOrigin(t.url,origin));return;}
+    const types=boundaries.permissionTypes(permission,details.mediaTypes);
+    if(!types||!boundaries.securePermissionOrigin(t.url,origin)){callback(false);return;}
+    const epoch=t.permissionEpoch||0,selection=t.permissionSelection||0,page=t.url;
+    const valid=()=>!wc.isDestroyed()&&tab()===t&&tabs.get(t.id)===t&&t.url===page&&(t.permissionEpoch||0)===epoch&&(t.permissionSelection||0)===selection&&boundaries.securePermissionOrigin(wc.getURL(),origin);
+    const keys=types.map(type=>boundaries.documentPermissionKey(t.id,epoch,type,origin));
+    if(!valid()){callback(false);return;}
+    if(keys.every(key=>permissions.has(key))){callback(true);return;}
+    const label=permission==="geolocation"?tr("lokalizację"):types.length===2?tr("kamerę i mikrofon"):types[0]==="video"?tr("kamerę"):tr("mikrofon");
+    try{
+      const result=await dialog.showMessageBox(win,{type:"question",buttons:[tr("Odmów"),tr("Zezwól teraz")],defaultId:0,cancelId:0,title:tr("Uprawnienie witryny"),message:origin,detail:tr("Strona prosi o ")+label+"."});
+      const ok=result.response===1&&valid();
+      if(ok)for(const key of keys)permissions.add(key);
+      callback(ok);
+    }catch{callback(false);}
   });
   s.webRequest.onCompleted((d) => {
     const t = wcTab(d.webContentsId);

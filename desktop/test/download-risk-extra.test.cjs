@@ -1,0 +1,1 @@
+const test=require("node:test"),assert=require("node:assert/strict"),{riskyFile}=require("../src/threat-protection.cjs");test("download warning handles active extensions and deceptive Unicode names",()=>{for(const n of ["driver.dll","link.url","help.chm","test.ｅｘｅ","photo\u202egnp.txt"])assert.equal(riskyFile(n),true,n);assert.equal(riskyFile("photo.jpg"),false);});

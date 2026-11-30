@@ -4,8 +4,8 @@ const SOURCE="https://raw.githubusercontent.com/Phishing-Database/Phishing.Datab
 const MAX=24*1024*1024,DAY=86400000,STALE=7*DAY;
 function key(raw){const valid=httpURL(raw);if(!valid)return null;const u=new URL(valid);u.hash="";return u.href;}
 function parse(text){const items=new Set();for(const line of text.split(/\r?\n/)){const v=line.trim();if(!/^https?:\/\//i.test(v))continue;const u=key(v);if(u)items.add(u);if(items.size>250000)throw Error("Threat list too large");}if(items.size<100)throw Error("Threat list incomplete");return items;}
-const risky=new Set("exe msi msp msix appx appxbundle apk apks xapk aab bat cmd com scr pif cpl reg ps1 psm1 vbs vbe js jse wsf wsh hta jar lnk sh dmg pkg deb rpm iso img".split(" "));
-function riskyFile(name,mime=""){const n=String(name||"").replace(/[\u202a-\u202e\u2066-\u2069]/g,"").trim().replace(/[. ]+$/g,"");const ext=n.toLowerCase().split(".").pop();return risky.has(ext)||/^(application\/(?:vnd\.android\.package-archive|x-msdownload|x-msi|x-dosexec|x-executable|x-sh|java-archive))(?:;|$)/i.test(String(mime).trim());}
+const risky=new Set("exe msi msp msix appx appxbundle apk apks xapk aab bat cmd com scr pif cpl reg ps1 psm1 vbs vbe js jse wsf wsh hta jar lnk sh dmg pkg deb rpm iso img dll sys ocx chm url scf sct msc msi mst mht".split(" "));
+function riskyFile(name,mime=""){if(/[\u202a-\u202e\u2066-\u2069]/.test(String(name||"")))return true;const n=String(name||"").normalize("NFKC").replace(/[\u202a-\u202e\u2066-\u2069]/g,"").trim().replace(/[. ]+$/g,"");const ext=n.toLowerCase().split(".").pop();return risky.has(ext)||/^(application\/(?:vnd\.android\.package-archive|x-msdownload|x-msi|x-dosexec|x-executable|x-sh|java-archive))(?:;|$)/i.test(String(mime).trim());}
 function create(dir,changed=()=>{}){
  let entries=new Set(),updated=0,running=false,failed=false;
  const file=path.join(dir,"threat-list.txt");

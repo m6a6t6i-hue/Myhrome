@@ -798,5 +798,8 @@
   "Pamięć podglądów": "Preview memory",
   "Oszczędzanie energii": "Energy saver",
   "Ogranicza efekty interfejsu, nie odtwarzanie stron": "Reduces interface effects, not page playback",
-  "Nie można bezpiecznie zapisać danych. Poprzedni zapis pozostaje bez zmian.": "Cannot save data securely. The previous saved data is unchanged."
+  "Nie można bezpiecznie zapisać danych. Poprzedni zapis pozostaje bez zmian.": "Cannot save data securely. The previous saved data is unchanged.",
+  "kamerę i mikrofon": "camera and microphone",
+  "kamerę": "camera",
+  "mikrofon": "microphone"
 }
