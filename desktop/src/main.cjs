@@ -37,6 +37,7 @@ app.commandLine.appendSwitch("lang", LANG === "en" ? "en-US" : "pl");
 const { tr } = require("./i18n.cjs");
 const bookmarkIO = require("./bookmark-io.cjs");
 const historyIO = require("./history-io.cjs");
+const boundaries=require("./security-boundaries.cjs");
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
 const passwordImport = require("./password-import.cjs");
 const updateCheck = require("./update-check.cjs");
@@ -110,13 +111,14 @@ let filtersReady = false;
 const closedTabs = [];
 const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false };
 const file = () => path.join(app.getPath("userData"), "myhrome.json");
-let vaultReadFailed=false;
+let vaultReadFailed=false,vaultWasEncrypted=false;
 function load() {
   try {
     const s = JSON.parse(fs.readFileSync(file(), "utf8"));
     // history, bookmarks, open tabs, site lists and logins are kept encrypted with the Windows account (DPAPI)
     if (typeof s.vault === "string")
       try {
+        vaultWasEncrypted=true;
         Object.assign(s, JSON.parse(safeStorage.decryptString(Buffer.from(s.vault, "base64"))));
       } catch {vaultReadFailed=true;}
     return {
@@ -140,6 +142,7 @@ function load() {
       deviceId: typeof s.deviceId === "string" && s.deviceId ? s.deviceId : require("node:crypto").randomUUID(),
     };
   } catch {
+    if(fs.existsSync(file()))vaultReadFailed=true;
     return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system", engine: 0, httpsOnly: true, lock: "passwords", lang: "system", notes: {}, deviceId: require("node:crypto").randomUUID() };
   }
 }
@@ -187,7 +190,7 @@ async function unlock(reason) {
   return r !== "denied";
 }
 function saveNow() {
-  if (!store) return;
+  if (!store||vaultReadFailed||(vaultWasEncrypted&&!safeStorage.isEncryptionAvailable())) return false;
   clearTimeout(saveTimer);
   store.session = [...tabs.values()]
     .filter((t) => !t.priv)
@@ -212,6 +215,7 @@ function saveNow() {
     }
     fs.writeFileSync(tmp, JSON.stringify(data));
     fs.renameSync(tmp, file());
+    if(typeof data.vault==="string")vaultWasEncrypted=true;
     return true;
   } catch {return false;}
 }
@@ -463,7 +467,7 @@ function newTab(url, opts = {}) {
     if (verdict.cancel || verdict.redirect) {
       t.count++;
       push();
-    } else if (httpURL(url) && tabs.size < 32) newTab(url);
+    } else if (httpURL(url) && tabs.size < 32) newTab(url,{priv:t.priv});
     return { action: "deny" };
   });
   wc.on("will-navigate", (event, url) => {
@@ -612,6 +616,7 @@ function closeTab(id) {
     closedTabs.push(t.url);
     if (closedTabs.length > 20) closedTabs.shift();
   }
+  if(t.priv&&permissionsRef)for(const key of permissionsRef){try{const [mode,owner]=JSON.parse(key);if(mode==="private"&&owner===t.id)permissionsRef.delete(key);}catch{}}
   recorder.stop(t.wc);
   win.contentView.removeChildView(t.view);
   t.wc.close();
@@ -1419,7 +1424,7 @@ function loginsFor(origin) {
   const host = siteKey(origin);
   if (!host || !safeStorage.isEncryptionAvailable()) return [];
   return store.logins
-    .filter((l) => siteKey(l.origin) === host && (!l.imported || (()=>{try{return new URL(origin).origin===new URL(l.origin).origin;}catch{return false;}})()))
+    .filter((l) => boundaries.sameOrigin(origin,l.origin))
     .sort((a, b) => (b.used || 0) - (a.used || 0))
     .map((l) => {
       try {
@@ -1432,8 +1437,8 @@ function loginsFor(origin) {
 }
 async function offerSave(t, origin, m) {
   const host = siteKey(origin);
-  if (!host || t.priv || store.neverSave.includes(host) || !m.password || !safeStorage.isEncryptionAvailable()) return;
-  const same = store.logins.find((l) => siteKey(l.origin) === host && l.username === m.username);
+  if (!host || !boundaries.originOf(origin)||t.priv || vaultReadFailed||store.neverSave.includes(host) || !m.password || !safeStorage.isEncryptionAvailable()) return;
+  const same = store.logins.find((l) => boundaries.sameOrigin(origin,l.origin) && l.username === m.username);
   if (same) {
     try {
       if (safeStorage.decryptString(Buffer.from(same.secret, "base64")) === m.password) return;
@@ -1477,9 +1482,11 @@ app.whenReady().then(async () => {
   // permissions, media discovery and downloads, the same for the normal and the private session
   const setupSession = (s) => {
   s.setSpellCheckerLanguages(["pl", "en-US"]);
-  s.setPermissionCheckHandler((wc, permission, origin) =>
-    permission === "fullscreen" ? !!wc && wcTab(wc.id) === tab() : permissions.has(permission + "|" + origin),
-  );
+  s.setPermissionCheckHandler((wc, permission, origin) => {
+      const t=wcTab(wc?.id);if(!t||wc.session!==s)return false;
+      if(permission==="fullscreen")return t===tab();
+      const key=boundaries.permissionKey(t.priv,t.id,permission,origin);return key!==null&&permissions.has(key);
+    });
   s.setPermissionRequestHandler(async (wc, permission, callback, details) => {
     const t = wcTab(wc?.id);
     if (permission === "fullscreen") {
@@ -1487,7 +1494,7 @@ app.whenReady().then(async () => {
       return;
     }
     // push notifications are refused without asking: no "Allow notifications?" prompts
-    if (!t || !["media", "geolocation", "clipboard-sanitized-write"].includes(permission)) {
+    if (!t || wc.session!==s || !["media", "geolocation", "clipboard-sanitized-write"].includes(permission)) {
       callback(false);
       return;
     }
@@ -1497,7 +1504,9 @@ app.whenReady().then(async () => {
     }
     const labels = { media: tr("kamerę lub mikrofon"), geolocation: tr("lokalizację") };
     try {
-      const origin = new URL(details.requestingUrl || t.url).origin;
+      const origin=boundaries.originOf(details.requestingUrl||t.url),page=t.url;
+      const key=boundaries.permissionKey(t.priv,t.id,permission,origin);
+      if(!key||t!==tab()){callback(false);return;}
       const result = await dialog.showMessageBox(win, {
         type: "question",
         buttons: [tr("Odmów"), tr("Zezwól teraz")],
@@ -1507,8 +1516,9 @@ app.whenReady().then(async () => {
         message: origin,
         detail: tr("Strona prosi o ") + labels[permission] + ".",
       });
-      if (result.response === 1) permissions.add(permission + "|" + origin);
-      callback(result.response === 1);
+      const allowed=result.response===1&&tab()===t&&tabs.get(t.id)===t&&t.url===page&&!wc.isDestroyed();
+      if(allowed)permissions.add(key);
+      callback(allowed);
     } catch {
       callback(false);
     }
@@ -1683,11 +1693,13 @@ app.whenReady().then(async () => {
   // saved logins: answers only for the asking frame's own origin, never for private tabs
   ipcMain.handle("myhrome:logins-for", (e) => {
     const t = wcTab(e.sender.id);
-    return !t || t.priv ? [] : loginsFor(e.senderFrame?.origin || "");
+    const origin=e.senderFrame?.origin,url=e.senderFrame?.url;
+    return !t||t.priv||!boundaries.sameOrigin(origin,url)?[]:loginsFor(origin);
   });
   ipcMain.on("myhrome:login-submit", (e, m) => {
     const t = wcTab(e.sender.id);
-    if (t && m && typeof m.password === "string") offerSave(t, e.senderFrame?.origin || "", { username: String(m.username || ""), password: m.password.slice(0, 1000) });
+    const origin=e.senderFrame?.origin,url=e.senderFrame?.url;
+    if(t&&t===tab()&&!t.priv&&boundaries.sameOrigin(origin,url)&&m&&typeof m.password==="string"&&typeof m.username==="string")void offerSave(t,origin,{username:m.username.slice(0,300),password:m.password.slice(0,1000)}).catch(()=>{});
   });
   // pictures: save, copy (fetched with the page's cookies and referrer), open in a new tab
   ipcMain.handle("myhrome:save-image", (e, m) => {
@@ -1708,15 +1720,17 @@ app.whenReady().then(async () => {
     if (bytes.length > 40 * 1024 * 1024) throw Error(tr("Obraz jest zbyt duży."));
     return "data:" + type + ";base64," + bytes.toString("base64");
   });
-  ipcMain.handle("myhrome:clip-image", (_e, png) => {
+  ipcMain.handle("myhrome:clip-image", (e, png) => {
+    guest(e);
+    if(typeof png!=="string"||!png.startsWith("data:image/png;base64,")||png.length>60*1024*1024)throw Error(tr("Obraz jest zbyt duży."));
     const { nativeImage } = require("electron");
-    const img = nativeImage.createFromDataURL(String(png || ""));
+    const img = nativeImage.createFromDataURL(png);
     if (img.isEmpty()) throw Error(tr("Nie udało się skopiować obrazu."));
     clipboard.writeImage(img);
   });
   ipcMain.on("myhrome:open-tab", (e, url) => {
     const t = wcTab(e.sender.id);
-    if (httpURL(url) && tabs.size < 32) newTab(url, { priv: !!t?.priv });
+    if(t&&t===tab()&&httpURL(e.senderFrame?.url)&&httpURL(url)&&tabs.size<32)newTab(url,{priv:t.priv});
   });
   ipcMain.on("myhrome:tap-guard", (e, on) => {
     const t = wcTab(e.sender.id);
@@ -1925,11 +1939,11 @@ ipcMain.on("myhrome:sync-state", (e, m) => {
 });
 ipcMain.handle("myhrome:note-load", (e) => {
   const t = wcTab(e.sender.id);
-  return t?.note ? store.notes[t.note] || "" : "";
+  return boundaries.isNoteFrame(t?.note,e.senderFrame?.url,e.senderFrame===e.sender.mainFrame)?store.notes[t.note]||"":"";
 });
 ipcMain.on("myhrome:note-save", (e, html, title) => {
   const t = wcTab(e.sender.id);
-  if (!t?.note || typeof html !== "string" || html.length > 40 * 1024 * 1024) return;
+  if(!boundaries.isNoteFrame(t?.note,e.senderFrame?.url,e.senderFrame===e.sender.mainFrame)||typeof html!=="string"||html.length>40*1024*1024)return;
   store.notes[t.note] = html;
   if (title) t.title = String(title).slice(0, 180);
   save();
@@ -1940,7 +1954,7 @@ ipcMain.on("myhrome:note-save", (e, html, title) => {
 // a picture pasted into a note by its address: fetched through the page session, scaled to 1600 px, kept as JPEG
 ipcMain.handle("myhrome:note-image", async (e, url) => {
   const t = wcTab(e.sender.id);
-  if (!t?.note || !httpURL(url)) return null;
+  if(!boundaries.isNoteFrame(t?.note,e.senderFrame?.url,e.senderFrame===e.sender.mainFrame)||!httpURL(url))return null;
   try {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 20000);

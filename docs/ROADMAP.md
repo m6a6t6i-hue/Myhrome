@@ -6,7 +6,8 @@ Every phase must pass APK/EXE build, existing tests and platform smoke tests bef
 - 0.4.1: bookmark folder labels and edit/move; explicit HTTPS password CSV import with OS-authenticated encrypted storage, no overwrite by default. Flat HTML interchange still applies.
 - 0.4.2: nested bookmark HTML interchange (folder paths), Chrome Takeout/Myhrome JSON history import and export, without overwriting existing entries.
 - 0.4.3: encrypted local form profile, OS authentication and explicit per-site fill of visible empty standard autocomplete text fields on HTTPS; top frame only, no payment or password fields, no automatic submission.
-- 0.5: security audit (Electron IPC/preload boundaries, origin and frame validation, certificate handling, malicious URL/file reputation, private session cleanup, signed updates), verify platform passkeys/WebAuthn with actual sites.
+- 0.5.0: private child tabs retain privacy; isolate permission decisions by origin and private tab; restrict desktop credential and note IPC to origin/frame; guard against overwriting unreadable desktop vault.
+- 0.5.x: remaining security audit, phishing/malicious URL and file reputation, certificate handling, private session cleanup, signed updates, verify platform passkeys/WebAuthn with actual sites.
 - 0.6: authenticated, encrypted device pairing and opt-in sync of selected categories; encrypted backup and recovery; no private data; conflict handling.
 - 0.7: sleeping tabs, session restoration and memory/battery benchmarks; never suspend active downloads/media or dirty forms.
 - 0.8: profiles, PiP, tab groups/pinning, PDF viewer, PWA support, DNS over HTTPS where platform permits, constrained extension compatibility after security review.
