@@ -9,4 +9,4 @@ function suppress(list,url){const key=hash(url);if(!key||list.includes(key))retu
 function restore(list,url){const key=hash(url);return list.filter(x=>x!==key);}
 function merge(store,payload,deleted){if(!Array.isArray(deleted)||deleted.length>CAP||deleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))throw Error("Invalid suppression list");if(payload?.t!=="library-data"||!Array.isArray(payload.bookmarks)||payload.bookmarks.length>1000||Object.hasOwn(payload,"history")||Buffer.byteLength(JSON.stringify(payload))>4*1024*1024)throw Error("Invalid auto data");const blocked=new Set(deleted);return library.merge(store,{t:"library-data",bookmarks:payload.bookmarks.filter(x=>!blocked.has(hash(x?.url)))},scope);}
 function choose(devices,pairs,me,offset){const ids=new Set(pairs.filter(p=>pairing.allows(p,scope)).map(p=>p.id));const found=devices.filter(d=>ids.has(d.id)&&me<d.id).sort((a,b)=>a.id.localeCompare(b.id));return found.length?found[offset%found.length]:null;}
-module.exports={KIND,scope,CAP,valid,allowed,suppress,restore,merge,choose};
+module.exports={KIND,scope,CAP,valid,allowed,hash,suppress,restore,merge,choose};

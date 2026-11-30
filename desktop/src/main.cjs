@@ -44,6 +44,7 @@ const librarySync=require("./library-sync.cjs");
 const pairing=require("./pairing.cjs");
 const autoSync=require("./auto-sync.cjs");
 const autoHistory=require("./auto-history.cjs");
+const settingsTransfer=require("./settings-transfer.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
 const passwordImport = require("./password-import.cjs");
@@ -1056,6 +1057,8 @@ async function command(event, cmd, arg) {
       return sendLibrary();
     case "library-pairs":
       return managePairs();
+    case "settings-transfer":
+      return sendSettings();
     case "library-auto-history": {
       if(arg!==true){store.autoHistory=false;saveNow();push();break;}
       if(vaultReadFailed||store.autoHistoryUnsafe||!safeStorage.isEncryptionAvailable())throw Error(tr("Automatyczna synchronizacja niedostępna."));
@@ -1944,6 +1947,22 @@ function receiveLibrary(link,offer){
   try{const merged=librarySync.merge(store,msg,c);if(!safeStorage.isEncryptionAvailable())throw Error();store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error();}push();if(offer.kind===pairing.PAIR)pairStore().put(link.peer,link.pairSecret(),c);link.send({t:"library-ack",added:merged.added,paired:offer.kind===pairing.PAIR});status(tr("Synchronizacja zakończona. Dodano: ")+merged.added);}catch{link.send({t:"library-error"});}finally{clearTimeout(timer);link.close();}
  });
 }
+function settingsReady(){return !!win&&!win.isDestroyed()&&win.isVisible()&&!win.isMinimized()&&!tab()?.priv&&!vaultReadFailed&&safeStorage.isEncryptionAvailable();}
+function settingsDescription(p){return tr("Motyw")+": "+tr({system:"Jak w systemie",light:"Jasny",dark:"Ciemny"}[p.theme])+"\n"+tr("Wyszukiwarka")+": "+p.engine+"\n"+tr("Animacje")+": "+tr(p.lowMotion?"Wyłączone":"Włączone");}
+async function verifySettings(peer,code,receive){if(!settingsReady())return false;const r=await dialog.showMessageBox(win,{type:"question",title:tr("Przenieś ustawienia"),message:code,detail:(receive?tr("Odbierz dane od "):tr("Wyślij dane do "))+String(peer.name||"Myhrome").slice(0,60)+"\n"+tr("Porównaj kod na obu urządzeniach. Potwierdź tylko, jeśli jest identyczny."),buttons:[tr("Anuluj"),tr("Kod jest zgodny")],defaultId:0,cancelId:0,noLink:true});return r.response===1&&settingsReady();}
+async function sendSettings(){if(libraryBusy||!settingsReady())return;libraryBusy=true;let link;try{
+ const data=settingsTransfer.payload(store,ENGINES);
+ const devices=(await syncHub().scan()).slice(0,30);if(!settingsReady())return;
+ if(!devices.length){status(tr("Nie znaleziono. Otwórz Myhrome na drugim urządzeniu w tej samej sieci Wi-Fi."));return;}
+ const r=await dialog.showMessageBox(win,{type:"question",title:tr("Przenieś ustawienia"),message:tr("Wybierz urządzenie"),detail:settingsDescription(data),buttons:[tr("Anuluj"),...devices.map(d=>String(d.name).slice(0,60)+" · "+d.platform)],defaultId:0,cancelId:0,noLink:true});if(!r.response||!settingsReady())return;
+ const d=devices[r.response-1];link=await syncHub().offer(d,{kind:settingsTransfer.KIND},l=>l.peer.id===d.id&&verifySettings(l.peer,l.verificationCode(),false));if(!settingsReady()||link.closed)return;
+ await new Promise((resolve,reject)=>{let done=false;const finish=e=>{if(done)return;done=true;clearTimeout(timer);e?reject(e):resolve();};const timer=setTimeout(()=>finish(Error("timeout")),60000);link.on("message",msg=>{if(msg.link!==link.id)return;if(msg.t==="settings-ack")finish();else if(msg.t==="settings-reject")finish(Error("rejected"));});link.once("close",()=>finish(Error("closed")));if(link.closed)finish(Error("closed"));else link.send({t:"settings-data",data});});
+ status(tr("Ustawienia przeniesione"));
+ }catch{status(tr("Nie udało się przenieść ustawień."));}finally{link?.close();libraryBusy=false;}}
+function receiveSettings(link){if(!settingsReady()||link.closed){link.close();libraryBusy=false;return;}let received=false;const timer=setTimeout(()=>link.close(),60000);link.once("close",()=>{clearTimeout(timer);libraryBusy=false;});
+ link.on("message",async msg=>{if(received||msg.link!==link.id)return;received=true;try{if(msg.t!=="settings-data"||!settingsReady()||JSON.stringify(msg.data).length>1024)throw Error();const p=settingsTransfer.validate(msg.data),next=settingsTransfer.apply(p,ENGINES);const r=await dialog.showMessageBox(win,{type:"question",title:tr("Zastosować ustawienia?"),message:settingsDescription(p),detail:tr("Pozostałe ustawienia pozostaną bez zmian."),buttons:[tr("Anuluj"),tr("Zastosuj")],defaultId:0,cancelId:0,noLink:true});
+ if(r.response!==1||link.closed||!settingsReady())throw Error();const old={theme:store.theme,engine:store.engine,lowMotion:store.lowMotion};Object.assign(store,next);if(!saveNow()){Object.assign(store,old);throw Error();}nativeTheme.themeSource=store.theme;push();link.send({t:"settings-ack"});status(tr("Ustawienia przeniesione"));
+ }catch{link.send({t:"settings-reject"});}finally{link.close();}});}
 function syncHub() {
   if (hub) return hub;
   hub = createSync({
@@ -1953,6 +1972,7 @@ function syncHub() {
     log: (...a) => console.warn(...a),
     onOffer: async (offer, peer, link) => {
       if (!win || win.isDestroyed()) return false;
+      if(offer.kind===settingsTransfer.KIND){if(libraryBusy||!settingsReady())return false;libraryBusy=true;let ok=false;try{ok=await verifySettings(peer,link.verificationCode(),true);return ok&&!link.closed;}finally{if(!ok||link.closed)libraryBusy=false;}}
       if(autoSync.valid(offer)||autoHistory.valid(offer)){if(libraryBusy||!autoAllowed(peer,offer))return false;libraryBusy=true;return true;}
       if(librarySync.isLibrary(offer.kind)){const c=librarySync.categories(offer);if(!c||!pairing.validId(peer.id)||libraryBusy||vaultReadFailed||!safeStorage.isEncryptionAvailable())return false;libraryBusy=true;let ok=false;try{ok=offer.kind===pairing.TRUSTED?pairing.allows(pairStore().get(peer.id),c):await verifyLibrary(peer,link.verificationCode(),{...c,kind:offer.kind},true);return ok&&!link.closed;}finally{if(!ok||link.closed)libraryBusy=false;}}
       if(offer.kind!=="web"&&offer.kind!=="note")return false;
@@ -1973,6 +1993,7 @@ function syncHub() {
       return r.response === 0;
     },
     onLink: (link, offer) => {
+      if(offer.kind===settingsTransfer.KIND){receiveSettings(link);return;}
       if(autoSync.valid(offer)||autoHistory.valid(offer)){receiveAuto(link,offer);return;}
       if(librarySync.isLibrary(offer.kind)){receiveLibrary(link,offer);return;}
       let t;

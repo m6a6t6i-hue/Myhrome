@@ -1,0 +1,3 @@
+# Settings transfer 0.6.4
+
+One-way, explicit LAN transfer of theme, search engine by allowlisted name, and reduced motion. Verify the code on both devices every time, including previously paired devices; the receiver previews the values and must select Apply. No security settings, cookies, credentials, history, pair secrets, language, or platform-specific settings. No background transfer or deletion. Test both directions on physical devices, cancellation, disconnect, invalid settings, existing tab sync, theme changes and address cancellation. Encrypted portable backup remains a separate milestone. Unit tests validate the payload and engine mapping; device testing pending.

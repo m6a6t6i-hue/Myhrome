@@ -593,6 +593,7 @@ function renderSettings(body) {
   row(safe,tr("Dane formularzy"),null,"›",()=>cmd("panel","form-profile"));
   row(safe,tr("Myhrome Sync"),null,"›",()=>cmd("library-sync"));
   row(safe,tr("Sparowane urządzenia"),null,"›",()=>cmd("library-pairs"));
+  row(safe,tr("Przenieś ustawienia"),null,"›",()=>cmd("settings-transfer"));
   toggle(safe,tr("Automatyczna synchronizacja zakładek"),null,!!state.autoSync,on=>cmd("library-auto",on));
   toggle(safe,tr("Automatyczna synchronizacja historii"),null,!!state.autoHistory,on=>cmd("library-auto-history",on));
   row(safe,tr("Ochrona przed phishingiem"),null,"›",async()=>{const info=await cmd("threat-info");if(!info)return;const stateText=info.count?tr("Adresy na liście: ")+info.count+" · "+new Date(info.updated).toLocaleDateString():info.running?tr("Aktualizuję listę zagrożeń…"):tr("Lista zagrożeń niedostępna");if(confirm(stateText+"\n"+tr("Sprawdź listę zagrożeń")))await cmd("threat-refresh");});

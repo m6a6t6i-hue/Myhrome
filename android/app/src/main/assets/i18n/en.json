@@ -680,5 +680,12 @@
  "Włącz": "Enable",
  "Automatyczna synchronizacja historii": "Automatic history sync",
  "Udostępniaj nowe wizyty zaufanym urządzeniom. Włącz na obu urządzeniach.": "Share new visits with trusted devices. Enable on both devices.",
- "Tylko wizyty od momentu włączenia. Wyczyszczenie historii wyłącza synchronizację. Hasła nie są wysyłane.": "Only visits since enabling. Clearing history disables sync. Passwords are not sent."
+ "Tylko wizyty od momentu włączenia. Wyczyszczenie historii wyłącza synchronizację. Hasła nie są wysyłane.": "Only visits since enabling. Clearing history disables sync. Passwords are not sent.",
+ "Przenieś ustawienia": "Transfer settings",
+ "Zastosować ustawienia?": "Apply settings?",
+ "Pozostałe ustawienia pozostaną bez zmian.": "Other settings will remain unchanged.",
+ "Ustawienia przeniesione": "Settings transferred",
+ "Nie udało się przenieść ustawień.": "Could not transfer settings.",
+ "Zastosuj": "Apply",
+ "Włączone": "On"
 }
