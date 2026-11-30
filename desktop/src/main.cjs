@@ -1916,7 +1916,7 @@ app.whenReady().then(async () => {
         if (filtersReady) code += "\n" + shared.scriptletBundle(filters.scripts(url, page));
       }
     } catch {}
-    e.returnValue = { code };
+    e.returnValue = { code, lang: LANG };
   });
   ipcMain.handle("myhrome:site-protection", (e) => {
     const c = frameContext(e);

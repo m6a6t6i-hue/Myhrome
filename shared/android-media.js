@@ -3,7 +3,7 @@
 import { installPlayer } from './player.js';
 import { startReader } from './reader.cjs';
 import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
-import { tr } from './i18n.cjs';
+import { tr, setLang } from './i18n.cjs';
 import { startTabSync } from './tab-sync.cjs';
 import { fillForm } from '../desktop/src/form-fill.cjs';
 
@@ -117,6 +117,7 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
   }
   const tabSync = startTabSync({ send: (m) => port.postMessage({ type: 'sync-state', ...m }) });
   port.onMessage.addListener((message) => {
+    if(message?.type==='ui-language'&&['pl','en'].includes(message.lang)){setLang(message.lang);return;}
     tabSync.message(message);
     if (message?.type === 'levels' && levelWait) {
       levelWait(message);
@@ -151,5 +152,6 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
     },
     { once: true },
   );
+  port.postMessage({type:'ui-language'});
   scan();
 })();

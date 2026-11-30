@@ -872,5 +872,18 @@
   "Nie można uruchomić instalatora. Otwórz APK w folderze Pobrane / Myhrome.": "Could not launch the installer. Open the APK in Downloads / Myhrome.",
   "Ustaw A": "Set A",
   "Ustaw B": "Set B",
-  "Formularze": "Forms"
+  "Formularze": "Forms",
+  "Jasność": "Brightness",
+  "Wyłącz": "Off",
+  "Start": "Home",
+  "Menu": "Menu",
+  "Nie udało się otworzyć pliku.": "Could not open the file.",
+  "Nie można otworzyć pliku.": "Cannot open the file.",
+  "Wideo": "Video",
+  "Wznawianie pobierania": "Resuming download",
+  "Segment ": "Segment ",
+  "Nie udało się otworzyć pobierania.": "Could not open the download.",
+  "aktywna": "active",
+  "Cookies: automatycznie": "Cookies: automatic",
+  "historii": "history"
 }

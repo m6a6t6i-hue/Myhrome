@@ -9,6 +9,7 @@ const { startFullscreenControls } = require('./fs-controls.cjs');
 const { startLogins } = require('./logins.cjs');
 const { startReader } = require('./reader.cjs');
 const { startTabSync } = require('./tab-sync.cjs');
+const { setLang } = require('./i18n.cjs');
 
 
 // Turns image bytes (data URL) into a PNG data URL through a canvas.
@@ -29,6 +30,7 @@ const web = /^https?:$/.test(location.protocol);
 if (web) {
   try {
     const start = ipcRenderer.sendSync('myhrome:frame-start', location.href);
+    if(start&&['pl','en'].includes(start.lang))setLang(start.lang);
     if (start && typeof start.code === 'string' && start.code) webFrame.executeJavaScript(start.code).catch(() => {});
   } catch {}
 }

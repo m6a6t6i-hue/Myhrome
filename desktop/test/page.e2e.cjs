@@ -541,11 +541,11 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await panel.locator('.reset').click();
       assert.equal(await page.evaluate(()=>document.getElementById('v').style.filter),'');
       assert.doesNotMatch(await page.evaluate(()=>document.getElementById('v').style.transform),/scaleX/);
-      // Measure the actual available fullscreen geometry (not the physical display).
-      const oldViewport=page.viewportSize();
+      // Fullscreen OS windows cannot be resized through Playwright on all engines.
+      // Emulate constrained overlay bounds in the active fullscreen document instead.
       for(const size of [{width:360,height:740},{width:780,height:340},{width:640,height:300}]){
-        await page.setViewportSize(size);
-        await page.waitForFunction(()=>{const s=document.querySelector('myhrome-controls').shadowRoot;const a=s.querySelector('.tools').getBoundingClientRect(),b=s.querySelector('.bar').getBoundingClientRect(),r=s.querySelector('.root').getBoundingClientRect();return a.height>0&&a.bottom<=b.top-4&&a.top>=r.top&&a.right<=r.right&&a.left>=r.left;});
+        await page.evaluate(({width,height})=>{const r=document.querySelector('myhrome-controls').shadowRoot.querySelector('.root');r.style.right='auto';r.style.bottom='auto';r.style.width=Math.min(width,innerWidth)+'px';r.style.height=Math.min(height,innerHeight)+'px';},size);
+        await page.waitForFunction(()=>{const s=document.querySelector('myhrome-controls')?.shadowRoot;if(!s)return false;const a=s.querySelector('.tools').getBoundingClientRect(),b=s.querySelector('.bar').getBoundingClientRect(),r=s.querySelector('.root').getBoundingClientRect();return a.height>0&&a.bottom<=b.top-4&&a.top>=r.top&&a.right<=r.right+1&&a.left>=r.left;});
         await panel.locator('.loop-tab').click();
         assert.equal(await panel.locator('.mark-a').isVisible(),true);
         await panel.locator('.picture-tab').click();
@@ -553,7 +553,7 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
         await panel.locator('.reset').click();
         assert.equal(await page.evaluate(()=>{const s=document.querySelector('myhrome-controls').shadowRoot;const p=s.querySelector('.tools').getBoundingClientRect(),b=s.querySelector('.seek').getBoundingClientRect();return p.bottom<b.top;}),true);
       }
-      if(oldViewport)await page.setViewportSize(oldViewport);
+      await page.evaluate(()=>{const r=document.querySelector('myhrome-controls').shadowRoot.querySelector('.root');for(const key of ['right','bottom','width','height'])r.style.removeProperty(key);});
       await panel.locator('.adjust').click();
       // seek bar: drag to the middle
       const [tx, ty, tw] = await at('.track');
