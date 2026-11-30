@@ -143,7 +143,8 @@ jobs:
         run: |
           SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
           yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platforms;android-37" "build-tools;36.0.0"
+          "$SDKM" --list_installed | grep -E "platforms;android-37\\.|build-tools;36.0.0" || true
+          "$SDKM" "platforms;android-37.0" "build-tools;36.0.0" || echo "AGP will resolve SDK components, as in the passing ARM64 build"
           cd desktop && npm ci --no-audit --no-fund && cd ..
           node tools/prepare-assets.cjs
           cd android && gradle assembleDebug -PmyhromeAbi=x86_64 --no-daemon
