@@ -648,5 +648,9 @@
  "Sprawdź listę zagrożeń": "Check threat list",
  "Uwaga: plik wykonywalny": "Warning: executable file",
  "Zapisz tylko z zaufanego źródła.": "Save only from a trusted source.",
- "Uwaga: plik wykonywalny. Zapisz tylko z zaufanego źródła.": "Warning: executable file. Save only from a trusted source."
+ "Uwaga: plik wykonywalny. Zapisz tylko z zaufanego źródła.": "Warning: executable file. Save only from a trusted source.",
+ "Nie można potwierdzić bezpieczeństwa połączenia TLS. Myhrome nie otworzył tej strony.": "The TLS connection could not be verified. Myhrome did not open this page.",
+ "Klucz dostępu": "Passkey",
+ "Wybierz klucz dostępu": "Choose a passkey",
+ "Domena klucza: ": "Relying party: "
 }

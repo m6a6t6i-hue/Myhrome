@@ -1,0 +1,10 @@
+# Passkeys and TLS 0.5.2
+
+- Android: GeckoRuntime.ActivityDelegate launches the engine-provided FIDO2 PendingIntent. Only one request in flight per Activity; unique request codes within the process, matching result only, cancel on destruction. Refuse requests while locked, inactive or non-HTTPS. Verify selected tab, session and URL again on return. GeckoView retains responsibility for RP/origin validation and authenticator communication. Google Play services/platform support depends on the device.
+- Windows: Electron 45.5's native WebAuthn support is retained. The select-webauthn-account event now asks the user to select among discoverable credentials, with cancel as default; exact active top frame, HTTPS, same session and URL must still match. No custom key storage or automatic selection. Native system authenticator dialogs remain under the engine/OS.
+- Windows: certificate and selected TLS failures take precedence over HTTPS upgrade fallback; never offer HTTP fallback for those errors. Ordinary connection failures retain existing behavior. Android already rejects security-category load errors using GeckoView.
+- OS credentials are not part of Myhrome password storage or sync; private browsing does not erase OS-managed passkeys.
+
+Device acceptance (not covered by unit tests): use a disposable account on a trusted WebAuthn test site, create and sign in with platform credentials on Windows Hello and Android; test a roaming FIDO2 key where available, multi-account selection, cancellation, navigation/tab changes, background/foreground, activity recreation. Verify origin rejection and invalid/expired/self-signed certificates on a controlled fixture. Retest ordinary HTTPS/HTTP, media, downloads, address-bar X and passwords. CI unit tests cover account formatting, HTTPS restrictions and error categorization only.
+
+References: https://mozilla.github.io/geckoview/javadoc/mozilla-central/org/mozilla/geckoview/GeckoRuntime.ActivityDelegate.html ; https://www.electronjs.org/docs/latest/api/session#event-select-webauthn-account .

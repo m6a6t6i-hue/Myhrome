@@ -38,6 +38,7 @@ const { tr } = require("./i18n.cjs");
 const bookmarkIO = require("./bookmark-io.cjs");
 const historyIO = require("./history-io.cjs");
 const boundaries=require("./security-boundaries.cjs");
+const webAuthnPolicy=require("./webauthn-policy.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
 const passwordImport = require("./password-import.cjs");
@@ -545,6 +546,7 @@ function newTab(url, opts = {}) {
   });
   wc.on("did-fail-load", (_e, code, desc, url, main) => {
     if(main&&t.threatBlocked===url){t.error=tr("Zablokowano zgłoszony adres phishingowy.");layout();push();return;}
+    if(main&&webAuthnPolicy.tlsFailure(code)){t.upgraded=null;t.insecure="";t.error=tr("Nie można potwierdzić bezpieczeństwa połączenia TLS. Myhrome nie otworzył tej strony.");layout();push();return;}
     if (main && code !== -3 && t.upgraded) {
       let host = "";
       try {
@@ -1489,6 +1491,21 @@ app.whenReady().then(async () => {
   permissionsRef = permissions;
   // permissions, media discovery and downloads, the same for the normal and the private session
   const setupSession = (s) => {
+  let choosingPasskey=false;
+  s.on("select-webauthn-account",async (_event,details,callback)=>{
+    let selected,owns=false;
+    try{
+      const t=tab(),frame=details?.frame;
+      if(choosingPasskey||!t||!win||win.isDestroyed()||t.wc.isDestroyed()||t.wc.session!==s||!frame||frame.detached||frame!==t.wc.mainFrame)return;
+      const url=frame.url,origin=boundaries.originOf(url),accounts=webAuthnPolicy.accountsFor(details,url);
+      if(!origin||!accounts.length)return;
+      choosingPasskey=true;owns=true;
+      const buttons=[tr("Anuluj"),...accounts.map((a,i)=>`${i+1}. ${a.label||tr("Klucz dostępu")}`)];
+      const rp=webAuthnPolicy.plainLabel(details.relyingPartyId);
+      const answer=await dialog.showMessageBox(win,{type:"question",title:tr("Wybierz klucz dostępu"),message:origin,detail:rp?tr("Domena klucza: ")+rp:"",buttons,defaultId:0,cancelId:0,noLink:true});
+      if(answer.response>0&&tab()===t&&!t.wc.isDestroyed()&&!frame.detached&&frame===t.wc.mainFrame&&frame.url===url)selected=accounts[answer.response-1]?.id;
+    }catch{}finally{if(owns)choosingPasskey=false;try{callback(selected);}catch{}}
+  });
   s.setSpellCheckerLanguages(["pl", "en-US"]);
   s.setPermissionCheckHandler((wc, permission, origin) => {
       const t=wcTab(wc?.id);if(!t||wc.session!==s)return false;
