@@ -585,6 +585,8 @@ function renderSettings(body) {
   choice(look, tr("Motyw"), [["system", tr("Jak w systemie")], ["light", tr("Jasny")], ["dark", tr("Ciemny")]], state.theme, (v) => cmd("set", { key: "theme", value: v }));
   choice(look, tr("Język"), [["system", tr("Jak w systemie")], ["pl", "Polski"], ["en", "English"]], state.lang || "system", (v) => cmd("set", { key: "lang", value: v }));
   toggle(look, tr("Animacje"), tr("Przejścia między kartami i panelami"), !state.lowMotion, (on) => cmd("set", { key: "lowMotion", value: !on }));
+  const perf=group(body,tr("Wydajność"));
+  toggle(perf,tr("Oszczędzanie pamięci"),tr("Usuwa nieużywane podglądy, nie zamyka stron"),state.memorySaver!==false,on=>cmd("set",{key:"memorySaver",value:on}));
   const search = group(body, tr("Wyszukiwanie"));
   choice(search, tr("Wyszukiwarka"), state.engines.map((n, i) => [i, n]), state.engine, (v) => cmd("set", { key: "engine", value: Number(v) }));
   const safe = group(body, tr("Prywatność i ochrona"));
@@ -662,7 +664,7 @@ async function renderAbout(body) {
       row(prog, tr("Silnik"), null, "Chromium " + a.chrome.split(".")[0] + " · Electron " + a.electron.split(".")[0]);
       row(prog, tr("Ochrona"), null, tr("filtry z ") + when(a.filters));
       row(prog, "System", null, a.os);
-      for (const k of [tr("Otwarte karty"), tr("Pamięć przeglądarki"), tr("Pamięć komputera"), tr("Dane na dysku"), tr("Działa od"),tr("Karty oczekujące na wczytanie"),tr("CPU przeglądarki"),tr("Start interfejsu"),tr("Gotowość ochrony"),tr("Pierwsze załadowanie strony")]) cells[k] = row(live, k, null, "").querySelector(".v");
+      for (const k of [tr("Otwarte karty"), tr("Pamięć przeglądarki"), tr("Pamięć podglądów"), tr("Pamięć komputera"), tr("Dane na dysku"), tr("Działa od"),tr("Karty oczekujące na wczytanie"),tr("CPU przeglądarki"),tr("Start interfejsu"),tr("Gotowość ochrony"),tr("Pierwsze załadowanie strony")]) cells[k] = row(live, k, null, "").querySelector(".v");
       row(live,tr("Kopiuj diagnostykę"),null,"›",()=>cmd("performance-copy"));
       for (const k of [tr("Zakładki"), tr("Historia"), tr("Pobrane"), tr("Hasła")]) cells[k] = row(mine, k, null, "").querySelector(".v");
     }
@@ -673,6 +675,7 @@ async function renderAbout(body) {
     cells[tr("Działa od")].textContent = duration(a.uptime);
     const p=a.performance||{},ph=p.startup||{},ms=v=>Number.isFinite(v)?(v/1000).toFixed(2)+" s":"—";
     cells[tr("Karty oczekujące na wczytanie")].textContent=p.deferredTabs??"—";
+    cells[tr("Pamięć podglądów")].textContent=mb(p.previewBytesEstimate||0);
     cells[tr("CPU przeglądarki")].textContent=p.cpuPercent==null?"—":p.cpuPercent.toFixed(1)+"%";
     cells[tr("Start interfejsu")].textContent=ms(ph.uiReady);
     cells[tr("Gotowość ochrony")].textContent=ms(ph.protectionReady);

@@ -1,0 +1,4 @@
+const test=require("node:test"),assert=require("node:assert/strict"),p=require("../src/preview-cache.cjs");
+test("old and private previews are evicted while active preview survives",()=>{const now=400000,ts=[{id:1,shot:"a",previewAt:0},{id:2,shot:"b",previewAt:0},{id:3,shot:"c",priv:true,previewAt:now},{id:4,shot:"d",previewAt:now}];assert.deepEqual(p.plan(ts,1,now,100).map(t=>t.id),[3,2]);assert.equal(ts[1].shot,"b");});
+test("budget evicts oldest inactive cache entries, not live page state",()=>{const ts=[{id:1,shot:"1234",previewAt:10,form:"unsaved",sync:true},{id:2,shot:"1234",previewAt:20,playing:true},{id:3,shot:"1234",previewAt:30}];assert.deepEqual(p.plan(ts,3,40,16).map(t=>t.id),[1]);assert.equal(ts[0].form,"unsaved");assert.equal(ts[1].playing,true);assert.equal(p.bytes(ts[2]),8);});
+test("active preview may exceed budget without discarding it",()=>{assert.deepEqual(p.plan([{id:1,shot:"1234"}],1,100,1),[]);});

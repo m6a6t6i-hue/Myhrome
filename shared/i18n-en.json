@@ -791,5 +791,9 @@
   "Pierwszy render strony": "First contentful paint",
   "Kopiuj diagnostykę": "Copy diagnostics",
   "Skopiowano diagnostykę": "Diagnostics copied",
-  "Karty oczekujące na wczytanie": "Tabs waiting to load"
+  "Karty oczekujące na wczytanie": "Tabs waiting to load",
+  "Wydajność": "Performance",
+  "Oszczędzanie pamięci": "Memory saver",
+  "Usuwa nieużywane podglądy, nie zamyka stron": "Removes unused previews, does not close pages",
+  "Pamięć podglądów": "Preview memory"
 }

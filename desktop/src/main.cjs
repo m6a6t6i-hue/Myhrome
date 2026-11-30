@@ -54,6 +54,7 @@ const deviceCenter=require("./device-center.cjs");
 const sessionState=require("./session-state.cjs"),{readImage}=require("./image-fetch.cjs");
 const performanceReport=require("./performance-report.cjs");
 const lazyRestore=require("./lazy-restore.cjs");
+const previewPolicy=require("./preview-cache.cjs");let previewReleased=0;
 const backupCrypto=require("./backup-crypto.cjs"),backupLibrary=require("./backup-library.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
 const formProfile=require("./form-profile.cjs"),{fillForm}=require("./form-fill.cjs");
@@ -152,6 +153,7 @@ function load() {
       ...sessionState.restore(s.session,Number(s.active)||0,s.notes),
       manual: Array.isArray(s.manual) ? s.manual : [],
       lowMotion: !!s.lowMotion,
+      memorySaver:s.memorySaver!==false,
       consentMode: s.consentMode === "reject" ? "reject" : "accept",
       logins: Array.isArray(s.logins) ? s.logins.filter((l) => l && typeof l.origin === "string" && typeof l.secret === "string").slice(0, 2000) : [],
       neverSave: Array.isArray(s.neverSave) ? s.neverSave.filter((x) => typeof x === "string") : [],
@@ -268,6 +270,7 @@ function emit() {
     manual: !!t?.url && store.manual.includes(new URL(t.url).hostname),
     consentMode: store.consentMode,
     lowMotion: store.lowMotion,
+    memorySaver:store.memorySaver!==false,
     ffmpeg: !!ffmpegPath(),
     passwords: store.logins.map((l) => ({ id: l.id, origin: l.origin, username: l.username })),
     theme: store.theme,
@@ -316,6 +319,7 @@ function emit() {
 function push() {
   if (!pushTimer) pushTimer = setTimeout(emit, 75);
 }
+function trimPreviews(){if(!store||store.memorySaver===false)return;for(const t of previewPolicy.plan(tabs.values(),active)){previewReleased+=previewPolicy.bytes(t);t.shot=null;}}
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
@@ -331,6 +335,7 @@ async function select(id, opts = {}) {
   const from = tab(),
     to = tabs.get(id);
   active = id;
+  if(to.shot)to.previewAt=Date.now();trimPreviews();
   const pending=lazyRestore.take(to,!restoringSession||restoreProtectionSettled);
   if(pending)navigate(to,pending);
   try {
@@ -351,7 +356,7 @@ async function select(id, opts = {}) {
   if (from && from.url && !from.error && !from.wc.isDestroyed()) {
     try {
       const img = await from.wc.capturePage();
-      if (!img.isEmpty()&&!from.priv) {const {width,height}=img.getSize(),k=Math.min(1,1280/Math.max(width,height));from.shot=fromShot="data:image/jpeg;base64,"+(k<1?img.resize({width:Math.max(1,Math.round(width*k)),height:Math.max(1,Math.round(height*k))}):img).toJPEG(78).toString("base64");}
+      if (!img.isEmpty()&&!from.priv&&tabs.get(from.id)===from&&n===blendSeq&&active===id) {const {width,height}=img.getSize(),k=Math.min(1,1280/Math.max(width,height));from.shot=fromShot="data:image/jpeg;base64,"+(k<1?img.resize({width:Math.max(1,Math.round(width*k)),height:Math.max(1,Math.round(height*k))}):img).toJPEG(78).toString("base64");from.previewAt=Date.now();trimPreviews();}
     } catch {}
   }
   if (n !== blendSeq || !win || win.isDestroyed() || active!==id || !tabs.has(id)) return;
@@ -1003,6 +1008,7 @@ async function command(event, cmd, arg) {
         nativeTheme.themeSource = value;
       } else if (key === "engine" && Number.isInteger(value) && value >= 0 && value < ENGINES.length) store.engine = value;
       else if (key === "lowMotion") store.lowMotion = !!value;
+      else if (key === "memorySaver" && typeof value==="boolean") {store.memorySaver=value;trimPreviews();}
       else if (key === "httpsOnly") store.httpsOnly = !!value;
       else if (key === "lang" && ["system", "pl", "en"].includes(value)) {
         store.lang = value;
@@ -1421,7 +1427,7 @@ async function dirSize(dir) {
   }
   return sum;
 }
-function performanceSnapshot(metrics=app.getAppMetrics()){const all=[...tabs.values()].map(t=>({priv:t.priv,sync:!!t.sync,deferred:!!t.pendingRestore,audible:!t.wc.isDestroyed()&&t.wc.isCurrentlyAudible()}));return {...performanceReport.collect(metrics,startup,all,require("node:os").availableParallelism()),version:require("../package.json").version,platform:process.platform};}
+function performanceSnapshot(metrics=app.getAppMetrics()){const all=[...tabs.values()].map(t=>({priv:t.priv,sync:!!t.sync,deferred:!!t.pendingRestore,audible:!t.wc.isDestroyed()&&t.wc.isCurrentlyAudible()}));return {...performanceReport.collect(metrics,startup,all,require("node:os").availableParallelism()),previewBytesEstimate:[...tabs.values()].reduce((n,t)=>n+previewPolicy.bytes(t),0),previewReleasedBytesEstimate:previewReleased,memorySaver:store.memorySaver!==false,version:require("../package.json").version,platform:process.platform};}
 async function about() {
   const os = require("node:os");
   const metrics = app.getAppMetrics();
@@ -1679,6 +1685,7 @@ app.whenReady().then(async () => {
     } catch {}
   }, 1500);
   const autoTimer=setInterval(()=>void autoExchange(),120000);autoTimer.unref?.();
+  const previewTimer=setInterval(trimPreviews,60000);previewTimer.unref?.();
   // an ordinary Chrome identity: no "Electron" or app name for sites to single the browser out by
   const agent = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split(".")[0]}.0.0.0 Safari/537.36`;
   app.userAgentFallback = agent;
@@ -1758,7 +1765,7 @@ app.whenReady().then(async () => {
       }
     }
     saveNow();
-    clearInterval(autoTimer);hub?.stop();
+    clearInterval(autoTimer);clearInterval(previewTimer);hub?.stop();
     recorder.abort();
     converter.stop();
     grabber.stop();
