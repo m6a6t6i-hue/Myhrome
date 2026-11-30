@@ -1,7 +1,7 @@
 name: Build APK + EXE
 on:
   push:
-    branches-ignore: ['fix/windows-live-compatibility']
+    branches-ignore: ['fix/windows-live-compatibility', 'qa/android-youtube-0914']
     paths-ignore:
       - 'docs/**'
       - 'desktop/test/**'
