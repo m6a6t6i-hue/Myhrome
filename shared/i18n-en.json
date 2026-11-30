@@ -747,5 +747,17 @@
  "Zachowaj lokalną": "Keep local",
  "Użyj wersji z urządzenia": "Use other device's version",
  "Zakładka zmieniła się. Porównaj ponownie.": "Bookmark changed. Compare again.",
- "Historia i hasła nie są wysyłane. Usunięcia pozostają lokalne. Różnice nazw i folderów możesz rozwiązać w Myhrome Sync.": "History and passwords are not shared. Deletions stay local. Review title and folder differences in Myhrome Sync."
+ "Historia i hasła nie są wysyłane. Usunięcia pozostają lokalne. Różnice nazw i folderów możesz rozwiązać w Myhrome Sync.": "History and passwords are not shared. Deletions stay local. Review title and folder differences in Myhrome Sync.",
+ "Synchronizuj teraz": "Sync now",
+ "Status urządzeń": "Device status",
+ "Ostatnio odebrano dane": "Last data received",
+ "Brak udanej synchronizacji": "No successful sync yet",
+ "Brak urządzeń z uprawnieniami do synchronizacji.": "No devices with sync permissions.",
+ "Wybierz urządzenie i dane": "Choose a device and data",
+ "Włącz synchronizację na obu urządzeniach.": "Enable sync on both devices.",
+ "Synchronizacja niedostępna lub trwa już wymiana.": "Sync unavailable or already in progress.",
+ "Nie znaleziono dostępnego urządzenia.": "No available device found.",
+ "Synchronizuję…": "Syncing…",
+ "Synchronizacja zakończona na tym urządzeniu.": "Sync completed on this device.",
+ "Nie udało się zsynchronizować. Sprawdź ustawienia na obu urządzeniach.": "Sync failed. Check settings on both devices."
 }

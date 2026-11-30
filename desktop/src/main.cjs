@@ -46,6 +46,7 @@ const pairQR=require("./pair-qr.cjs");
 const autoSync=require("./auto-sync.cjs");
 const conflictPolicy=require("./bookmark-conflicts.cjs"),bookmarkConflicts=conflictPolicy.create();
 const autoHistory=require("./auto-history.cjs");
+const syncStatus=require("./sync-status.cjs");
 const settingsTransfer=require("./settings-transfer.cjs");
 const backupCrypto=require("./backup-crypto.cjs"),backupLibrary=require("./backup-library.cjs");
 const threatProtection=require("./threat-protection.cjs");let threats;
@@ -137,6 +138,7 @@ function load() {
       window: s.window && [s.window.x, s.window.y, s.window.width, s.window.height].every(Number.isFinite) ? s.window : null,
       bookmarks: Array.isArray(s.bookmarks) ? s.bookmarks.slice(0, 1000) : [],
       bookmarkConflictDecisions:conflictPolicy.decisions(s.bookmarkConflictDecisions),
+      syncReceived:syncStatus.clean(s.syncReceived),
       autoSync: s.autoSync===true,autoSyncUnsafe:s.autoSyncUnsafe===true||(s.autoSyncDeleted!==undefined&&(!Array.isArray(s.autoSyncDeleted)||s.autoSyncDeleted.length>5000||s.autoSyncDeleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))),autoSyncDeleted:Array.isArray(s.autoSyncDeleted)?s.autoSyncDeleted.slice(0,5000):[],
       history: Array.isArray(s.history) ? s.history.slice(0, 300) : [],
       autoHistory:s.autoHistory===true&&Number.isSafeInteger(s.autoHistorySince)&&s.autoHistorySince>0,autoHistorySince:Number.isSafeInteger(s.autoHistorySince)?s.autoHistorySince:0,autoHistoryDeleted:Array.isArray(s.autoHistoryDeleted)?s.autoHistoryDeleted.slice(0,5000):[],autoHistoryUnsafe:s.autoHistoryUnsafe===true||(s.autoHistoryDeleted!==undefined&&(!Array.isArray(s.autoHistoryDeleted)||s.autoHistoryDeleted.length>5000||s.autoHistoryDeleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))),
@@ -167,7 +169,7 @@ function syncFilters() {
   for (const h of store.manual) filters.manual.add(h);
   filters.consentMode = store.consentMode;
 }
-const VAULT = ["history", "bookmarks", "autoSyncDeleted","autoHistoryDeleted","bookmarkConflictDecisions", "session", "active", "allow", "manual", "logins", "neverSave", "notes"];
+const VAULT = ["history", "bookmarks", "autoSyncDeleted","autoHistoryDeleted","bookmarkConflictDecisions","syncReceived", "session", "active", "allow", "manual", "logins", "neverSave", "notes"];
 // --- Windows Hello: passwords (and optionally the browser itself) open only after PIN, fingerprint or face
 let unlockedUntil = 0,
   helloState = "";
@@ -1060,6 +1062,10 @@ async function command(event, cmd, arg) {
       break;
     case "library-sync":
       return sendLibrary();
+    case "sync-now":
+      return chooseSyncNow();
+    case "sync-status":
+      return showSyncStatus();
     case "bookmark-conflicts":
       return reviewBookmarkConflicts();
     case "library-pairs":
@@ -1907,19 +1913,26 @@ function autoReady(){return !!win&&!win.isDestroyed()&&win.isVisible()&&!win.isM
 function autoEnabled(c){return autoHistory.valid(c)?store.autoHistory===true&&!store.autoHistoryUnsafe&&store.autoHistorySince>0&&store.autoHistorySince<=Date.now():autoSync.valid(c)&&store.autoSync===true&&!store.autoSyncUnsafe;}
 function autoAllowed(peer,offer){try{return autoEnabled(offer)&&autoReady()&&pairing.allows(pairStore().get(peer.id),offer);}catch{return false;}}
 function autoPayload(c){return autoHistory.valid(c)?autoHistory.payload(store):librarySync.payload(store,c);}
-function applyAuto(payload,c,peer){const oldB=store.bookmarks,oldH=store.history,merged=autoHistory.valid(c)?autoHistory.merge(store,payload):autoSync.merge(store,payload,store.autoSyncDeleted||[]);if(merged.added){store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error("Save failed");}push();}if(autoSync.valid(c)&&peer){bookmarkConflicts.observe(store.bookmarks,payload,store.autoSyncDeleted||[],peer,store.bookmarkConflictDecisions);push();}return merged.added;}
-async function autoExchange(){if(libraryBusy||!autoReady()||["sync","sync-center","sync-qr"].includes(panel))return;libraryBusy=true;let link;try{
- const pairs=pairStore().read(),scopes=[autoSync.scope,autoHistory.scope].filter(c=>autoEnabled(c)&&pairs.some(p=>pairing.allows(p,c)&&store.deviceId<p.id));if(!scopes.length)return;
- const devices=await syncHub().scan(),candidates=devices.flatMap(d=>scopes.filter(c=>store.deviceId<d.id&&autoAllowed(d,c)).map(scope=>({device:d,scope}))).sort((a,b)=>(a.device.id+a.scope.kind).localeCompare(b.device.id+b.scope.kind));if(!candidates.length)return;
+function recordSyncReceived(peer,c){try{const old=store.syncReceived;store.syncReceived=syncStatus.received(old,pairStore().get(peer.id),c);if(!saveNow())store.syncReceived=old;}catch{}}
+function applyAuto(payload,c,peer){const oldB=store.bookmarks,oldH=store.history,merged=autoHistory.valid(c)?autoHistory.merge(store,payload):autoSync.merge(store,payload,store.autoSyncDeleted||[]);if(merged.added){store.bookmarks=merged.bookmarks;store.history=merged.history;if(!saveNow()){store.bookmarks=oldB;store.history=oldH;throw Error("Save failed");}push();}if(autoSync.valid(c)&&peer){bookmarkConflicts.observe(store.bookmarks,payload,store.autoSyncDeleted||[],peer,store.bookmarkConflictDecisions);push();}if(peer)recordSyncReceived(peer,c);return merged.added;}
+async function autoExchange(request=null){if(libraryBusy||!autoReady()||(!request&&["sync","sync-center","sync-qr"].includes(panel))){if(request)status(tr("Synchronizacja niedostępna lub trwa już wymiana."));return;}libraryBusy=true;let link;try{
+ const eligible=syncStatus.candidates(pairStore().read(),[autoSync.scope,autoHistory.scope],autoEnabled,request,store.deviceId);if(!eligible.length){if(request)status(tr("Synchronizacja niedostępna lub trwa już wymiana."));return;}
+ const devices=await syncHub().scan(),candidates=devices.flatMap(device=>eligible.filter(x=>x.pair.id===device.id&&autoAllowed(device,x.scope)).map(x=>({device,scope:x.scope}))).sort((a,b)=>(a.device.id+a.scope.kind).localeCompare(b.device.id+b.scope.kind));if(!candidates.length){if(request)status(tr("Nie znaleziono dostępnego urządzenia."));return;}
  const {device,scope}=candidates[(autoOffset++>>>0)%candidates.length],saved=pairStore().get(device.id);
  link=await syncHub().offer(device,scope,l=>l.peer.id===device.id&&autoAllowed(l.peer,scope));
  await new Promise((resolve,reject)=>{let done=false,authorized=false;const finish=e=>{if(done)return;done=true;clearTimeout(timer);e?reject(e):resolve();};const timer=setTimeout(()=>finish(Error("timeout")),30000);
  link.on("message",msg=>{if(done||msg.link!==link.id)return;try{if(!autoAllowed(link.peer,scope))throw Error();if(!authorized){if(msg.t!=="library-auth-ok"||!pairing.verify(msg.proof,link.pairProof(saved.secret,"receiver",scope)))throw Error();authorized=true;link.send(autoPayload(scope));return;}if(msg.t!=="library-auto-return")throw Error();applyAuto(msg.data,scope,link.peer);finish();}catch(e){finish(e);}});
  link.once("close",()=>finish(Error("closed")));if(link.closed||!autoAllowed(link.peer,scope))finish(Error("closed"));else link.send({t:"library-auth",proof:link.pairProof(saved.secret,"sender",scope)});
  });
- }catch{}finally{link?.close();libraryBusy=false;}}
+ if(request)status(tr("Synchronizacja zakończona na tym urządzeniu."));
+ }catch{if(request)status(tr("Nie udało się zsynchronizować. Sprawdź ustawienia na obu urządzeniach."));}finally{link?.close();libraryBusy=false;}}
 function receiveAuto(link,offer){if(!autoAllowed(link.peer,offer)||link.closed){link.close();libraryBusy=false;return;}let authorized=false,done=false;const timer=setTimeout(()=>link.close(),30000);link.once("close",()=>{clearTimeout(timer);libraryBusy=false;});link.on("message",msg=>{if(done||msg.link!==link.id)return;try{if(!autoAllowed(link.peer,offer))throw Error();const saved=pairStore().get(link.peer.id);if(!authorized){if(msg.t!=="library-auth"||!pairing.verify(msg.proof,link.pairProof(saved.secret,"sender",offer)))throw Error();authorized=true;link.send({t:"library-auth-ok",proof:link.pairProof(saved.secret,"receiver",offer)});return;}if(msg.t!=="library-data")throw Error();done=true;applyAuto(msg,offer,link.peer);link.send({t:"library-auto-return",data:autoPayload(offer)});link.close();}catch{done=true;link.close();}});}
 
+function syncRows(){return pairStore().read().flatMap(pair=>[autoSync.scope,autoHistory.scope].filter(c=>pairing.allows(pair,c)).map(scope=>({pair,scope,enabled:autoEnabled(scope),last:syncStatus.last(store.syncReceived,pair,scope)})));}
+function syncLabel(r){return r.pair.name+" · "+libraryDescription(r.scope)+" · "+(r.enabled?tr("Włączone"):tr("Wyłączone"));}
+function syncDate(r){return r.last?new Date(r.last).toLocaleString():tr("Brak udanej synchronizacji");}
+async function showSyncStatus(){if(!settingsReady())return;try{const rows=syncRows();await dialog.showMessageBox(win,{type:"info",title:tr("Status urządzeń"),message:tr("Ostatnio odebrano dane"),detail:rows.length?rows.map(r=>syncLabel(r)+"\n"+syncDate(r)).join("\n\n"):tr("Brak urządzeń z uprawnieniami do synchronizacji."),buttons:[tr("Zamknij")]});}catch{status(tr("Synchronizacja niedostępna lub trwa już wymiana."));}}
+async function chooseSyncNow(){if(!settingsReady()||libraryBusy){status(tr("Synchronizacja niedostępna lub trwa już wymiana."));return;}try{const rows=syncRows().filter(r=>r.enabled);if(!rows.length){status(tr("Włącz synchronizację na obu urządzeniach."));return;}const r=await dialog.showMessageBox(win,{type:"question",title:tr("Synchronizuj teraz"),message:tr("Wybierz urządzenie i dane"),buttons:[tr("Anuluj"),...rows.map(syncLabel)],defaultId:0,cancelId:0,noLink:true});const chosen=rows[r.response-1];if(!chosen)return;await new Promise(r=>setTimeout(r,150));status(tr("Synchronizuję…"));await autoExchange({id:chosen.pair.id,kind:chosen.scope.kind});}catch{status(tr("Nie udało się zsynchronizować. Sprawdź ustawienia na obu urządzeniach."));}}
 function conflictAllowed(id){try{return autoEnabled(autoSync.scope)&&pairing.allows(pairStore().get(id),autoSync.scope);}catch{return false;}}
 async function reviewBookmarkConflicts(){
  if(!settingsReady()||libraryBusy)return;

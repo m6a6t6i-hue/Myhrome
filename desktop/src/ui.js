@@ -765,6 +765,8 @@ function renderSyncCenter(body){
  row(devices,tr("Pokaż kod QR"),null,"›",()=>cmd("panel","sync-qr"));
  row(devices,tr("Sparowane urządzenia"),null,"›",async()=>{await cmd("library-pairs");if(state.panel==="sync-center")renderPanel();});
  const transfers=group(body,tr("Synchronizacja"));
+ row(transfers,tr("Synchronizuj teraz"),null,"›",()=>cmd("sync-now"));
+ row(transfers,tr("Status urządzeń"),null,"›",()=>cmd("sync-status"));
  if(active()&&!active().priv)row(transfers,tr("Synchronizuj kartę"),null,"›",()=>cmd("panel","sync"));
  row(transfers,tr("Wyślij zakładki lub historię"),null,"›",()=>cmd("library-sync"));
  row(transfers,tr("Przenieś ustawienia"),null,"›",()=>cmd("settings-transfer"));
