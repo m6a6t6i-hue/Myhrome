@@ -400,8 +400,8 @@ async function select(id, opts = {}) {
   const page=!!to.url&&!to.error;
   const cached=t=>t&&t.shotUrl===t.url&&t.shotEpoch===(t.permissionEpoch||0)&&pageReady(t)?t.shot:null;
   const [freshFrom,freshTo]=await Promise.all([
-    shotWithin(captureTabShot(shown||from),160),
-    page&&!cold&&!cached(to)?shotWithin(captureTabShot(to),160):Promise.resolve(cached(to))
+    cached(shown||from)?Promise.resolve(cached(shown||from)):shotWithin(captureTabShot(shown||from),90),
+    page&&!cold&&!cached(to)?shotWithin(captureTabShot(to),90):Promise.resolve(cached(to))
   ]);
   if(n!==blendSeq||!win||win.isDestroyed()||active!==id||!tabs.has(id))return;
   const fromShot=freshFrom||cached(shown||from),toShot=cold?fromShot:freshTo||cached(to);
@@ -418,7 +418,8 @@ function blendHide(n) {
   blendWaiting=null;blending=n;blendHold=null;layout();
   win.webContents.send("blend",{n,phase:"go"});
   setTimeout(()=>{if(n===blendSeq&&blending===n)finishBlendAnimation(n);},300);
-  if(blendCold?.n===n)setTimeout(()=>{if(blendCold?.n===n)endBlend(n);},6000);
+  // Hand off to the real page's own short reveal rather than holding a screenshot for seconds.
+  if(blendCold?.n===n)setTimeout(()=>{if(blendCold?.n===n)endBlend(n);},500);
 }
 function finishBlendAnimation(n){
   if(blending!==n||n!==blendSeq)return;
@@ -429,7 +430,7 @@ function finishBlendAnimation(n){
 async function tryColdReveal(){
   const c=blendCold;if(!c||!c.done||c.finishing||c.n!==blendSeq||blending!==c.n||!pageReady(c.tab))return;
   c.finishing=true;
-  const shot=await shotWithin(captureTabShot(c.tab),250);
+  const shot=await shotWithin(captureTabShot(c.tab),90);
   if(blendCold!==c||c.n!==blendSeq||blending!==c.n)return;
   if(!pageReady(c.tab)){c.finishing=false;return;}
   if(!shot){endBlend(c.n);return;}

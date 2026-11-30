@@ -85,10 +85,8 @@ body.loading #progress{opacity:1}
 #blend img[hidden]{display:none}
 #blend .from{transition:opacity .21s ease-out,transform .22s ease-out}
 #blend .to{opacity:0;transform:scale(1.008);transition:opacity .19s ease-out,transform .20s cubic-bezier(.2,.8,.2,1),filter .18s ease-out}
-#blend.cold .to{filter:blur(18px);transform:scale(1.04)}
-#blend.cold.go .to{transform:scale(1.04)}
-#blend.cold.go::after{content:'';position:absolute;left:calc(50% - 17px);top:calc(50% - 17px);width:34px;height:34px;border:3px solid #9dc1d455;border-top-color:#9dc1d4;border-radius:50%;animation:blend-spinner .8s linear infinite,blend-spinner-in .15s .18s both}
-@keyframes blend-spinner{to{transform:rotate(360deg)}}@keyframes blend-spinner-in{from{opacity:0}to{opacity:1}}
+#blend.cold .to{filter:blur(5px);transform:scale(1.008)}
+#blend.cold.go .to{transform:none}
 #blend.go .from{opacity:0;transform:scale(.988)}
 #blend.go .to{opacity:1;transform:none}
 

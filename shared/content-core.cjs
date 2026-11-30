@@ -34,7 +34,10 @@ function startContent(host) {
   let videoGuard = startVideoGuard(document, { armTap: host.armTap });
   // blurred page + favicon spinner until ads, banners and cookie prompts are gone
   const ready=()=>{if(window.top===window)host.onVeilReady?.();};
-  const veil = host.veil === false ? (ready(),Object.assign(() => {}, { poke() {} })) : startVeil(document,{onReady:ready});
+  const reveal=()=>{if(window.top===window)host.onVeilReveal?.();};
+  const veil = host.veil === false ? (reveal(),ready(),Object.assign(() => {}, { poke() {},prepared() {} })) : startVeil(document,{onReady:ready,onReveal:reveal,spinner:host.veilSpinner!==false});
+  let firstCleanup=false,firstCosmetics=false;
+  const prepared=()=>{if(firstCleanup&&firstCosmetics)veil.prepared?.();};
   // No outgoing-document filter: it can survive bfcache and cause a second blur on return.
 
   host.onBlocked?.((urls) => {
@@ -43,9 +46,9 @@ function startContent(host) {
     else early.push(...urls);
   });
 
-  function apply(result) {
+  async function apply(result) {
     if (!result) return;
-    if (result.styles && host.insertCSS) host.insertCSS(result.styles);
+    if (result.styles && host.insertCSS) await host.insertCSS(result.styles);
     if (result.extended?.length) (extended ||= createExtended(document)).add(result.extended);
   }
 
@@ -72,12 +75,13 @@ function startContent(host) {
             budget--;
           }
     }
-    if (!initial && !lists.classes.length && !lists.ids.length && !lists.hrefs.length) return;
+    if (!initial && !lists.classes.length && !lists.ids.length && !lists.hrefs.length) {if(document.body){firstCosmetics=true;prepared();}return;}
     try {
       const result=await host.cosmetics({initial,...lists});
-      if(!stopped)apply(result);
+      if(!stopped)await apply(result);
     } catch {}
     initial = false;
+    if(document.body){firstCosmetics=true;prepared();}
     }finally{scanning=false;if(rescan&&!stopped){rescan=false;schedule();}}
   }
   const schedule = () => {
@@ -103,7 +107,7 @@ function startContent(host) {
       if (stopped) return;
       cleanup = startCleanup(document, { ...status, onActivity: veil.poke });
       if (early.length) cleanup.collapse(early.splice(0));
-      schedule();
+      firstCleanup=true;prepared();schedule();
     };
     if (document.body) begin();
     else document.addEventListener('DOMContentLoaded', begin, { once: true });
