@@ -552,6 +552,8 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await page.evaluate(()=>document.getElementById('v').currentTime=7);
       await panel.locator('.mark-b').click();
       assert.equal(await panel.locator('.segment').isVisible(),true);
+      await panel.locator('.clip-download').click();
+      const clip=await page.evaluate(()=>window.__savedClips[0]);assert.ok(clip&&Math.abs(clip.a-4)<.25&&Math.abs(clip.b-7)<.25&&clip.src);
       await page.evaluate(async()=>{const v=document.getElementById('v');v.currentTime=8;await v.play();});
       await page.waitForFunction(()=>{const v=document.getElementById('v');return v.currentTime>=4&&v.currentTime<7;});
       await panel.locator('.loop-off').click();await page.evaluate(()=>document.getElementById('v').pause());

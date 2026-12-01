@@ -77,7 +77,7 @@ svg{width:26px;height:26px;fill:currentColor;filter:drop-shadow(0 1px 2px rgba(0
 .tools[hidden],.tools [hidden]{display:none!important}.tools .tool-head{display:flex;align-items:center;gap:4px;padding:6px;background:#303133;flex:none}.tools .tool-tab{flex:1;min-width:0}.tools .tool-close{width:36px;flex:none}
 .tools .tool-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;padding:8px 12px 10px}.tools .actions{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .tools button{background:#ffffff0d;border-radius:8px;min-width:0;height:36px;padding:0 9px;font-size:13px}.tools button.on{background:#9dc1d4;color:#10212a}.tools button:disabled{opacity:.35;cursor:default}
-.tools .slider{display:grid;grid-template-columns:minmax(64px,85px) minmax(0,1fr) 42px;align-items:center;gap:6px;min-height:36px}.tools input{width:100%;min-width:0;accent-color:#9dc1d4;touch-action:none}.tools output{text-align:right;font-variant-numeric:tabular-nums}.tools .marks{font-variant-numeric:tabular-nums;color:#a9aaae}.tools .reset{width:100%;margin-top:8px}
+.tools .slider{display:grid;grid-template-columns:minmax(64px,85px) minmax(0,1fr) 42px;align-items:center;gap:6px;min-height:36px}.tools input{width:100%;min-width:0;accent-color:#9dc1d4;touch-action:none}.tools output{text-align:right;font-variant-numeric:tabular-nums}.tools .marks{font-variant-numeric:tabular-nums;color:#a9aaae}.tools .reset,.tools .clip-download{width:100%;margin-top:8px}
 .root.tools-open .mid{opacity:0;pointer-events:none}
 .speeds{max-height:var(--panel-room,0px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
 @media (orientation:landscape) and (min-width:600px){.tools{width:min(560px,calc(100% - 24px))}.tools .color-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.tools .slider{grid-template-columns:minmax(56px,72px) minmax(0,1fr) 38px;min-height:34px}.tools .reset{margin-top:4px}.tools .actions{margin-bottom:4px}.tools .tool-scroll{padding:6px 10px}.tools .tool-head{padding:4px}}
@@ -344,7 +344,7 @@ function startFullscreenControls(opts = {}) {
       try{const msg=await opts.saveClip(video,a,b);clipStatus.textContent=msg||tr('Wybierz materiał');}
       catch(e){clipStatus.textContent=tr('Nie udało się przygotować fragmentu A–B.');}
       finally{clipBusy=false;updateTools();}
-    },'reset clip-download');saveClip.hidden=!opts.saveClip;
+    },'clip-download');saveClip.hidden=!opts.saveClip;
     const flipBtn=btn(tr('Odbicie poziome'),tr('Odbicie poziome'),()=>{flipped=!flipped;geometry();},'flip');
     const sliders=[];
     for(const [key,label,min,max,def,unit] of [['brightness','Jasność',0,200,100,'%'],['contrast','Kontrast',0,200,100,'%'],['saturate','Nasycenie',0,200,100,'%'],['hue','Odcień',-180,180,0,'°']]){
