@@ -1,7 +1,7 @@
 // Android media add-on, page part. Bundled to android/app/src/main/assets/media-bridge/media.js.
 // Native messages to MainActivity stay as before: save-player, capture, media.
 import { installPlayer } from './player.js';
-import { later,configureBackground } from './calm.cjs';
+import { later,configureBackground,setExternalTouch,interactionDelay } from './calm.cjs';
 import { createMediaIndex } from './media-index.cjs';
 import { startReader } from './reader.cjs';
 import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
@@ -94,8 +94,13 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
   let pendingScan = null;
   let scanDue = 0;
   let active = false;
+  let pendingRecords=[],reindex=false,lastPayload=null;
+  function flushMutations(){
+    if(reindex){mediaIndex.clear();mediaIndex.seed();}else if(pendingRecords.length)mediaIndex.mutate(pendingRecords);
+    pendingRecords=[];reindex=false;
+  }
   function scan(manual=false) {
-    if (!active) return;
+    if (!active || !manual && (document.hidden || interactionDelay(window)>0)) return;
     const rows = [];
     const seen = new Set();
     function add(url, type, tag) {
@@ -103,7 +108,7 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       seen.add(url);
       rows.push({ url, type, tag });
     }
-    if(manual)mediaIndex.full();
+    if(manual){pendingRecords=[];reindex=false;mediaIndex.full();}
     mediaIndex.rows(add);
     for (const resource of performance.getEntriesByType('resource').slice(-400)) {
       if(!/\.(?:mp4|webm|mp3|m4a|aac|m3u8|mpd)(?:[?#]|$)|[?&]mime=/i.test(resource.name))continue;
@@ -114,7 +119,8 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       if (/\.(?:mp4|webm|mp3|m4a|aac|m3u8|mpd)(?:[?#]|$)/i.test(resource.name) || /^(?:audio|video)\//.test(type)) add(resource.name, type, 'RESOURCE');
     }
     try {
-      port.postMessage({ type: 'media', page: location.href, items: rows });
+      const payload=JSON.stringify([location.href,rows]);
+      if(manual||payload!==lastPayload){port.postMessage({ type: 'media', page: location.href, items: rows });lastPayload=payload;}
     } catch {}
   }
   function cancelScan() {
@@ -134,7 +140,9 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
         later(window, run, remaining, controller.signal);
         return;
       }
-      mediaIndex.take();
+      if(document.hidden){pendingScan=null;return;}
+      if(interactionDelay(window)>0){later(window,run,100,controller.signal);return;}
+      flushMutations();mediaIndex.take();
       if(mediaIndex.pending()){later(window,run,16,controller.signal);return;}
       pendingScan = null;
       scan();
@@ -145,6 +153,7 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
   const mediaChanged = e => {if(e?.target?.nodeType===1)mediaIndex.mark(e.target);else if(e?.target===document)mediaIndex.seed();scheduleScan(650);};
   const tabSync = startTabSync({ send: (m) => port.postMessage({ type: 'sync-state', ...m }) });
   port.onMessage.addListener((message) => {
+    if(message?.type==='scroll-gesture'){setExternalTouch(window,message.active===true);if(message.active!==true)scheduleScan(900);return;}
     if(message?.type==='ui-language'&&['pl','en'].includes(message.lang)){setLang(message.lang);return;}
     tabSync.message(message);
     if (message?.type === 'levels' && levelWait) {
@@ -167,7 +176,12 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       if (text) port.postMessage({ type: 'toast', text });
     }
   });
-  const observer = new MutationObserver(records=>{mediaIndex.mutate(records);scheduleScan(650);});
+  const observer = new MutationObserver(records=>{
+    // Do not traverse mutation records on the input/render path. Bound retained references.
+    if(!reindex){if(pendingRecords.length+records.length>256){pendingRecords=[];reindex=true;}else pendingRecords.push(...records);}
+    scheduleScan(900);
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelScan();else scheduleScan(900);});
   function resume() {
     if (active) return;
     active = true;
@@ -179,7 +193,7 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
   function suspend() {
     active = false;
     cancelScan();
-    observer.disconnect();mediaIndex.clear();
+    observer.disconnect();mediaIndex.clear();pendingRecords=[];reindex=false;lastPayload=null;
     document.removeEventListener('loadedmetadata', mediaChanged, true);
     document.removeEventListener('play', mediaChanged, true);
   }

@@ -23,6 +23,9 @@ public class SwipeGeckoView extends GeckoView {
     }
 
     Listener listener;
+    java.util.function.Consumer<Boolean> motionListener;
+    boolean motionDown;
+    void motion(boolean down){if(motionDown==down)return;motionDown=down;if(motionListener!=null)motionListener.accept(down);}
     final int slop;
     float downX, downY;
     boolean swiping, locked, twisting, swallow, pulling;
@@ -33,7 +36,7 @@ public class SwipeGeckoView extends GeckoView {
     VelocityTracker velocity;
     private final PreviewIdlePolicy previewIdle=new PreviewIdlePolicy();
     long previewDelay(){return previewIdle.delay(android.os.SystemClock.uptimeMillis());}
-    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus)previewIdle.cancel(android.os.SystemClock.uptimeMillis());}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus){previewIdle.cancel(android.os.SystemClock.uptimeMillis());motion(false);}}
 
     public SwipeGeckoView(Context context) {
         super(context);
@@ -80,6 +83,7 @@ public class SwipeGeckoView extends GeckoView {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN)motion(true);else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)motion(false);
         previewIdle.touch(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL,android.os.SystemClock.uptimeMillis());
         if (action == MotionEvent.ACTION_DOWN) {
             downX = e.getX();
