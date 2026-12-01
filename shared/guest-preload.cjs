@@ -127,7 +127,7 @@ if (location.protocol === 'myhrome:' && location.hostname === 'note') {
   ipcRenderer.on('myhrome:note-remote', (_e, html) => remote.forEach((f) => f(String(html || ''))));
   contextBridge.exposeInMainWorld('noteHost', {
     load: () => ipcRenderer.invoke('myhrome:note-load'),
-    save: (html, title) => ipcRenderer.send('myhrome:note-save', String(html || ''), String(title || '')),
+    save: (html,title,expected) => ipcRenderer.invoke('myhrome:note-save',String(html||''),String(title||''),String(expected||'')),
     onRemote: (cb) => remote.push(cb),
     image: (url) => ipcRenderer.invoke('myhrome:note-image', String(url || '')),
   });

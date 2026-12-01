@@ -82,6 +82,12 @@ final class Vault {
         }
     }
 
+    static synchronized boolean canRead(String name){return !unreadable.contains(name);}
+    static synchronized boolean writeDurable(SharedPreferences prefs,String name,String value){
+        try{java.util.Map<String,String> staged=VaultWritePolicy.stage(java.util.Collections.singletonMap(name,value),n->!unreadable.contains(n)&&(!prefs.contains(n)||read(prefs,n,null)!=null),Vault::seal);
+            if(staged==null){warn();return false;}boolean ok=prefs.edit().putString(name,staged.get(name)).commit();if(!ok)warn();return ok;
+        }catch(Exception e){warn();return false;}
+    }
     static boolean write(SharedPreferences prefs,String name,String value){
         return writeAll(prefs,java.util.Collections.singletonMap(name,value));
     }

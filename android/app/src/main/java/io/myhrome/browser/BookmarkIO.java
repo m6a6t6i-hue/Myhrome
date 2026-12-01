@@ -7,7 +7,7 @@ import android.text.Html;
 import org.json.*;
 
 final class BookmarkIO {
-    static final int LIMIT=1000,MAX=4*1024*1024;
+    static final int LIMIT=Integer.MAX_VALUE,MAX=4*1024*1024;
     static String read(InputStream in)throws IOException{if(in==null)throw new IOException("Missing file");try(InputStream input=in;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=input.read(b))!=-1){if(out.size()+n>MAX)throw new IOException("Too large");out.write(b,0,n);}return new String(out.toByteArray(),StandardCharsets.UTF_8);}}
     static String decode(String s){return Html.fromHtml(s.replace("<","&lt;").replace(">","&gt;"),Html.FROM_HTML_MODE_LEGACY).toString();}
     static JSONArray parse(String html)throws JSONException{
@@ -16,7 +16,7 @@ final class BookmarkIO {
         Matcher m=Pattern.compile("(?is)<h3\\b[^>]*>(.*?)</h3\\s*>|<a\\b((?:\"[^\"]*\"|'[^']*'|[^'\">])*)>(.*?)</a\\s*>|<(/?)dl\\b[^>]*>").matcher(html);
         Pattern href=Pattern.compile("(?i)(?:^|\\s)href\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>]+))");
         ArrayList<String> stack=new ArrayList<>();String pending="";
-        while(m.find()&&out.length()<LIMIT){
+        while(m.find()){
             if(m.group(1)!=null){pending=decode(m.group(1).replaceAll("<[^>]*>","")).trim().replace('/','／');if(pending.length()>100)pending=pending.substring(0,100);continue;}
             if(m.group(4)!=null){if(!m.group(4).isEmpty()){if(!stack.isEmpty())stack.remove(stack.size()-1);}else{stack.add(pending);pending="";}continue;}
             Matcher h=href.matcher(m.group(2));pending="";if(!h.find())continue;
@@ -28,7 +28,7 @@ final class BookmarkIO {
         }
         return out;
     }
-    static JSONArray merge(JSONArray existing,JSONArray incoming){JSONArray result=new JSONArray();Set<String> seen=new HashSet<>();for(int i=0;i<existing.length();i++){JSONObject b=existing.optJSONObject(i);if(b!=null){result.put(b);seen.add(b.optString("url"));}}for(int i=0;i<incoming.length()&&result.length()<LIMIT;i++){JSONObject b=incoming.optJSONObject(i);if(b!=null&&seen.add(b.optString("url")))result.put(b);}return result;}
+    static JSONArray merge(JSONArray existing,JSONArray incoming){JSONArray result=new JSONArray();Set<String> seen=new HashSet<>();for(int i=0;i<existing.length();i++){JSONObject b=existing.optJSONObject(i);if(b!=null){result.put(b);seen.add(b.optString("url"));}}for(int i=0;i<incoming.length();i++){JSONObject b=incoming.optJSONObject(i);if(b!=null&&seen.add(b.optString("url")))result.put(b);}return result;}
     static String escape(String s){return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");}
     static final class Folder {final ArrayList<JSONObject> links=new ArrayList<>();final LinkedHashMap<String,Folder> children=new LinkedHashMap<>();}
     static void emit(StringBuilder out,Folder f,int depth){String pad="";for(int i=0;i<depth;i++)pad+="    ";

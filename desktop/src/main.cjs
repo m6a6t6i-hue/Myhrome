@@ -155,7 +155,7 @@ function load() {
     return {
       lock: ["off", "passwords", "start"].includes(s.lock) ? s.lock : "passwords",
       window: s.window && [s.window.x, s.window.y, s.window.width, s.window.height].every(Number.isFinite) ? s.window : null,
-      bookmarks: Array.isArray(s.bookmarks) ? s.bookmarks.slice(0, 1000) : [],
+      bookmarks: Array.isArray(s.bookmarks) ? s.bookmarks : [],
       bookmarkConflictDecisions:conflictPolicy.decisions(s.bookmarkConflictDecisions),
       syncReceived:syncStatus.clean(s.syncReceived),
       autoSync: s.autoSync===true,autoSyncUnsafe:s.autoSyncUnsafe===true||(s.autoSyncDeleted!==undefined&&(!Array.isArray(s.autoSyncDeleted)||s.autoSyncDeleted.length>5000||s.autoSyncDeleted.some(x=>typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x)))),autoSyncDeleted:Array.isArray(s.autoSyncDeleted)?s.autoSyncDeleted.slice(0,5000):[],
@@ -2468,16 +2468,16 @@ ipcMain.on("myhrome:sync-state", (e, m) => {
 });
 ipcMain.handle("myhrome:note-load", (e) => {
   const t = wcTab(e.sender.id);
-  return boundaries.isNoteFrame(t?.note,e.senderFrame?.url,e.senderFrame===e.sender.mainFrame)?store.notes[t.note]||"":"";
+  return boundaries.isNoteFrame(t?.note,e.senderFrame?.url,e.senderFrame===e.sender.mainFrame)?(!vaultReadFailed?store.notes[t.note]||"":null):null;
 });
-ipcMain.on("myhrome:note-save", (e, html, title) => {
-  const t = wcTab(e.sender.id);
-  if(!boundaries.isNoteFrame(t?.note,e.senderFrame?.url,e.senderFrame===e.sender.mainFrame)||typeof html!=="string"||html.length>40*1024*1024)return;
-  store.notes[t.note] = html;
-  if (title) t.title = String(title).slice(0, 180);
-  save();
-  push();
-  t.sync?.link.send({ t: "update", note: html, title: t.title });
+ipcMain.handle("myhrome:note-save",(e,html,title,expected)=>{
+  const t=wcTab(e.sender.id);
+  if(!boundaries.isNoteFrame(t?.note,e.senderFrame?.url,e.senderFrame===e.sender.mainFrame)||typeof html!=="string"||html.length>40*1024*1024||typeof expected!=="string")return {ok:false};
+  const previous=store.notes[t.note]||"",oldTitle=t.title;
+  if(previous!==expected&&previous!==html)return {ok:false,conflict:true};
+  store.notes[t.note]=html;if(title)t.title=String(title).slice(0,180);
+  if(!saveNow()){store.notes[t.note]=previous;t.title=oldTitle;return {ok:false};}
+  push();t.sync?.link.send({t:"update",note:html,title:t.title});return {ok:true};
 });
 
 // a picture pasted into a note by its address: fetched through the page session, scaled to 1600 px, kept as JPEG

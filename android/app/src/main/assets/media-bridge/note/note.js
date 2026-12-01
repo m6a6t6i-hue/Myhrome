@@ -6,7 +6,9 @@
     hint = document.getElementById('hint');
   const en = !/^pl/i.test(navigator.language || 'pl');
   const T = en ? { empty: 'Write, or paste text and pictures…', title: 'Note', saved: 'Saved', add: 'Add picture', wait: 'Loading the picture…', fail: 'Could not load the picture' } : { empty: 'Pisz albo wklej tekst i zdjęcia…', title: 'Notatka', saved: 'Zapisano', add: 'Dodaj zdjęcie', wait: 'Wczytuję zdjęcie…', fail: 'Nie udało się wczytać zdjęcia' };
-  ed.dataset.empty = T.empty;
+  Object.assign(T,en?{loading:'Loading note…',saving:'Saving…',unsaved:'Not saved. Click here to retry or copy your text.',conflict:'Note changed on another device. Copy your unsaved changes before reopening.',loadFail:'Could not open note. Reopen this tab to retry.'}:{loading:'Wczytuję notatkę…',saving:'Zapisywanie…',unsaved:'Nie zapisano. Kliknij, aby ponowić lub skopiuj treść.',conflict:'Notatka zmieniła się na drugim urządzeniu. Skopiuj niezapisane zmiany przed ponownym otwarciem.',loadFail:'Nie udało się otworzyć notatki. Otwórz kartę ponownie.'});
+  ed.contentEditable='false';
+  ed.dataset.empty = T.loading;
   ed.setAttribute('aria-label', T.title);
   document.documentElement.lang = en ? 'en' : 'pl';
   const id = (location.hash.slice(1) || 'note').replace(/[^\w-]/g, '').slice(0, 64);
@@ -30,14 +32,20 @@
         port.postMessage({ ...msg, req });
         setTimeout(() => resolve(null), 45000);
       });
-    port.onMessage.addListener((m) => listeners.forEach((f) => f(m)));
+    port.onMessage.addListener((m) => [...listeners].forEach((f) => f(m)));
     host = {
       load: () =>
         new Promise((resolve) => {
-          listeners.push((m) => m && m.type === 'note' && resolve(m.html || ''));
+          const receive=m=>{if(m?.type==='note'){listeners.splice(listeners.indexOf(receive),1);resolve(m.ok===false?null:(m.html||''));}};
+          listeners.push(receive);setTimeout(()=>{const i=listeners.indexOf(receive);if(i>=0){listeners.splice(i,1);resolve(null);}},15000);
           port.postMessage({ type: 'note-load', id });
         }),
-      save: (html, title) => port.postMessage({ type: 'note-save', id, html, title }),
+      save: (html,title,expected) => new Promise(resolve=>{
+        const req=Math.random().toString(36).slice(2);
+        const done=m=>{if(m?.type==='note-saved'&&m.req===req){const i=listeners.indexOf(done);if(i>=0)listeners.splice(i,1);resolve(m);}};
+        listeners.push(done);setTimeout(()=>{const i=listeners.indexOf(done);if(i>=0){listeners.splice(i,1);resolve({ok:false});}},30000);
+        try{port.postMessage({type:'note-save',id,html,title,expected,req});}catch{const i=listeners.indexOf(done);if(i>=0)listeners.splice(i,1);resolve({ok:false});}
+      }),
       onRemote: (cb) => listeners.push((m) => m && m.type === 'note-remote' && cb(m.html || '')),
       image: (url) => ask({ type: 'note-image', url }),
       decode: (data) => ask({ type: 'note-decode', data }),
@@ -46,7 +54,7 @@
       onPicked: (cb) => listeners.push((m) => m && /^note-(picking|insert|picked)$/.test(m.type) && cb(m)),
     };
   }
-  if (!host) host = { load: async () => '', save() {}, onRemote() {} };
+  if (!host) host = { load: async () => null, save: async()=>({ok:false}), onRemote() {} };
   if (!host.image) host.image = async () => null;
 
   // anything that arrives from outside (a synced device) is cleaned before it is shown
@@ -95,22 +103,19 @@
     }
   }
 
-  let timer,
-    last = '';
-  function save() {
-    clearTimeout(timer);
-    timer = null;
-    const html = ed.innerHTML;
-    if (html === last) return;
-    last = html;
-    title();
-    host.save(html, document.title);
-    say(T.saved, 900);
+  let timer,last='',expected='',loaded=false,saving=false,conflict=false,pendingRemote=null;
+  async function save(){
+    clearTimeout(timer);timer=null;
+    if(!loaded||saving||conflict)return;
+    const html=ed.innerHTML;if(html===last)return;
+    saving=true;title();say(T.saving,30000);
+    let result;try{result=await host.save(html,document.title,expected);}catch{result={ok:false};}
+    saving=false;
+    if(result?.ok){last=html;expected=html;if(pendingRemote!==null&&pendingRemote!==html){conflict=true;say(T.conflict,2147483647);return;}pendingRemote=null;if(ed.innerHTML!==last){void save();return;}say(T.saved,900);}
+    else{if(result?.conflict||pendingRemote!==null)conflict=true;say(conflict?T.conflict:T.unsaved,2147483647);}
   }
-  function later() {
-    clearTimeout(timer);
-    timer = setTimeout(save, 350);
-  }
+  function later(){if(!loaded)return;clearTimeout(timer);timer=setTimeout(save,350);}
+  hint.addEventListener('click',()=>{if(!conflict)void save();});
   ed.addEventListener('input', later);
   ed.addEventListener('input', (e) => {
     const data = (e.data || e.dataTransfer?.getData('text/plain') || '').trim();
@@ -132,7 +137,6 @@
       r.collapse(true);
       s.removeAllRanges();
       s.addRange(r);
-      say(T.saved);
       save();
     });
   });
@@ -212,8 +216,7 @@
         ok++;
       }
     }
-    say(ok ? T.saved : T.fail);
-    if (ok) save();
+    if(ok)save();else say(T.fail);
     return ok;
   }
   const IMAGE_URL = /^https?:\/\/\S+$/i;
@@ -226,8 +229,7 @@
       insertSrc(src);
       ok++;
     }
-    say(ok ? T.saved : T.fail);
-    save();
+    if(ok)save();else say(T.fail);
   }
   const isPicture = (f) => !f.type || f.type.startsWith('image/') || /\.(heic|heif|avif|jpe?g|png|webp|gif|bmp)$/i.test(f.name || '');
   // picture button: gallery or files
@@ -244,7 +246,7 @@
   document.addEventListener('selectionchange', keep);
   pick.addEventListener('mousedown', (e) => e.preventDefault());
   pick.addEventListener('pointerdown', (e) => e.preventDefault());
-  pick.addEventListener('click', () => (host.pick ? host.pick() : file.click()));
+  pick.disabled=true;pick.addEventListener('click', () => {if(loaded)(host.pick ? host.pick() : file.click());});
   if (host.onPicked)
     host.onPicked((m) => {
       if (m.type === 'note-picking') say(T.wait, 60000);
@@ -258,7 +260,7 @@
         insertSrc(m.src);
         keep();
         save();
-      } else if (m.type === 'note-picked') say(m.ok ? T.saved : T.fail);
+      } else if (m.type === 'note-picked'&&!m.ok) say(T.fail);
     });
   file.addEventListener('change', () => {
     const files = [...file.files].filter(isPicture);
@@ -268,7 +270,7 @@
       insertPictures(files);
     }
   });
-  ed.addEventListener('paste', (e) => {
+  ed.addEventListener('paste', (e) => {if(!loaded){e.preventDefault();return;}
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
     if (files.length) {
       e.preventDefault();
@@ -303,7 +305,7 @@
     }
   });
   ed.addEventListener('dragover', (e) => e.preventDefault());
-  ed.addEventListener('drop', (e) => {
+  ed.addEventListener('drop', (e) => {if(!loaded){e.preventDefault();return;}
     const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'));
     if (!files.length) return;
     e.preventDefault();
@@ -315,8 +317,10 @@
   });
 
   host.onRemote((html) => {
-    const safe = clean(html);
-    if (safe === ed.innerHTML) return;
+    if(!loaded){pendingRemote=html;return;}
+    if(saving||ed.innerHTML!==last){if(html!==expected){pendingRemote=html;conflict=true;say(T.conflict,2147483647);}return;}
+    const safe=clean(html);expected=html;
+    if(safe===ed.innerHTML){last=safe;return;}
     const pos = document.activeElement === ed ? caret() : -1;
     ed.innerHTML = safe;
     last = ed.innerHTML;
@@ -324,15 +328,14 @@
     restore(pos);
   });
   Promise.resolve(host.load()).then((html) => {
-    ed.innerHTML = clean(html);
-    last = ed.innerHTML;
-    title();
-    ed.focus();
+    if(typeof html!=='string'){ed.dataset.empty=T.loadFail;say(T.loadFail,2147483647);return;}
+    const raw=pendingRemote??html;pendingRemote=null;expected=raw;ed.innerHTML=clean(raw);last=ed.innerHTML;
+    loaded=true;ed.contentEditable='true';ed.dataset.empty=T.empty;pick.disabled=false;title();ed.focus();
     if (!ed.innerHTML) return;
     const r = document.createRange();
     r.selectNodeContents(ed);
     r.collapse(false);
     getSelection().removeAllRanges();
     getSelection().addRange(r);
-  });
+  }).catch(()=>{ed.dataset.empty=T.loadFail;say(T.loadFail,2147483647);});
 })();

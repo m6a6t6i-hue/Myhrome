@@ -525,7 +525,7 @@ function renderPanel() {
       for (const r of state[p]) {
         if(p==="bookmarks"&&bookmarkFolder&&(r.folder||"")!==bookmarkFolder&&!(r.folder||"").startsWith(bookmarkFolder+"/"))continue;
         if (q && !(r.title || "").toLowerCase().includes(q) && !r.url.toLowerCase().includes(q)) continue;
-        if (++n > (p === "bookmarks" ? 1000 : 300)) break;
+        if (++n > (p === "bookmarks" ? Number.MAX_SAFE_INTEGER : 300)) break;
         const e = entry(r.title, r.url+(p==="bookmarks"&&r.folder?" · "+r.folder:""));
         const actions = node("div", null, "actions");
         actions.append(button(tr("Otwórz"), () => cmd("open", r.url)), button(tr("Usuń"), () => cmd(p === "history" ? "forget-history" : "forget-bookmark", r.url)));

@@ -1,6 +1,6 @@
 "use strict";
 const {httpURL}=require("./core.cjs");
-const LIMIT=1000,MAX=4*1024*1024;
+const LIMIT=Number.MAX_SAFE_INTEGER,MAX=4*1024*1024;
 function decode(s){return s.replace(/&(#x[0-9a-f]+|#[0-9]+|amp|lt|gt|quot|apos|nbsp);/gi,(m,k)=>{if(k[0]==="#"){let n=k[1].toLowerCase()==="x"?parseInt(k.slice(2),16):parseInt(k.slice(1),10);return n>0&&n<=0x10ffff&&!(n>=0xd800&&n<=0xdfff)?String.fromCodePoint(n):m;}return {amp:"&",lt:"<",gt:">",quot:'"',apos:"'",nbsp:" "}[k.toLowerCase()]??m;});}
 function parse(html){
  if(typeof html!=="string"||Buffer.byteLength(html,"utf8")>MAX)throw Error("Bookmark file too large");
@@ -17,10 +17,10 @@ function parse(html){
   if(!url||seen.has(url))continue;
   seen.add(url);const b={url,title:decode(m[3].replace(/<[^>]*>/g,"")).trim().slice(0,512)||url};
   const folder=stack.filter(Boolean).slice(0,16).join("/").slice(0,512);if(folder)b.folder=folder;out.push(b);
-  if(out.length>=LIMIT)break;
+
  }return out;
 }
-function merge(existing,incoming){const result=existing.slice(),seen=new Set(result.map(x=>httpURL(x.url)).filter(Boolean));for(const b of incoming){if(result.length>=LIMIT)break;if(!seen.has(b.url)){result.push(b);seen.add(b.url);}}return result;}
+function merge(existing,incoming){const result=existing.slice(),seen=new Set(result.map(x=>httpURL(x.url)).filter(Boolean));for(const b of incoming){if(!seen.has(b.url)){result.push(b);seen.add(b.url);}}return result;}
 function escape(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function serialize(bookmarks){
  const tree=()=>({links:[],children:new Map()}),root=tree();
