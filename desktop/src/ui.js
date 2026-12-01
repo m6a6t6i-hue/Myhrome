@@ -839,7 +839,7 @@ $("dismiss").onclick = () => {
 };
 $("nav").onsubmit = (e) => {
   e.preventDefault();
-  cmd("go", $("address").value);
+  clearTimeout(suggestBlur);cmd("address-suggest-accept", $("address").value);
   $("address").blur();
 };
 $("search").onsubmit = (e) => {
@@ -897,13 +897,30 @@ api.focus(() => {
 });
 cmd("state");
 
-$("address").addEventListener("focus", () => $("address").select());
+let suggestBlur=0,suggestSeq=0,suggestOpen=false;
+function hideAddressSuggestions(){++suggestSeq;suggestOpen=false;$("address").setAttribute("aria-expanded","false");void cmd("address-suggest-hide");}
+async function updateAddressSuggestions(){
+  clearTimeout(suggestBlur);const n=++suggestSeq,query=$("address").value,rect=$("nav").getBoundingClientRect();
+  const count=await cmd("address-suggestions",{query,x:rect.left,width:rect.width});
+  if(n!==suggestSeq)return;
+  suggestOpen=count>0;$("address").setAttribute("aria-expanded",String(suggestOpen));
+}
+api.suggestionsClosed(()=>{suggestOpen=false;$("address").setAttribute("aria-expanded","false");});
+$("address").addEventListener("focus", () => {clearTimeout(suggestBlur);$("address").select();});
+$("address").addEventListener("input", updateAddressSuggestions);
+$("address").addEventListener("blur",()=>{clearTimeout(suggestBlur);suggestBlur=setTimeout(hideAddressSuggestions,180);});
 $("address").addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
+  if(e.isComposing)return;
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+    if(suggestOpen){e.preventDefault();void cmd("address-suggest-key",e.key==="ArrowDown"?"down":"up");}
+    else if(e.key==="ArrowDown"&&$("address").value.trim()){e.preventDefault();void updateAddressSuggestions();}
+  }else if (e.key === "Escape") {
+    e.preventDefault();hideAddressSuggestions();
     $("address").value = active()?.url || "";
     $("address").select();
   }
 });
+document.addEventListener("pointerdown",e=>{if(!e.target.closest("#nav")&&suggestOpen)hideAddressSuggestions();},true);
 
 $("more").onclick = () => cmd("menu");
 $("syncbtn").onclick = () => cmd("panel", "sync");

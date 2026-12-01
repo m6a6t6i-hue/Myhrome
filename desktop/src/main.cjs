@@ -385,10 +385,51 @@ function splitEligible(t){return !!t&&tabs.get(t.id)===t&&splitPolicy.eligible(t
 function stopSplit(){if(!splitPair)return;splitPair=null;splitVisible=false;++blendSeq;releaseColdBlend();blending=false;blendHold=null;blendWaiting=null;win?.webContents.send("blend-end");layout();push();}
 function startSplit(t){const a=tab();if(!splitEligible(a)||!splitEligible(t)||a===t||!win||win.isDestroyed())return;const [w]=win.getContentSize();if(w<splitPolicy.MIN_WIDTH)return status(tr("Powiększ okno, aby użyć widoku dzielonego."));panel="";splitPair=[a.id,t.id];++blendSeq;releaseColdBlend();blending=false;blendHold=null;blendWaiting=null;win.webContents.send("blend-end");layout();push();}
 function focusSplit(t){if(!splitVisible||!splitPair?.includes(t.id)||!splitEligible(t)||active===t.id)return;const from=tab();if(from)from.permissionSelection=(from.permissionSelection||0)+1;t.permissionSelection=(t.permissionSelection||0)+1;active=t.id;push();save();}
+const addressSuggest=require("./address-suggest.cjs");
+let suggestionView=null,suggestionState=null,suggestionLoaded=false;
+function closeSuggestions(){
+  suggestionState=null;
+  if(suggestionView&&!suggestionView.webContents.isDestroyed())suggestionView.setVisible(false);
+  if(win&&!win.isDestroyed())win.webContents.send("address-suggestions-closed");
+}
+function paintSuggestions(){
+  const m=suggestionState;
+  if(!m||!suggestionView||!suggestionLoaded||!win||win.isDestroyed()||htmlFullscreen)return;
+  if(tab()?.id!==m.tab){closeSuggestions();return;}
+  const [w,h]=win.getContentSize(),x=Math.max(0,Math.min(w-1,m.x)),width=Math.max(1,Math.min(w-x,m.width)),height=Math.min(h-80,m.rows.length*48+8);
+  if(height<48||width<140){closeSuggestions();return;}
+  suggestionView.setBounds({x,y:80,width,height});
+  win.contentView.addChildView(suggestionView);
+  suggestionView.webContents.send("address-suggestions", {rows:m.rows,index:m.index,theme:store.browserTheme||"classic",labels:{search:tr("Szukaj"),history:tr("Historia"),bookmark:tr("Zakładki"),url:tr("Otwórz")}});
+  suggestionView.setVisible(true);
+}
+function showSuggestions(arg){
+  const t=tab();
+  if(!t||htmlFullscreen||!arg||typeof arg.query!=="string"||!Number.isFinite(arg.x)||!Number.isFinite(arg.width)){closeSuggestions();return 0;}
+  const query=arg.query.trim();
+  const rows=addressSuggest.suggestions(query,t.priv?[]:store.bookmarks,t.priv?[]:store.history,ENGINES[store.engine]?.[1]);
+  if(!rows.length){closeSuggestions();return 0;}
+  suggestionState={tab:t.id,query,rows,index:-1,x:Math.round(arg.x),width:Math.round(arg.width)};
+  if(!suggestionView){
+    suggestionView=new WebContentsView({webPreferences:{...prefs,preload:path.join(__dirname,"address-suggest-preload.cjs")}});
+    suggestionView.setVisible(false);win.contentView.addChildView(suggestionView);
+    const wc=suggestionView.webContents;
+    wc.setWindowOpenHandler(()=>({action:"deny"}));wc.on("will-navigate",e=>e.preventDefault());
+    wc.once("did-finish-load",()=>{suggestionLoaded=true;paintSuggestions();});
+    wc.loadFile(path.join(__dirname,"address-suggest.html")).catch(()=>closeSuggestions());
+  }
+  paintSuggestions();return rows.length;
+}
+function chooseSuggestion(index){
+  const m=suggestionState,t=tab();
+  if(!m||!t||m.tab!==t.id||!Number.isInteger(index)||!m.rows[index])return false;
+  const url=m.rows[index].url;closeSuggestions();navigate(t,url);t.wc.focus();return true;
+}
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
   if(htmlFullscreen){
+    if(suggestionState)closeSuggestions();
     const owner=htmlFullscreen.tab;splitVisible=false;
     for(const t of tabs.values())updateView(t,t===owner,{x:0,y:0,width:Math.max(1,w),height:Math.max(1,h)});
     return;
@@ -401,6 +442,7 @@ function layout() {
     const index=pair?splitPair.indexOf(t.id):-1;
     updateView(t,index>=0||((blendHold!==null?t.id===blendHold:t.id===active)&&!!t.url&&!t.error&&!blending),index>=0?pair[index]:{x:0,y:80,width,height});
   }
+  if(suggestionState)paintSuggestions();
 }
 // Switching tabs blends: the outgoing page (a fresh snapshot) fades into the incoming one (its last snapshot) in the
 // window's own layer, then the live page takes over. Native page views cannot fade themselves.
@@ -426,6 +468,7 @@ function endBlend(n,focus=true){
 }
 async function select(id, opts = {}) {
   if(!tabs.has(id))return;
+  if(suggestionState)closeSuggestions();
   if(htmlFullscreen&&htmlFullscreen.tab.id!==id)leaveHtmlFullscreen(htmlFullscreen.tab,true);
   const from=tab(),to=tabs.get(id),n=++blendSeq;
   const shown=[...tabs.values()].find(t=>t.lastViewVisible&&!t.priv);
@@ -759,7 +802,7 @@ function newTab(url, opts = {}) {
     items.push({ label: tr("Kopiuj"), role: "copy" }, { label: tr("Wklej"), role: "paste" }, { label: tr("Odśwież"), click: () => wc.reload() });
     Menu.buildFromTemplate(items).popup({ window: win });
   });
-  wc.on("focus",()=>focusSplit(t));
+  wc.on("focus",()=>{if(suggestionState)closeSuggestions();focusSplit(t);});
   wc.on("enter-html-full-screen",()=>enterHtmlFullscreen(t));
   wc.on("leave-html-full-screen",()=>leaveHtmlFullscreen(t));
   wc.on("before-input-event", (e, i) => {focusSplit(t);shortcut(wc,e,i);});
@@ -809,6 +852,7 @@ function closeTab(id) {
 }
 function prepareRestoredTab(t,url){lazyRestore.defer(t,url);t.note=noteId(url);t.title=t.note?tr("Notatka"):new URL(url).hostname;t.allowed=allowed(t);push();}
 function navigate(t, url) {
+  if(suggestionState)closeSuggestions();
   if(t&&tabURL(url)){lazyRestore.cancel(t);t.rendererCrashed=false;}
   const note = noteId(url);
   if (t && note) {
@@ -1341,6 +1385,18 @@ async function command(event, cmd, arg) {
         status(tr("Zakończono synchronizację z ") + name);
       }
       break;
+    case "address-suggestions": return showSuggestions(arg);
+    case "address-suggest-hide": closeSuggestions();return true;
+    case "address-suggest-key": {
+      const m=suggestionState;if(!m||m.tab!==t?.id)return false;
+      if(arg!=="up"&&arg!=="down")return false;
+      m.index=arg==="down"?Math.min(m.rows.length-1,m.index+1):Math.max(-1,m.index-1);paintSuggestions();return true;
+    }
+    case "address-suggest-accept": {
+      const m=suggestionState;
+      if(m&&m.tab===t?.id&&m.query===String(arg||"").trim()&&m.index>=0&&chooseSuggestion(m.index))return true;
+      closeSuggestions();const url=address(arg,ENGINES[store.engine]?.[1]);if(!url)throw Error(tr("Nieprawidłowy lub nieobsługiwany adres."));navigate(t,url);t?.wc.focus();return true;
+    }
     case "go": {
       const url = address(arg, ENGINES[store.engine]?.[1]);
       if (!url) throw Error(tr("Nieprawidłowy lub nieobsługiwany adres."));
@@ -1400,8 +1456,6 @@ async function command(event, cmd, arg) {
     case "convert": {
       if (!arg || typeof arg !== "object" || !t?.media.has(arg.url)) throw Error(tr("Nie odnaleziono źródła w bieżącej karcie."));
       await converter.add(t.media.get(arg.url),arg.mode,t.url,undefined,t.wc.session);
-      panel = "downloads";
-      layout();
       push();
       break;
     }
@@ -1461,8 +1515,6 @@ async function command(event, cmd, arg) {
     case "grab-page":
       if (!httpURL(t?.url)) throw Error(tr("Najpierw otwórz stronę z wideo."));
       await grabber.add({ page: t.url, referer: t.url, audio: arg === "audio", title: t.title, manifests: streamsOf(t),sourceSession:t.wc.session });
-      panel = "downloads";
-      layout();
       push();
       break;
     case "motion":
@@ -1905,7 +1957,7 @@ app.whenReady().then(async () => {
         })();
       }
     }catch{choice=false;d.error=tr("Nie można zapisać w wybranym katalogu.");try{item.cancel();}catch{};}
-    panel="downloads";layout();push();
+    push();
   });
   };
   setupSession(webSession);
@@ -1969,7 +2021,8 @@ app.whenReady().then(async () => {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.on("before-input-event", (e, i) => shortcut(win.webContents, e, i));
-  win.on("resize", layout);
+  win.on("resize",()=>{if(suggestionState)closeSuggestions();layout();});
+  win.on("blur",()=>{if(suggestionState)closeSuggestions();});
   win.on("enter-full-screen",layout);
   win.on("leave-full-screen",()=>{if(htmlFullscreen)leaveHtmlFullscreen(htmlFullscreen.tab,true,true);else layout();});
   // Windows: show() on a window maximized while hidden restores it, so a maximized window is shown by maximize()
@@ -2002,12 +2055,14 @@ app.whenReady().then(async () => {
   });
   win.on("closed", () => {
     clearTimeout(pushTimer);clearTimeout(saveTimer);
+    if(suggestionView&&!suggestionView.webContents.isDestroyed())suggestionView.webContents.close();suggestionView=null;suggestionState=null;suggestionLoaded=false;
     for (const t of tabs.values()) {clearBlockedBatch(t);t.iconRequest=null;t.shot=null;t.sync?.link.close(false);if(!t.wc.isDestroyed())t.wc.close();}
     tabs.clear();tabsByContents.clear();
     privateContexts?.retire();
     win = null;
   });
   ipcMain.handle("browser:command", command);
+  ipcMain.on("address-suggestion-pick",(e,index)=>{if(suggestionView&&e.sender===suggestionView.webContents&&e.senderFrame===e.sender.mainFrame)chooseSuggestion(index);});
   function guest(e) {
     const t = wcTab(e.sender.id);
     if (!t || t !== tab() || !httpURL(e.senderFrame?.url)) throw Error(tr("Nieaktywna karta."));
@@ -2124,7 +2179,7 @@ app.whenReady().then(async () => {
       if(t.wc.isDestroyed()||e.senderFrame.url!==frameUrl)return;
     }
     const job=await converter.add({url,kind:stream?"stream":mediaKind(url)||"video",clip:{startMs:m.startMs,endMs:m.endMs}},"original",frameUrl,undefined,sourceSession);
-    if(!job)return;panel="downloads";layout();push();return tr("Zapisuję. Postęp w panelu Pobieranie.");
+    if(!job)return;push();return tr("Zapisuję. Postęp w panelu Pobieranie.");
   });
   // The video context menu: "Pobierz wideo" / "Pobierz sam dźwięk".
   ipcMain.handle("myhrome:save-player", async (e, m) => {
@@ -2137,8 +2192,6 @@ app.whenReady().then(async () => {
       const manifests = [...new Set([...(Array.isArray(m.manifests) ? m.manifests : []), ...streamsOf(t, e.senderFrame.frameTreeNodeId)])].filter(httpURL);
       const job = await grabber.add({ page: frameUrl, referer: t.url, audio, title: t.title, manifests,sourceSession:t.wc.session });
       if (!job) return;
-      panel = "downloads";
-      layout();
       push();
       return audio ? tr("Pobieram dźwięk. Postęp w panelu Pobieranie.") : tr("Pobieram wideo. Postęp w panelu Pobieranie.");
     }
