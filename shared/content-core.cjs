@@ -7,6 +7,7 @@ const { startVideoGuard } = require('./video-guard.cjs');
 const { startVeil } = require('./page-veil.cjs');
 const { later } = require('./calm.cjs');
 const {collectBatch,commitBatch}=require('./cosmetic-batch.cjs');
+const {createQueue}=require('./cosmetic-queue.cjs');
 
 // host: {
 //   status() -> Promise<{ads, cookies, consentMode} | null>
@@ -28,7 +29,7 @@ function startContent(host) {
     observer = null,
     scanning = false,
     rescan = false,failures=0;
-  const early = [];
+  const early = [],queue=createQueue(document);let chunk=[];
   const seen = { classes: new Set(), ids: new Set(), hrefs: new Set() };
 
   // Video tap protection starts at once (before page scripts add their listeners) and stops if the site is excepted.
@@ -59,12 +60,13 @@ function startContent(host) {
     if(scanning){rescan=true;return;}
     scanning=true;
     try {
-    const {lists,more}=collectBatch(document.querySelectorAll('[class],[id],a[href]'),seen);
-    if (!initial && !lists.classes.length && !lists.ids.length && !lists.hrefs.length) {if(document.body){firstCosmetics=true;prepared();}return;}
+    if(!chunk.length)chunk=queue.take();
+    const {lists,more}=collectBatch(chunk.filter(e=>e.isConnected),seen);
+    if (!initial && !lists.classes.length && !lists.ids.length && !lists.hrefs.length) {chunk=[];if(queue.pending())rescan=true;if(document.body){firstCosmetics=true;prepared();}return;}
     try {
       const result=await host.cosmetics({initial,...lists});
       if(!result)throw Error('No cosmetic response');
-      if(!stopped){await apply(result);commitBatch(seen,lists);initial=false;failures=0;if(more)rescan=true;}
+      if(!stopped){await apply(result);commitBatch(seen,lists);initial=false;failures=0;if(!more)chunk=[];if(more||queue.pending())rescan=true;}
       if(document.body){firstCosmetics=true;prepared();}
     } catch {if(++failures<3&&!stopped)rescan=true;}
     }finally{scanning=false;if(rescan&&!stopped){rescan=false;schedule();}}
@@ -85,9 +87,9 @@ function startContent(host) {
     if (!status || stopped) return;
     if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: (code, id) => (veil.poke(), host.evaluate(code, id)) });
     if (!status.ads && !status.cookies) return;
-    scanDom();
-    observer = new MutationObserver(schedule);
-    observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id', 'href'] });
+    observer=new MutationObserver(records=>{queue.mutate(records);if(queue.pending())schedule();});
+    observer.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['class','id','href']});
+    queue.seed(document.documentElement);scanDom();
     const begin = () => {
       if (stopped) return;
       cleanup = startCleanup(document, { ...status, onActivity: veil.poke });
@@ -106,7 +108,7 @@ function startContent(host) {
       observer?.disconnect();
       clearTimeout(timer);
       cleanup?.();
-      early.length=0;for(const values of Object.values(seen))values.clear();
+      queue.clear();chunk=[];early.length=0;for(const values of Object.values(seen))values.clear();
       extended?.stop();
       videoGuard();
       veil();

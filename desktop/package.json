@@ -1,6 +1,6 @@
 {
   "name": "myhrome-browser",
-  "version": "0.9.33",
+  "version": "0.9.34",
   "description": "Myhrome: browser without ads, pop-ups and cookie prompts, with video download",
   "main": "src/main.cjs",
   "author": "Myhrome contributors",
