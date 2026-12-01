@@ -947,5 +947,6 @@
   "Ocean": "Ocean",
   "Sunset": "Sunset",
   "Forest": "Forest",
-  "Animowane tło na nowej karcie. Animacje można wyłączyć w ustawieniach.": "Animated new-tab background. You can turn animations off in Settings."
+  "Animowane tło na nowej karcie. Animacje można wyłączyć w ustawieniach.": "Animated new-tab background. You can turn animations off in Settings.",
+  "Brak modułu FFprobe w tej paczce.": "FFprobe is missing from this package."
 }

@@ -901,11 +901,19 @@ public class MainActivity extends Activity {
         if(!MediaRules.http(ref)||!Double.isFinite(start)||!Double.isFinite(end)||start!=Math.rint(start)||end!=Math.rint(end)||!DownloadService.validClip((long)start,(long)end)){toast(L.t("Nieprawidłowy fragment A–B."));return;}
         long a=(long)start,b=(long)end;String page=t.url,name=t.title!=null&&!t.title.trim().isEmpty()?t.title.trim():L.t("wideo");
         java.util.function.BiConsumer<String,String> queue=(url,kind)->{if(current!=t||!Objects.equals(page,t.url)||!tabs.contains(t))return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},82);if(DownloadService.enqueueOwned(this,url,ref,name,kind,"original",null,null,null,!t.priv,!t.priv,a,b))toast(L.t("Dodano do pobierania"));};
-        String url=data.optString("url");if(MediaRules.http(url)){queue.accept(url,"stream".equals(MediaRules.kind(url,""))?"stream":"video");return;}
-        JSONArray arr=data.optJSONArray("urls");LinkedHashSet<String> urls=new LinkedHashSet<>();if(arr!=null)for(int i=0;i<arr.length()&&urls.size()<8;i++){String u=arr.optString(i);if(MediaRules.http(u))urls.add(u);}
+        String url=data.optString("url");boolean manifest=MediaRules.http(url)&&"stream".equals(MediaRules.kind(url,""));
+        if(MediaRules.http(url)&&!manifest){queue.accept(url,"video");return;}
+        JSONArray arr=data.optJSONArray("urls");LinkedHashSet<String> urls=new LinkedHashSet<>();if(manifest)urls.add(url);if(arr!=null)for(int i=0;i<arr.length()&&urls.size()<16;i++){String u=arr.optString(i);if(MediaRules.http(u))urls.add(u);}
         if(urls.isEmpty()){toast(L.t("Nie udało się przygotować fragmentu A–B."));return;}
-        ArrayList<String> choices=new ArrayList<>(urls);String[] labels=new String[choices.size()];for(int i=0;i<labels.length;i++)labels[i]=(i+1)+". "+Uri.parse(choices.get(i)).getHost()+" / "+MediaRules.filename(choices.get(i));
-        AppDialogs.choose(this,dark,L.t("Wybierz strumień odpowiadający odtwarzanemu filmowi."),labels,-1,i->queue.accept(choices.get(i),"stream"));
+        if(t.priv){ArrayList<String> choices=new ArrayList<>(urls);String[] labels=new String[choices.size()];for(int i=0;i<labels.length;i++)labels[i]=MediaRules.filename(choices.get(i));AppDialogs.choose(this,dark,L.t("Wybierz materiał"),labels,-1,i->queue.accept(choices.get(i),"stream"));return;}
+        if(streamPicker!=null)streamPicker.dismiss();int generation=++streamPickerGeneration;
+        Dialog loading=AppDialogs.message(this,dark,L.t("Pobierz wideo"),L.t("Sprawdzam dostępne jakości…"),null,null,L.t("Anuluj"),null);streamPicker=loading;
+        final String preferred=manifest?url:null;
+        new Thread(()->{List<HlsCatalog.Manifest> roots;try{roots=StreamInspector.inspectAll(getApplicationContext(),new ArrayList<>(urls),ref,preferred);}catch(Exception e){roots=new ArrayList<>();for(String u:urls)roots.add(HlsCatalog.parse(u,null));roots=HlsCatalog.forPlayer(roots,preferred);}final List<HlsCatalog.Manifest> results=roots;
+            main.post(()->{if(isDestroyed()||generation!=streamPickerGeneration||!loading.isShowing())return;loading.dismiss();if(current!=t||!Objects.equals(page,t.url)||results.isEmpty())return;
+                String[] labels=new String[results.size()];for(int i=0;i<labels.length;i++){HlsCatalog.Manifest m=results.get(i);HlsCatalog.Variant v=HlsCatalog.select(m,null,false);labels[i]=(i+1)+". "+Uri.parse(m.url).getHost()+" / "+MediaRules.filename(m.url)+(v!=null?" · "+quality(v):"");}
+                if(results.size()==1)queue.accept(results.get(0).url,"stream");else streamPicker=AppDialogs.choose(this,dark,L.t("Wybierz materiał"),labels,-1,i->queue.accept(results.get(i).url,"stream"));
+            });},"Myhrome clip inspection").start();
     }
     Dialog streamPicker;int streamPickerGeneration;
     void showStreamChoices(Tab t,String ref,JSONObject data){if(!MediaRules.http(ref)||t!=current){toast(L.t("Nie można sprawdzić strumieni w tej karcie."));return;}JSONArray input=data.optJSONArray("urls");if(input==null)return;

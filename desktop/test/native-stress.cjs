@@ -80,6 +80,8 @@ app.whenReady().then(async()=>{
   await until(async()=>!(await state()).panel,'settings closed');
   original.focus();await original.executeJavaScript('document.documentElement.requestFullscreen().then(()=>true)',true);
   await until(()=>win.isFullScreen()&&viewOf(original).getBounds().y===0,'second fullscreen');
+  original.sendInputEvent({type:'keyDown',keyCode:'A',modifiers:['control']});original.sendInputEvent({type:'keyUp',keyCode:'A',modifiers:['control']});
+  await delay(250);assert.ok(win.isFullScreen()&&await original.executeJavaScript('!!document.fullscreenElement'),'Ctrl+A must not exit fullscreen');
   original.sendInputEvent({type:'keyDown',keyCode:'Escape'});original.sendInputEvent({type:'keyUp',keyCode:'Escape'});
   await until(async()=>!win.isFullScreen()&&viewOf(original).getBounds().y===80&&!(await original.executeJavaScript('!!document.fullscreenElement')),'Escape exits both fullscreen states');
   report.nativeFullscreen=true;

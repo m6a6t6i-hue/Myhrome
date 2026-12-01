@@ -292,7 +292,7 @@ public final class DownloadService extends Service {
     private void download(Task task){Uri destination=null;File temporary=null,workspace=null;boolean published=false;String mime="application/octet-stream";
         foregroundTask=task;
         try{if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));DownloadCleanup.ensure(this);workspace=DownloadWorkspace.create(getCacheDir());
-            if(validClip(task.clipStart,task.clipEnd)){
+            if(validClip(task.clipStart,task.clipEnd)&&!"stream".equals(task.kind)){
                 String source=task.url,format=null;
                 if("stream".equals(task.kind)){LoadedManifest root=readManifest(task,source);source=root.url;String manifest=root.text.trim();boolean hls=manifest.startsWith("#EXTM3U");
                     if(!hls&&!manifest.contains("<MPD"))throw new IOException(L.t("Nie rozpoznano manifestu."));
@@ -325,7 +325,7 @@ public final class DownloadService extends Service {
                 if(!hls&&!manifestText.contains("<MPD"))throw new IOException(L.t("Nie rozpoznano manifestu."));
                 if(manifestText.contains("ContentProtection")||manifestText.contains("METHOD=SAMPLE-AES"))throw new IOException(L.t("Materiał chroniony."));
                 if(hls&&!manifestText.contains("#EXT-X-ENDLIST")&&!manifestText.contains("#EXT-X-STREAM-INF")||manifestText.matches("(?is).*type\\s*=\\s*['\"]dynamic['\"].*"))throw new IOException(L.t("Transmisję na żywo można nagrać."));
-                boolean audio="audio".equals(task.mode);temporary=File.createTempFile("myhrome-export-",".mp4",workspace);
+                boolean audio="audio".equals(task.mode),clip=validClip(task.clipStart,task.clipEnd);long clipDuration=clip?(task.clipEnd-task.clipStart)*1000:-1;temporary=File.createTempFile("myhrome-export-",".mp4",workspace);
                 File local=null,parts=null;
                 if(hls){
                     // HLS: fetch every segment to disk first (parallel, with retries), then build the MP4 from disk.
@@ -336,9 +336,9 @@ public final class DownloadService extends Service {
                 final boolean fromDisk=local!=null;boolean built=false;
                 try{
                     // segments on disk: join them and repackage to MP4 without re-encoding (fast, cannot stall)
-                    if(fromDisk)try{update(task,L.t(L.t("Zapis strumienia · "))+"90%");File v=joinSegments(task,parts,"v.m3u8",new File(parts,"video.join"));File a=new File(parts,"a.m3u8").exists()?joinSegments(task,parts,"a.m3u8",new File(parts,"audio.join")):null;remux(task,v,a,temporary,audio);validateExport(task,temporary,audio,task.expectedAudio,task.expectedDurationUs);built=true;}
+                    if(fromDisk&&!clip)try{update(task,L.t(L.t("Zapis strumienia · "))+"90%");File v=joinSegments(task,parts,"v.m3u8",new File(parts,"video.join"));File a=new File(parts,"a.m3u8").exists()?joinSegments(task,parts,"a.m3u8",new File(parts,"audio.join")):null;remux(task,v,a,temporary,audio);validateExport(task,temporary,audio,task.expectedAudio,task.expectedDurationUs);built=true;}
                         catch(InterruptedIOException e){throw e;}catch(Exception e){android.util.Log.w("MyhromeDownload","remux failed, using Media3",e);}
-                    if(!built){if(temporary.exists()&&!temporary.delete())throw new IOException(L.t("Nie można zapisać pliku."));if(!fromDisk)startTransfer(task,true,-1,0);try{StreamExport.run(this,fromDisk?Uri.fromFile(local).toString():task.url,task.referer,hls?"application/x-mpegURL":"application/dash+xml",temporary,audio,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,L.t("Zapis strumienia · ")+(fromDisk?90+p/10:p)+"%");}public void bytesTransferred(int count){if(!fromDisk)networkBytes(task,count);}});}finally{task.rate.stop();}validateExport(task,temporary,audio,task.expectedAudio,task.expectedDurationUs);}}
+                    if(!built){if(temporary.exists()&&!temporary.delete())throw new IOException(L.t("Nie można zapisać pliku."));if(!fromDisk)startTransfer(task,true,-1,0);try{StreamExport.run(this,fromDisk?Uri.fromFile(local).toString():root.url,task.referer,hls?"application/x-mpegURL":"application/dash+xml",temporary,audio,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,L.t("Zapis strumienia · ")+(fromDisk?90+p/10:p)+"%");}public void bytesTransferred(int count){if(!fromDisk)networkBytes(task,count);}},clip?task.clipStart:-1,clip?task.clipEnd:-1);}finally{task.rate.stop();}validateExport(task,temporary,audio,task.expectedAudio,clip?clipDuration:task.expectedDurationUs);}}
                 finally{if(parts!=null)deleteTree(parts);}
                 mime=audio?"audio/mp4":"video/mp4";task.total=temporary.length();task.received=0;task.finalCopy=true;update(task,L.t("Zapisywanie pliku…")+" 99%");destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
             }else{

@@ -69,7 +69,7 @@ binary=folder/'resources/bin';binary.mkdir(parents=True,exist_ok=True)
 licensefolder=folder/'Licenses';licensefolder.mkdir(exist_ok=True)
 with ZipFile(encoder) as archive:
     for name in archive.namelist():
-        if '/bin/' in name and (name.endswith('.dll') or name.endswith('/ffmpeg.exe')):
+        if '/bin/' in name and (name.endswith('.dll') or name.endswith('/ffmpeg.exe') or name.endswith('/ffprobe.exe')):
             (binary/Path(name).name).write_bytes(archive.read(name))
         if name.endswith('/LICENSE.txt'):(licensefolder/'FFmpeg-LGPL-3.0.txt').write_bytes(archive.read(name))
 shutil.copy2(ytdlp,binary/'yt-dlp.exe')

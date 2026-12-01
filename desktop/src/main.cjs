@@ -523,7 +523,7 @@ function shortcut(wc, event, input) {
     ctrl = input.control || input.meta;
   if(htmlFullscreen&&(key==="escape"||key==="f11")){event.preventDefault();leaveHtmlFullscreen(htmlFullscreen.tab,true);return;}
   // Any browser-level navigation or chrome shortcut must first reveal the chrome.
-  if(htmlFullscreen&&(ctrl||input.alt)&&["a","l","t","p","n","m","w","tab","r","d",",","f","arrowleft","arrowright"].includes(key))leaveHtmlFullscreen(htmlFullscreen.tab,true);
+  if(htmlFullscreen&&((ctrl&&(["l","t","p","w","tab","r","d",",","f"].includes(key)||input.shift&&["a","n","m"].includes(key)))||input.alt&&["arrowleft","arrowright"].includes(key)))leaveHtmlFullscreen(htmlFullscreen.tab,true);
   if (ctrl && input.shift && key === "a") {event.preventDefault();showTabSearch();}
   else if (ctrl && key === "l") {
     event.preventDefault();

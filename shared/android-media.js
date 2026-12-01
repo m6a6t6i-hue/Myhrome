@@ -29,7 +29,7 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
   let levelWait = null;
   const fullscreenControls=startFullscreenControls({
     fitVideo: true,
-    saveClip:async(v,a,b)=>{const m=await clipRequest(v,a,b,streams);port.postMessage({type:'save-clip',...m});return tr('Sprawdź listę pobrań');},
+    saveClip:async(v,a,b)=>{const m=await clipRequest(v,a,b,streams);if(m.url&&/\.(m3u8|mpd)(?:[?#]|$)/i.test(m.url)){const related=await streams().catch(()=>[]);if((v.currentSrc||v.src||'')!==m.url||v.mediaKeys||!v.isConnected)throw Error('player changed');m.urls=[...new Set([m.url,...related.reverse()])].slice(0,16);}port.postMessage({type:'save-clip',...m});return tr('Sprawdź listę pobrań');},
     levels: {
       get: () =>
         new Promise((resolve, reject) => {

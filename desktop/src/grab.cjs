@@ -66,6 +66,7 @@ function parseProgress(line) {
   return p;
 }
 
+function mayFallback(log){return !/DRM|Sign in to confirm|confirm you.?re not a bot|login required|requires? (?:login|authentication)|Private video|members[- ]only/i.test(log)&&/Unsupported URL|No video formats found|Unable to extract|no suitable/i.test(log);}
 function explain(log) {
   if (/DRM/i.test(log)) return tr('Materiał jest chroniony DRM. Pobranie nie jest możliwe, nagrywanie też zostanie zablokowane.');
   if (/Sign in to confirm|confirm you.?re not a bot|login required|requires? (?:login|authentication)|Private video|members[- ]only/i.test(log))
@@ -374,7 +375,7 @@ function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window,
       if (job.status === 'cancelled') return;
       if (r.code !== 0) {
         const message = explain(r.log);
-        if (/Nie znaleziono wideo/.test(message) && job.manifests?.length && fallback) {
+        if (mayFallback(r.log) && job.manifests?.length && fallback) {
           job.status = 'interrupted';
           job.error = tr('Strona nieobsługiwana przez moduł. Zapisuję wykryty strumień.');
           changed();
@@ -475,4 +476,4 @@ function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window,
   return { add, retry, cancel, stop, warm };
 }
 
-module.exports = { createGrabber, cookieFile, parseProgress, explain, safeName, registrable, needsJsRuntime };
+module.exports={ createGrabber, cookieFile, parseProgress, explain, safeName, registrable, needsJsRuntime ,mayFallback};
