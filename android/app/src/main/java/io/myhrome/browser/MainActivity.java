@@ -210,6 +210,8 @@ public class MainActivity extends Activity {
     Tab createTab(boolean open,boolean priv){Tab t=new Tab();t.openedFrom=current;t.priv=priv;setup(t);tabs.add(t);if(open)t.session.open(runtime);return t;}
     // A tab's GeckoSession with every delegate; also used to bring a crashed tab back.
     String privateContextId;int retainedPrivateDownloads;
+    final DownloadSessionLease<GeckoSession> downloadSessions=new DownloadSessionLease<>();
+    void closeDownloadSession(GeckoSession session){downloadSessions.detach(session,()->{if(session.isOpen())session.close();});}
     String privateContext(){if(privateContextId==null)privateContextId="myhrome-private-"+UUID.randomUUID();return privateContextId;}
     void retirePrivateContext(){if(privateContextId==null||retainedPrivateDownloads>0)return;for(Tab t:tabs)if(t.priv)return;String id=privateContextId;privateContextId=null;try{runtime.getStorageController().clearDataForSessionContext(id);}catch(Exception ignored){}}
     void setup(Tab t){GeckoSessionSettings.Builder settings=new GeckoSessionSettings.Builder().usePrivateMode(t.priv);if(t.priv)settings.contextId(privateContext());t.session=new GeckoSession(settings.build());if(t.desktop){t.session.getSettings().setUserAgentMode(GeckoSessionSettings.USER_AGENT_MODE_DESKTOP);t.session.getSettings().setViewportMode(GeckoSessionSettings.VIEWPORT_MODE_DESKTOP);}t.session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
@@ -628,9 +630,9 @@ public class MainActivity extends Activity {
     // every tab goes; one new empty tab stays, like a fresh start
     void rememberClosed(Tab t){if(t!=null&&!t.priv&&MediaRules.http(t.url)){closedTabs.addLast(t.url);while(closedTabs.size()>20)closedTabs.removeFirst();}}
     void reopenClosedTab(){if(closedTabs.isEmpty()){toast(L.t("Brak zamkniętych kart"));return;}if(tabs.size()>=24){toast(L.t("Możesz otworzyć do 24 kart"));return;}newTab(closedTabs.removeLast());}
-    void closeAllTabs(){for(Tab t:new ArrayList<>(tabs)){rememberClosed(t);tabs.remove(t);endTab(t);if(web.getSession()==t.session)web.releaseSession();if(t.session.isOpen())t.session.close();}retirePrivateContext();current=null;newTab(null);saveTabs();toast(L.t("Zamknięto wszystkie karty"));}
+    void closeAllTabs(){for(Tab t:new ArrayList<>(tabs)){rememberClosed(t);tabs.remove(t);endTab(t);if(web.getSession()==t.session)web.releaseSession();closeDownloadSession(t.session);}retirePrivateContext();current=null;newTab(null);saveTabs();toast(L.t("Zamknięto wszystkie karty"));}
     void close(Tab t){closeTab(t,true,false);}
-    void closeTab(Tab t,boolean remember,boolean retainSession){if(!tabs.remove(t))return;if(remember)rememberClosed(t);endTab(t);if(current==t&&web.getSession()!=null)web.releaseSession();if(!retainSession&&t.session.isOpen())t.session.close();if(t.priv)retirePrivateContext();if(current==t){clearFade();if(tabs.isEmpty()){current=null;newTab(null);}else select(!remember&&tabs.contains(t.openedFrom)?t.openedFrom:tabs.get(tabs.size()-1));}else update();saveTabs();}
+    void closeTab(Tab t,boolean remember,boolean retainSession){if(!tabs.remove(t))return;if(remember)rememberClosed(t);endTab(t);if(current==t&&web.getSession()!=null)web.releaseSession();closeDownloadSession(t.session);if(t.priv)retirePrivateContext();if(current==t){clearFade();if(tabs.isEmpty()){current=null;newTab(null);}else select(!remember&&tabs.contains(t.openedFrom)?t.openedFrom:tabs.get(tabs.size()-1));}else update();saveTabs();}
     // Tab switcher: a grid of page snapshots, like Chrome. The current page is captured first, so it is fresh.
     Dialog tabSearchDialog;
     void showTabSearch(){
@@ -882,16 +884,14 @@ public class MainActivity extends Activity {
     }
     void acceptFile(Tab t,String url,String referer,String name,String kind,String mode,WebResponse response){
         if(response==null){download(url,referer,name,kind,mode,null);return;}
-        boolean retain=tabs.contains(t)&&temporaryFileTab(t);
-        Runnable release=null;
-        if(retain){
-            GeckoSession session=t.session;boolean priv=t.priv;if(priv)retainedPrivateDownloads++;
-            release=()->new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{try{if(session.isOpen())session.close();}finally{if(priv){retainedPrivateDownloads--;retirePrivateContext();}}});
-        }
-        // Keep a detached download session alive until the response body has been consumed.
+        final boolean temporary=tabs.contains(t)&&temporaryFileTab(t);
+        final Runnable release=downloadSessions.retain(t.session);
+        final boolean priv=t.priv;if(priv)retainedPrivateDownloads++;
+        Runnable finished=()->new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{try{release.run();}finally{if(priv){retainedPrivateDownloads--;retirePrivateContext();}}});
+        // All response bodies, not just temporary file tabs, hold a session lease.
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},82);
-        boolean queued=DownloadService.enqueueOwned(this,url,referer,name,kind,mode,response,null,release,!t.priv,false);
-        finishFileTab(t,retain);
+        boolean queued=DownloadService.enqueueOwned(this,url,referer,name,kind,mode,response,null,finished,!t.priv,false);
+        finishFileTab(t,temporary);
         if(queued)toast(L.t("Dodano do pobierania"));
     }
     void download(String url,String referer,String name,String kind,String mode,WebResponse response){download(url,referer,name,kind,mode,response,null);}
@@ -1750,5 +1750,5 @@ public class MainActivity extends Activity {
     }
     @Override protected void onPause(){qrInvitation=null;updateResumed=false;super.onPause();main.removeCallbacks(previewTick);main.removeCallbacks(autoTick);if(!authenticating)backgroundAt=SystemClock.elapsedRealtime();saveTabs();if(current!=null&&current.session.isOpen())current.session.setActive(false);}
     @Override protected void onResume(){super.onResume();main.removeCallbacks(previewTick);main.postDelayed(previewTick,60000);updateResumed=true;if(Vault.hasFailure())warnStorage();systemRefresh();scheduleAutoSync();lockStart();if(current!=null&&current.session.isOpen())current.session.setActive(true);schedulePreview(current,350);main.post(this::showPendingUpdate);if(pendingQRScan!=null)main.post(this::finishQRScan);}
-    @Override protected void onDestroy(){stopAddressMotion();if(androidPermissions!=null){androidPermissions.reject();androidPermissions=null;androidPermissionTab=null;androidPermissionPage=null;androidPermissionNames=null;}cancelWebAuthn();if(runtime!=null&&runtime.getActivityDelegate()==webAuthnDelegate)runtime.setActivityDelegate(null);if(updateDialog!=null)updateDialog.dismiss();if(tabSearchDialog!=null)tabSearchDialog.dismiss();if(tabGridDialog!=null)tabGridDialog.dismiss();if(downloadsDialog!=null)downloadsDialog.dismiss();if(syncHub!=null)syncHub.stop();MediaService.controls=null;MediaService.end(this);unregisterReceiver(captureState);stopCapture();saveTabs();if(fileResult!=null&&filePrompt!=null)fileResult.complete(filePrompt.dismiss());if(web.getSession()!=null)web.releaseSession();for(Tab t:tabs)if(t.session.isOpen())t.session.close();tabs.clear();retirePrivateContext();if(ublock!=null)ublock.setMessageDelegate(null,"myhrome_shield");if(shieldPort!=null)shieldPort.disconnect();main.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override protected void onDestroy(){stopAddressMotion();if(androidPermissions!=null){androidPermissions.reject();androidPermissions=null;androidPermissionTab=null;androidPermissionPage=null;androidPermissionNames=null;}cancelWebAuthn();if(runtime!=null&&runtime.getActivityDelegate()==webAuthnDelegate)runtime.setActivityDelegate(null);if(updateDialog!=null)updateDialog.dismiss();if(tabSearchDialog!=null)tabSearchDialog.dismiss();if(tabGridDialog!=null)tabGridDialog.dismiss();if(downloadsDialog!=null)downloadsDialog.dismiss();if(syncHub!=null)syncHub.stop();MediaService.controls=null;MediaService.end(this);unregisterReceiver(captureState);stopCapture();saveTabs();if(fileResult!=null&&filePrompt!=null)fileResult.complete(filePrompt.dismiss());if(web.getSession()!=null)web.releaseSession();for(Tab t:tabs)closeDownloadSession(t.session);tabs.clear();retirePrivateContext();if(ublock!=null)ublock.setMessageDelegate(null,"myhrome_shield");if(shieldPort!=null)shieldPort.disconnect();main.removeCallbacksAndMessages(null);super.onDestroy();}
 }

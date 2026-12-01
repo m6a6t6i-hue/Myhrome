@@ -9,7 +9,7 @@ app.setPath('userData',path.join(root,'profile'));
 fs.mkdirSync(path.join(root,'downloads'),{recursive:true});app.setPath('downloads',path.join(root,'downloads'));
 app.disableHardwareAcceleration();
 const started=performance.now();
-const server=http.createServer((req,res)=>{if(req.url==='/qa-download'){res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="qa-download.txt"','Content-Length':12,'ETag':'"qa"','Last-Modified':'Mon, 01 Jan 2024 00:00:00 GMT','Accept-Ranges':'bytes'});res.end('qa-download!');return;}res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<!doctype html><title>Local fixture</title><h1>Local fixture</h1><input id="draft"><p>Keep this page</p>');});
+const server=http.createServer((req,res)=>{if(req.url?.startsWith('/qa-independent-')){const name=req.url.slice(1)+'.mp4';res.writeHead(200,{'Content-Type':'video/mp4','Content-Disposition':'attachment; filename="'+name+'"','Content-Length':4096});let sent=0;const timer=setInterval(()=>{if(sent>=4096){clearInterval(timer);res.end();return;}res.write(Buffer.alloc(512,65));sent+=512;},250);res.on('close',()=>clearInterval(timer));return;}if(req.url==='/qa-download'){res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="qa-download.txt"','Content-Length':12,'ETag':'"qa"','Last-Modified':'Mon, 01 Jan 2024 00:00:00 GMT','Accept-Ranges':'bytes'});res.end('qa-download!');return;}res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<!doctype html><title>Local fixture</title><h1>Local fixture</h1><input id="draft"><p>Keep this page</p>');});
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,description,timeout=20000){const t=Date.now();while(Date.now()-t<timeout){const result=await fn();if(result)return result;await delay(100);}throw Error('Timed out: '+description);}
 const report={platform:process.platform,rounds:[],startupMs:null};
@@ -107,6 +107,14 @@ app.whenReady().then(async()=>{
   await until(async()=>(await state()).downloads.some(d=>d.status==='completed'&&d.name==='qa-download.txt'),'accepted download',30000);
   assert.equal(fs.readFileSync(path.join(root,'downloads','qa-download.txt'),'utf8'),'qa-download!');
   report.customDownload=true;
+  // Session-owned HTTP downloads must finish after their source page has closed.
+  await cmd('open-new',base+'independent');const downloadTab=await until(async()=>(await state()).tabs.find(t=>t.url===base+'independent'&&!t.loading),'independent source');const downloadWc=await until(()=>webContents.getAllWebContents().find(w=>w.getURL()===base+'independent'),'source wc');
+  for(const n of [1,2,3])downloadWc.session.downloadURL(base+'qa-independent-'+n,{headers:{Referer:base+'independent'}});
+  await cmd('close',downloadTab.id);
+  for(let n=0;n<3;n++){const dialog=await until(()=>BrowserWindow.getAllWindows().find(w=>w!==win&&!w.isDestroyed()&&w.webContents.getURL().endsWith('app-dialog.html')),'parallel download confirmation');await until(()=>dialog.webContents.executeJavaScript('document.querySelectorAll("#actions button").length===3'),'parallel confirmation ready');await dialog.webContents.executeJavaScript('document.querySelectorAll("#actions button")[2].click()');await until(()=>dialog.isDestroyed(),'dialog closed');}
+  await until(async()=>(await state()).downloads.filter(d=>d.name.startsWith('qa-independent-')&&d.status==='completed').length===3,'three downloads complete after tab closed',30000);
+  for(const n of [1,2,3])assert.equal(fs.statSync(path.join(root,'downloads','qa-independent-'+n+'.mp4')).size,4096);report.detachedDownloads=true;
+  await cmd('select',originalId);
   // Real DOM fullscreen in a native WebContentsView must cover the entire
   // BrowserWindow, not merely the former page rectangle below the address bar.
   const viewOf=w=>win.contentView.children.find(v=>v.webContents===w);

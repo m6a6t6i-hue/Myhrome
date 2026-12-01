@@ -25,7 +25,7 @@ async function inspect(session,source,referer,seen=new Set()) {
 }
 function createConverter({session,retainSession=()=>()=>{},dialog,window,downloads,changed,route=()=>null}) {
   const queue=[];let running=0;
-  function runNext(){while(running<2&&queue.length){const job=queue.shift();if(job.status==='cancelled'){job.releaseSession?.();delete job.releaseSession;delete job.sourceSession;continue;}running++;void run(job);}}
+  function runNext(){while(running<3&&queue.length){const job=queue.shift();if(job.status==='cancelled'){job.releaseSession?.();delete job.releaseSession;delete job.sourceSession;continue;}running++;void run(job);}}
   async function run(job){const session=job.sourceSession;job.status='progress';changed();try{
     if(job.kind==='stream')await inspect(session,job.url,job.referer);if(job.status==='cancelled')return;
     const ffmpeg=ffmpegPath(),probe=job.clip?clipCheck.probePath(ffmpeg):null;if(job.clip&&!probe)throw Error(tr('Brak modułu FFprobe w tej paczce.'));const encoder=job.clip?await clipCheck.videoEncoder(ffmpeg):[];if(job.status==='cancelled')return;

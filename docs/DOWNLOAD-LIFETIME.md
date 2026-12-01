@@ -1,0 +1,3 @@
+# 0.9.45 download lifetime
+Android: three service workers; per-job progress notifications and a foreground summary; session leases for every accepted external response, including ordinary tab closure and close-all. Resume validates byte offsets. The source server can still invalidate time-limited URLs, and live recording still needs playback. Download tasks remain in memory, not persisted across force-stop or reboot.
+Windows: direct normal-profile media requests use Electron Session.downloadURL with captured referer, not a tab's WebContents. Converter and extractor each run up to three jobs. Private downloads retain their existing code path and privacy boundaries. No new access to DRM or other restricted material.

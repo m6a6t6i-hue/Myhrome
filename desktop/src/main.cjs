@@ -1395,7 +1395,7 @@ async function command(event, cmd, arg) {
       return [...t.media.values()];
     }
     case "download":
-      if (t?.media.has(arg) && t.media.get(arg).kind !== "stream") t.wc.downloadURL(arg);
+      if (t?.media.has(arg) && t.media.get(arg).kind !== "stream"&&httpURL(arg)){if(t.priv)t.wc.downloadURL(arg);else t.wc.session.downloadURL(arg,{headers:{Referer:t.url}});}
       break;
     case "convert": {
       if (!arg || typeof arg !== "object" || !t?.media.has(arg.url)) throw Error(tr("Nie odnaleziono źródła w bieżącej karcie."));
@@ -2150,7 +2150,8 @@ app.whenReady().then(async () => {
       await converter.add({url,kind},m.only?"mp3":"original",frameUrl,undefined,t.wc.session);
       return tr("Zapisuję. Postęp w panelu Pobieranie.");
     }
-    t.wc.downloadURL(url);
+    if(t.priv)t.wc.downloadURL(url,{headers:{Referer:frameUrl}});
+    else t.wc.session.downloadURL(url,{headers:{Referer:frameUrl}});
   });
   win.loadFile(path.join(__dirname, "index.html"));
   win.webContents.once("did-finish-load", () => {

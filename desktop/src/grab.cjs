@@ -408,7 +408,7 @@ function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window,
     }
   }
   function next() {
-    while (running < 2 && queue.length) {
+    while (running < 3 && queue.length) {
       const job = queue.shift();
       if(job.status==='cancelled'){job.releaseSession?.();delete job.releaseSession;delete job.sourceSession;delete job.page;delete job.referer;delete job.manifests;job.retryable=false;continue;}
       running++;
