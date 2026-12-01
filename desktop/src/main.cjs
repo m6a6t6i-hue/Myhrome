@@ -324,6 +324,7 @@ function emit() {
       total: d.total,
       status: d.status,
       pausable: d.pausable,
+      retryable: d.status==='interrupted'&&d.retryable===true&&!d.sourceSession,
       error: d.error || "",
       detail: d.detail || "",
       seconds: d.seconds || 0,
@@ -1404,6 +1405,9 @@ async function command(event, cmd, arg) {
         d.status=d.item.isPaused()?"paused":"progressing";push();
       }
       break;
+    }
+    case "retry-download": {
+      const d=downloads.get(arg);if(d?.status==="interrupted"&&d.retryable){if(d.type==="grab")await grabber.retry(arg);else if(d.type==="convert")await converter.retry(arg);}break;
     }
     case "cancel": {
       const d = downloads.get(arg);

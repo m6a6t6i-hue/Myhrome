@@ -857,12 +857,12 @@ public class MainActivity extends Activity {
         }
         // Keep a detached download session alive until the response body has been consumed.
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},82);
-        boolean queued=DownloadService.enqueueOwned(this,url,referer,name,kind,mode,response,null,release);
+        boolean queued=DownloadService.enqueueOwned(this,url,referer,name,kind,mode,response,null,release,!t.priv,false);
         finishFileTab(t,retain);
         if(queued)toast(L.t("Dodano do pobierania"));
     }
     void download(String url,String referer,String name,String kind,String mode,WebResponse response){download(url,referer,name,kind,mode,response,null);}
-    void download(String url,String referer,String name,String kind,String mode,WebResponse response,String variant){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},82);DownloadService.enqueue(this,url,referer,name,kind,mode,response,variant);toast(L.t("Dodano do pobierania"));}
+    void download(String url,String referer,String name,String kind,String mode,WebResponse response,String variant){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},82);boolean normal=current==null||!current.priv;if(DownloadService.enqueueOwned(this,url,referer,name,kind,mode,response,variant,null,normal,normal&&response==null))toast(L.t("Dodano do pobierania"));}
     Dialog streamPicker;int streamPickerGeneration;
     void showStreamChoices(Tab t,String ref,JSONObject data){if(!MediaRules.http(ref)||t!=current){toast(L.t("Nie można sprawdzić strumieni w tej karcie."));return;}JSONArray input=data.optJSONArray("urls");if(input==null)return;
         LinkedHashSet<String> set=new LinkedHashSet<>();for(int i=0;i<input.length()&&set.size()<16;i++){String u=input.optString(i);if(MediaRules.http(u))set.add(u);}if(set.isEmpty())return;
@@ -892,10 +892,10 @@ public class MainActivity extends Activity {
     static final class DownloadRow {TextView name,detail;ProgressBar bar;TextView cancel;}
     void showDownloads(){
         if(downloadsDialog!=null&&downloadsDialog.isShowing())return;
-        LinearLayout list=vertical(),active=vertical(),completed=vertical();list.addView(active);list.addView(completed);
+        LinearLayout list=vertical(),active=vertical(),failed=vertical(),completed=vertical();list.addView(active);list.addView(failed);list.addView(completed);
         Dialog dialog=sheet(L.t("Pobrane"),list,0);downloadsDialog=dialog;
         Map<Integer,DownloadRow> rows=new LinkedHashMap<>();
-        String[] last={null};Runnable refresh=new Runnable(){public void run(){
+        String[] last={null};List<Integer> failedIds=new ArrayList<>();Runnable refresh=new Runnable(){public void run(){
             if(!dialog.isShowing()||isDestroyed())return;
             List<DownloadService.DownloadState> states=DownloadService.activeDownloads();List<Integer> ids=new ArrayList<>();for(DownloadService.DownloadState st:states)ids.add(st.id);
             if(!ids.equals(new ArrayList<>(rows.keySet()))){
@@ -915,8 +915,16 @@ public class MainActivity extends Activity {
                 if(!st.cancelled&&st.eta>=0)detail+=" · "+DownloadService.etaLabel(st.eta,st.etaStage);
                 r.detail.setText(detail);boolean unknown=st.percent<0||st.cancelled;if(r.bar.isIndeterminate()!=unknown)r.bar.setIndeterminate(unknown);if(!unknown)r.bar.setProgress(st.percent);r.cancel.setEnabled(!st.cancelled);r.cancel.setAlpha(st.cancelled?.4f:1f);
             }
-            String stored=Vault.read(prefs,"downloads","[]"),key=stored+"|"+states.isEmpty();if(!key.equals(last[0])){last[0]=key;completed.removeAllViews();JSONArray entries;try{entries=new JSONArray(stored);}catch(Exception e){entries=new JSONArray();}
-                if(entries.length()==0&&states.isEmpty()){TextView empty=label(L.t("Brak pobrań"),15,MUTED);empty.setPadding(dp(4),dp(16),dp(4),dp(16));completed.addView(empty);}
+            List<DownloadService.FailedDownload> failures=DownloadService.failedDownloads();List<Integer> fids=new ArrayList<>();for(DownloadService.FailedDownload f:failures)fids.add(f.id);
+            if(!fids.equals(failedIds)){failedIds.clear();failedIds.addAll(fids);failed.removeAllViews();
+                if(!failures.isEmpty()){TextView heading=label(L.t("Nieudane"),13,MUTED);heading.setPadding(dp(4),dp(12),0,dp(4));failed.addView(heading);}
+                for(DownloadService.FailedDownload f:failures){LinearLayout item=vertical();item.setPadding(dp(4),dp(10),dp(4),dp(8));TextView name=label(f.name,15,TEXT);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);item.addView(name);
+                    item.addView(label(L.t("Nie udało się pobrać pliku"),12,MUTED));LinearLayout actions=horizontal();
+                    if(f.retryable()){TextView retry=action(L.t("Ponów"),L.t("Ponów"),()->DownloadService.retry(MainActivity.this,f.id));retry.setTextColor(ACCENT);actions.addView(retry);}
+                    TextView forget=action(L.t("Usuń z listy"),L.t("Usuń z listy"),()->DownloadService.forgetFailed(f.id));actions.addView(forget);item.addView(actions);failed.addView(item);}
+            }
+            String stored=Vault.read(prefs,"downloads","[]"),key=stored+"|"+states.isEmpty()+"|"+failures.isEmpty();if(!key.equals(last[0])){last[0]=key;completed.removeAllViews();JSONArray entries;try{entries=new JSONArray(stored);}catch(Exception e){entries=new JSONArray();}
+                if(entries.length()==0&&states.isEmpty()&&failures.isEmpty()){TextView empty=label(L.t("Brak pobrań"),15,MUTED);empty.setPadding(dp(4),dp(16),dp(4),dp(16));completed.addView(empty);}
                 if(entries.length()>0){TextView heading=label(L.t("Ukończone"),13,MUTED);heading.setPadding(dp(4),dp(12),0,dp(4));completed.addView(heading);}
                 for(int i=0;i<entries.length()&&i<200;i++){JSONObject item=entries.optJSONObject(i);if(item==null)continue;LinearLayout row=horizontal();TextView name=label(item.optString("name"),15,TEXT);name.setPadding(dp(4),dp(14),dp(8),dp(14));name.setOnClickListener(v->openDownloadedFile(item));row.addView(name,new LinearLayout.LayoutParams(0,-2,1));row.addView(action("×",L.t("Usuń ")+item.optString("name"),()->{dialog.dismiss();removeDownload(item);}));completed.addView(row);}
                 if(entries.length()>0){TextView clear=action(L.t("Wyczyść listę"),L.t("Wyczyść listę pobranych"),()->{Vault.write(prefs,"downloads","[]");toast(L.t("Lista wyczyszczona. Pliki zostały w Pobrane / Myhrome."));});clear.setTextSize(15);clear.setTextColor(ACCENT);completed.addView(clear);}

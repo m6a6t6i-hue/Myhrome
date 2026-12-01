@@ -494,7 +494,7 @@ function renderPanel() {
         actions.append(button(tr("Pokaż w folderze"), () => cmd("reveal", d.id)));
         actions.append(button(tr("Usuń plik"), () => confirm(tr("Przenieść „") + d.name + tr("” do kosza?")) && cmd("delete-file", d.id)));
         actions.append(button(tr("Usuń z listy"), () => cmd("forget", d.id)));
-      } else if (["cancelled", "interrupted"].includes(d.status)) actions.append(button(tr("Usuń z listy"), () => cmd("forget", d.id)));
+      } else if (["cancelled", "interrupted"].includes(d.status)) {if(d.retryable)actions.append(button(tr("Ponów"), () => cmd("retry-download", d.id)));actions.append(button(tr("Usuń z listy"), () => cmd("forget", d.id)));}
       else {
         if (d.pausable) actions.append(button(d.status === "paused" ? tr("Wznów") : tr("Wstrzymaj"), () => cmd("pause", d.id)));
         actions.append(button(tr("Anuluj"), () => cmd("cancel", d.id)));

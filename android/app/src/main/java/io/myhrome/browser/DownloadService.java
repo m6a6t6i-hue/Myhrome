@@ -20,6 +20,20 @@ public final class DownloadService extends Service {
     private static final String CHANNEL="myhrome-downloads";
     private static final AtomicInteger IDS=new AtomicInteger(100);
     private static final ConcurrentHashMap<Integer,Task> TASKS=new ConcurrentHashMap<>();
+    private static final LinkedHashMap<Integer,FailedDownload> FAILED=new LinkedHashMap<>();
+    static final class FailedDownload {
+        final int id; final String name,url,referer,kind,mode,variant;
+        FailedDownload(Task t){id=t.id;name=t.name;url=t.retryable?t.url:null;referer=t.retryable?t.referer:null;kind=t.kind;mode=t.mode;variant=t.retryable?t.variant:null;}
+        boolean retryable(){return url!=null;}
+    }
+    static synchronized List<FailedDownload> failedDownloads(){return new ArrayList<>(FAILED.values());}
+    static synchronized void forgetFailed(int id){FAILED.remove(id);}
+    static synchronized boolean retry(Context c,int id){
+        FailedDownload f=FAILED.get(id);if(f==null||!f.retryable())return false;
+        if(!enqueueOwned(c,f.url,f.referer,f.name,f.kind,f.mode,null,f.variant,null,true,true))return false;
+        FAILED.remove(id);return true;
+    }
+    private static synchronized void recordFailure(Task t){if(!t.keepFailure)return;FAILED.put(t.id,new FailedDownload(t));while(FAILED.size()>32)FAILED.remove(FAILED.keySet().iterator().next());}
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private NotificationManager notifications;
     private GeckoWebExecutor network;
@@ -27,14 +41,17 @@ public final class DownloadService extends Service {
     private final Handler speedHandler=new Handler(Looper.getMainLooper());
     private final Runnable speedTick=new Runnable(){public void run(){Task t=foregroundTask;if(t!=null&&!t.cancelled)notifyProgress(t);speedHandler.postDelayed(this,1000);}};
     private static final class Task {
-        int id;String url,referer,kind,mode,variant;long expectedDurationUs=-1;boolean expectedAudio;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;Runnable onFinished;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
+        int id;String url,referer,kind,mode,variant;long expectedDurationUs=-1;boolean expectedAudio,keepFailure,retryable;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;Runnable onFinished;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
     }
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response){enqueue(context,url,referer,name,kind,mode,response,null);}
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant){enqueueOwned(context,url,referer,name,kind,mode,response,variant,null);}
     static boolean enqueueOwned(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant,Runnable finished){
+        return enqueueOwned(context,url,referer,name,kind,mode,response,variant,finished,false,false);
+    }
+    static boolean enqueueOwned(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant,Runnable finished,boolean keepFailure,boolean retryable){
         if(!MediaRules.http(url)){close(response);if(finished!=null)finished.run();return false;}
         if(TASKS.size()>=8){close(response);android.widget.Toast.makeText(context,L.t("Kolejka pobierania jest pełna"),android.widget.Toast.LENGTH_SHORT).show();if(finished!=null)finished.run();return false;}
-        Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;task.variant=variant;task.onFinished=finished;
+        Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;task.variant=variant;task.onFinished=finished;task.keepFailure=keepFailure;task.retryable=retryable&&response==null;
         if(!"original".equals(mode)||"stream".equals(kind)||"extract".equals(kind))name=MediaRules.filename("https://download.invalid/"+Uri.encode(name));
         else name=DownloadFilename.resolve(url,response==null?null:response.headers,name);
         if("audio".equals(mode))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".m4a";
@@ -314,7 +331,7 @@ public final class DownloadService extends Service {
             Notification.Builder completed=notification(task,L.t("Zapisano w Pobrane / Myhrome"),false)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentIntent(fileIntent).setAutoCancel(true);
             notifications.notify("completed:"+destination.toString(),task.id,completed.build());
-        }catch(Exception error){if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).setAutoCancel(true).build());}
+        }catch(Exception error){if(!published&&!task.cancelled)recordFailure(task);if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).setAutoCancel(true).build());}
         finally{task.rate.stop();if(foregroundTask==task)foregroundTask=null;close(task.response);deleteTree(workspace);TASKS.remove(task.id);if(task.onFinished!=null)task.onFinished.run();if(TASKS.isEmpty()){stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}}
     }
     static synchronized void remember(Context context,String name,Uri uri,String mime){try{android.content.SharedPreferences prefs=context.getSharedPreferences("myhrome",MODE_PRIVATE);JSONArray entries=new JSONArray(Vault.read(prefs,"downloads","[]"));JSONObject item=new JSONObject();item.put("name",name);item.put("uri",uri.toString());item.put("mime",mime);JSONArray next=new JSONArray();next.put(item);for(int i=0;i<entries.length()&&next.length()<100;i++)next.put(entries.get(i));Vault.write(prefs,"downloads",next.toString());}catch(Exception ignored){}}

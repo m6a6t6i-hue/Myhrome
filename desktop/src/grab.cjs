@@ -400,6 +400,7 @@ function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window,
       try{if(cookies)fs.rmSync(cookies,{force:true});}catch{}
       job.releaseSession?.();delete job.releaseSession;delete job.sourceSession;
       if (job.status !== 'completed') cleanupParts(job);
+      if(job.status!=='interrupted'||!job.retryable){delete job.page;delete job.referer;delete job.manifests;job.retryable=false;}
       running--;
       changed();
       next();
@@ -424,11 +425,14 @@ function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window,
       filters: [{ name: audio ? tr('Dźwięk MP3') : tr('Wideo MP4'), extensions: [ext] }],
     });
     if (choice.canceled || !choice.filePath) return null;
-    const file = choice.filePath.replace(/\.(mp4|mp3|mkv|webm|m4a)$/i, '');
+    const selected = choice.filePath.replace(/\.(mp4|mp3|mkv|webm|m4a)$/i, '');
+    const key=p=>path.resolve(p).toLowerCase();
+    const occupied=new Set([...downloads.values()].filter(j=>['queued','progress','progressing','paused'].includes(j.status)).flatMap(j=>[j.base,j.file&&j.file.replace(/\.(mp4|mp3|mkv|webm|m4a)$/i,'')]).filter(Boolean).map(key));
+    let file=selected,n=1;while(occupied.has(key(file)))file=selected+' ('+(n++)+')';
     const id = randomUUID();
     const job = {
       id,
-      type: 'grab',sourceSession,releaseSession,
+      type: 'grab',retryable:sourceSession===session,sourceSession,releaseSession,
       name: path.basename(file) + '.' + ext,
       page,
       referer,
@@ -449,6 +453,7 @@ function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window,
     next();
     return job;}finally{if(!queued)releaseSession();}
   }
+  async function retry(id){const j=downloads.get(id);if(j?.type!=='grab'||j.status!=='interrupted'||!j.retryable||j.retrying||j.sourceSession)return false;j.retrying=true;try{const next=await add({page:j.page,referer:j.referer,audio:j.audio,title:j.name.replace(/\.[^.]+$/,''),manifests:j.manifests,sourceSession:session});if(next){downloads.delete(id);changed();return true;}return false;}finally{j.retrying=false;}}
   function cancel(id) {
     const job = downloads.get(id);
     if (job?.type === 'grab' && !['completed', 'interrupted', 'cancelled'].includes(job.status)) {
@@ -467,7 +472,7 @@ function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window,
     const tool = located();
     if (tool) setTimeout(() => update(tool).catch(() => {}), 45000).unref?.();
   }
-  return { add, cancel, stop, warm };
+  return { add, retry, cancel, stop, warm };
 }
 
 module.exports = { createGrabber, cookieFile, parseProgress, explain, safeName, registrable, needsJsRuntime };
