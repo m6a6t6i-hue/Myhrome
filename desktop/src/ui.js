@@ -414,7 +414,7 @@ function renderPanel() {
       const actions = node("div", null, "actions");
       actions.append(
         button(tr("Kopiuj hasło"), () => cmd("copy-password", l.id)),
-        button(tr("Usuń"), () => confirm(tr("Usunąć zapisane hasło dla ") + new URL(l.origin).hostname + "?") && cmd("delete-password", l.id)),
+        button(tr("Usuń"), async () => await cmd("app-confirm",tr("Usunąć zapisane hasło dla ") + new URL(l.origin).hostname + "?") && cmd("delete-password", l.id)),
       );
       e.append(actions);
       body.append(e);
@@ -524,7 +524,7 @@ function renderPanel() {
       const actions = node("div", null, "actions");
       if (d.status === "completed") {
         actions.append(button(tr("Pokaż w folderze"), () => cmd("reveal", d.id)));
-        actions.append(button(tr("Usuń plik"), () => confirm(tr("Przenieść „") + d.name + tr("” do kosza?")) && cmd("delete-file", d.id)));
+        actions.append(button(tr("Usuń plik"), async () => await cmd("app-confirm",tr("Przenieść „") + d.name + tr("” do kosza?")) && cmd("delete-file", d.id)));
         actions.append(button(tr("Usuń z listy"), () => cmd("forget", d.id)));
       } else if (["cancelled", "interrupted"].includes(d.status)) {if(d.retryable)actions.append(button(tr("Ponów"), () => cmd("retry-download", d.id)));actions.append(button(tr("Usuń z listy"), () => cmd("forget", d.id)));}
       else {
@@ -668,7 +668,7 @@ function renderBackup(body){
  function form(exp){root.replaceChildren();const p=node("input"),confirmPass=node("input");for(const i of [p,confirmPass]){i.type="password";i.autocomplete="new-password";i.maxLength=128;i.className="find-input";}
  p.placeholder=tr("Hasło kopii (min. 12 znaków)");root.append(p);confirmPass.placeholder=tr("Powtórz hasło");const hist=node("input");hist.type="checkbox";
  if(exp){root.append(confirmPass);const l=node("label",null,"row");l.append(hist,node("span",tr("Dołącz historię")));root.append(l,node("div",tr("Bez hasła nie odzyskasz kopii. Hasła stron nie są zapisywane."),"row muted"));}
- const action=button(tr(exp?"Zapisz kopię":"Przywróć"),async()=>{if(p.value.length<12||exp&&p.value!==confirmPass.value){alert(tr("Hasło musi mieć co najmniej 12 znaków i oba pola muszą być zgodne."));return;}action.disabled=true;const args={password:p.value,confirmation:confirmPass.value,history:hist.checked};p.value="";confirmPass.value="";await cmd(exp?"backup-export":"backup-import",args);args.password="";args.confirmation="";if(root.isConnected)choose();});root.append(action,button(tr("Anuluj"),choose));p.focus();}
+ const action=button(tr(exp?"Zapisz kopię":"Przywróć"),async()=>{if(p.value.length<12||exp&&p.value!==confirmPass.value){await cmd("app-alert",tr("Hasło musi mieć co najmniej 12 znaków i oba pola muszą być zgodne."));return;}action.disabled=true;const args={password:p.value,confirmation:confirmPass.value,history:hist.checked};p.value="";confirmPass.value="";await cmd(exp?"backup-export":"backup-import",args);args.password="";args.confirmation="";if(root.isConnected)choose();});root.append(action,button(tr("Anuluj"),choose));p.focus();}
  choose();
 }
 function renderFormProfile(body){
@@ -676,7 +676,7 @@ function renderFormProfile(body){
   const fields=[["given-name","Imię"],["family-name","Nazwisko"],["email","E-mail"],["tel","Telefon"],["organization","Firma"],["address-line1","Ulica i numer"],["address-line2","Lokal"],["address-level2","Miasto"],["address-level1","Region"],["postal-code","Kod pocztowy"],["country-name","Kraj"]];
   const open=button(tr("Edytuj"),async()=>{open.disabled=true;const data=await cmd("form-profile-read");if(!root.isConnected)return;if(data===null){open.disabled=false;return;}root.replaceChildren();const values={};for(const [k,name] of fields){const field=node("label",null,"field"),input=node("input");input.className="find-input";input.maxLength=512;input.value=data[k]||"";input.autocomplete="off";field.append(node("span",tr(name)),input);values[k]=input;root.append(field);}
     const actions=node("div",null,"actions");const save=button(tr("Zapisz"),async()=>{save.disabled=true;const result=await cmd("form-profile-save",Object.fromEntries(Object.entries(values).map(([k,v])=>[k,v.value])));if(!root.isConnected)return;if(result){root.replaceChildren();root.append(open);open.disabled=false;}else save.disabled=false;});
-    const clear=button(tr("Usuń"),async()=>{if(!confirm(tr("Usunąć zapisane dane formularzy?")))return;const result=await cmd("form-profile-save",{});if(result&&root.isConnected){root.replaceChildren();root.append(open);open.disabled=false;}});
+    const clear=button(tr("Usuń"),async()=>{if(!await cmd("app-confirm",tr("Usunąć zapisane dane formularzy?")))return;const result=await cmd("form-profile-save",{});if(result&&root.isConnected){root.replaceChildren();root.append(open);open.disabled=false;}});
     actions.append(save,clear);root.append(actions);
   });root.append(open);
 }
@@ -754,12 +754,12 @@ function renderSettings(body) {
   row(safe,tr("Dane formularzy"),null,"›",()=>cmd("panel","form-profile"));
   row(safe,tr("Myhrome Sync"),null,"›",()=>cmd("panel","sync-center"));
   row(safe,tr("Kopia zapasowa"),null,"›",()=>cmd("panel","backup"));
-  row(safe,tr("Ochrona przed phishingiem"),null,"›",async()=>{const info=await cmd("threat-info");if(!info)return;const stateText=info.count?tr("Adresy na liście: ")+info.count+" · "+new Date(info.updated).toLocaleDateString():info.running?tr("Aktualizuję listę zagrożeń…"):tr("Lista zagrożeń niedostępna");if(confirm(stateText+"\n"+tr("Sprawdź listę zagrożeń")))await cmd("threat-refresh");});
+  row(safe,tr("Ochrona przed phishingiem"),null,"›",async()=>{const info=await cmd("threat-info");if(!info)return;const stateText=info.count?tr("Adresy na liście: ")+info.count+" · "+new Date(info.updated).toLocaleDateString():info.running?tr("Aktualizuję listę zagrożeń…"):tr("Lista zagrożeń niedostępna");if(await cmd("app-confirm",stateText+"\n"+tr("Sprawdź listę zagrożeń")))await cmd("threat-refresh");});
   const wipe = group(body, tr("Czyszczenie"));
-  row(wipe, tr("Historia"), null, String(state.history.length) + "  ›", () => confirm(tr("Wyczyścić historię?")) && cmd("clear-history"));
-  row(wipe, tr("Uprawnienia stron"), tr("Kamera, mikrofon i lokalizacja zapytają ponownie"), "›", () => confirm(tr("Wyczyścić uprawnienia stron?")) && cmd("clear-permissions"));
+  row(wipe, tr("Historia"), null, String(state.history.length) + "  ›", async () => await cmd("app-confirm",tr("Wyczyścić historię?")) && cmd("clear-history"));
+  row(wipe, tr("Uprawnienia stron"), tr("Kamera, mikrofon i lokalizacja zapytają ponownie"), "›", async () => await cmd("app-confirm",tr("Wyczyścić uprawnienia stron?")) && cmd("clear-permissions"));
   row(wipe, tr("Cookies i dane stron"), tr("Wylogujesz się ze wszystkich stron"), "›", async () => {
-    if (!confirm(tr("Wyczyścić cookies i dane stron? Zostaniesz wylogowany ze wszystkich stron."))) return;
+    if (!await cmd("app-confirm",tr("Wyczyścić cookies i dane stron? Zostaniesz wylogowany ze wszystkich stron."))) return;
     await cmd("clear-data");
     error(tr("Dane stron wyczyszczone."));
   });

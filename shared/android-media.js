@@ -158,6 +158,7 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       cancelScan();
       scan(true);
     }
+    if(message?.type==='player-theme')fullscreenControls.setAccent(message.accent);
     if (message?.type === 'fullscreen-layout') fullscreenControls.refresh();
     if (message?.type === 'reader' && window.top === window) {
       reader ||= startReader(document);

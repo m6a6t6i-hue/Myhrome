@@ -56,7 +56,7 @@ const CSS = `
 .track{position:relative;flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.28);transition:height .15s}
 .seek:hover .track,.dragging .track{height:6px}
 .buf{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:rgba(255,255,255,.4)}
-.fill{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:#9dc1d4}
+.fill{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--player-accent,#9dc1d4)}
 .knob{position:absolute;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.5);transition:transform .15s}
 .dragging .knob{transform:scale(1.35)}
 .tip{position:absolute;bottom:38px;padding:5px 9px;border-radius:6px;background:rgba(20,22,26,.92);font-variant-numeric:tabular-nums;transform:translateX(-50%);opacity:0;transition:opacity .12s;pointer-events:none;white-space:nowrap}
@@ -70,14 +70,14 @@ svg{width:26px;height:26px;fill:currentColor;filter:drop-shadow(0 1px 2px rgba(0
 .live{color:#ff6b6b;font-weight:700;letter-spacing:.5px}
 .grow{flex:1}
 .speed{padding:0 12px;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
-.speed.on,.rotate.on,.adjust.on{color:#9dc1d4}
-.segment{position:absolute;height:100%;background:#e8bc70;border-radius:2px;pointer-events:none}
+.speed.on,.rotate.on,.adjust.on{color:var(--player-accent,#9dc1d4)}
+.segment{position:absolute;height:100%;background:var(--player-accent,#9dc1d4);border-radius:2px;pointer-events:none}
 .segment[hidden]{display:none}
 .tools{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:var(--panel-bottom,108px);width:min(360px,calc(100% - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right))));max-height:var(--panel-room,0px);display:flex;flex-direction:column;overflow:hidden;padding:0;border:1px solid rgba(255,255,255,.12);border-radius:16px;background:rgba(15,17,20,.82);color:#fff;font:500 13px/1.3 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;box-shadow:0 8px 30px #0005;z-index:2}
 .tools[hidden],.tools [hidden]{display:none!important}.tools .tool-head{display:flex;align-items:center;gap:4px;padding:6px;background:transparent;border-bottom:1px solid rgba(255,255,255,.10);flex:none}.tools .tool-tab{flex:1;min-width:0}.tools .tool-close{width:36px;flex:none}
 .tools .tool-scroll{flex:1 1 auto;min-height:0;min-width:0;max-width:100%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;padding:8px 12px 10px}.tools .loop-body,.tools .picture-body,.tools .color-grid{min-width:0;max-width:100%}.tools .actions{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
-.tools button{box-sizing:border-box;background:transparent;color:#fff;border-radius:18px;min-width:0;max-width:100%;height:auto;min-height:36px;padding:5px 9px;font-size:13px;text-align:center;overflow-wrap:anywhere;white-space:normal}.tools button:hover{background:rgba(255,255,255,.14)}.tools button.on{background:rgba(157,193,212,.16);color:#9dc1d4}.tools button.on:hover{background:rgba(157,193,212,.24)}.tools button:focus-visible,.tools input:focus-visible{outline:2px solid #9dc1d4;outline-offset:-2px}.tools button:disabled{opacity:.35;cursor:default;background:transparent}.tools .tool-close{font-size:22px;font-weight:400}.tools .clip-download:not(:disabled){color:#9dc1d4;background:rgba(157,193,212,.12)}
-.tools .slider{display:grid;grid-template-columns:minmax(64px,85px) minmax(0,1fr) 42px;align-items:center;gap:6px;min-height:36px}.tools input{box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:0;appearance:none;-webkit-appearance:none;height:24px;background:transparent;accent-color:#9dc1d4;cursor:pointer;touch-action:none}.tools input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,#9dc1d4 0%,#9dc1d4 var(--range-fill,50%),rgba(255,255,255,.28) var(--range-fill,50%),rgba(255,255,255,.28) 100%)}.tools input::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border:0;border-radius:50%;background:#fff;margin-top:-5px;box-shadow:0 1px 5px #0006}.tools input::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.28)}.tools input::-moz-range-progress{height:4px;border-radius:2px;background:#9dc1d4}.tools input::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#fff;box-shadow:0 1px 5px #0006}.tools output{min-width:0;text-align:right;font-variant-numeric:tabular-nums}.tools .marks{font-variant-numeric:tabular-nums;color:rgba(255,255,255,.72);overflow-wrap:anywhere}.tools .reset,.tools .clip-download{box-sizing:border-box;display:grid;width:100%;max-width:100%;margin-top:8px}
+.tools button{box-sizing:border-box;background:transparent;color:#fff;border-radius:18px;min-width:0;max-width:100%;height:auto;min-height:36px;padding:5px 9px;font-size:13px;text-align:center;overflow-wrap:anywhere;white-space:normal}.tools button:hover{background:rgba(255,255,255,.14)}.tools button.on{background:color-mix(in srgb,var(--player-accent,#9dc1d4) 16%,transparent);color:var(--player-accent,#9dc1d4)}.tools button.on:hover{background:color-mix(in srgb,var(--player-accent,#9dc1d4) 24%,transparent)}.tools button:focus-visible,.tools input:focus-visible{outline:2px solid var(--player-accent,#9dc1d4);outline-offset:-2px}.tools button:disabled{opacity:.35;cursor:default;background:transparent}.tools .tool-close{font-size:22px;font-weight:400}.tools .clip-download:not(:disabled){color:var(--player-accent,#9dc1d4);background:color-mix(in srgb,var(--player-accent,#9dc1d4) 12%,transparent)}
+.tools .slider{display:grid;grid-template-columns:minmax(64px,85px) minmax(0,1fr) 42px;align-items:center;gap:6px;min-height:36px}.tools input{box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:0;appearance:none;-webkit-appearance:none;height:24px;background:transparent;accent-color:var(--player-accent,#9dc1d4);cursor:pointer;touch-action:none}.tools input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--player-accent,#9dc1d4) 0%,var(--player-accent,#9dc1d4) var(--range-fill,50%),rgba(255,255,255,.28) var(--range-fill,50%),rgba(255,255,255,.28) 100%)}.tools input::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border:0;border-radius:50%;background:#fff;margin-top:-5px;box-shadow:0 1px 5px #0006}.tools input::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.28)}.tools input::-moz-range-progress{height:4px;border-radius:2px;background:var(--player-accent,#9dc1d4)}.tools input::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#fff;box-shadow:0 1px 5px #0006}.tools output{min-width:0;text-align:right;font-variant-numeric:tabular-nums}.tools .marks{font-variant-numeric:tabular-nums;color:rgba(255,255,255,.72);overflow-wrap:anywhere}.tools .reset,.tools .clip-download{box-sizing:border-box;display:grid;width:100%;max-width:100%;margin-top:8px}
 .root.tools-open .mid{opacity:0;pointer-events:none}
 .speeds{max-height:var(--panel-room,0px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
 @media (orientation:landscape) and (min-width:600px){.tools{width:min(560px,calc(100% - 24px))}.tools .color-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.tools .slider{grid-template-columns:minmax(56px,72px) minmax(0,1fr) 38px;min-height:34px}.tools .reset{margin-top:4px}.tools .actions{margin-bottom:4px}.tools .tool-scroll{padding:6px 10px}.tools .tool-head{padding:4px}}
@@ -89,7 +89,7 @@ svg{width:26px;height:26px;fill:currentColor;filter:drop-shadow(0 1px 2px rgba(0
 .speeds{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:var(--panel-bottom,108px);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:min(92vw,560px);padding:8px;border-radius:14px;background:rgba(20,22,26,.94);box-shadow:0 8px 30px rgba(0,0,0,.5);transform-origin:bottom right;transition:opacity .16s,transform .16s}
 .speeds.closed{opacity:0;transform:scale(.94) translateY(6px);pointer-events:none}
 .speeds button{min-width:58px;height:40px;border-radius:10px;font-weight:600;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.08)}
-.speeds button.on{background:#9dc1d4;color:#10212a}
+.speeds button.on{background:var(--player-accent,#9dc1d4);color:#10212a}
 .mid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;gap:44px;align-items:center;transition:opacity .22s}
 .mid button{width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.38)}
 .mid button.big{width:80px;height:80px}
@@ -187,7 +187,8 @@ function startFullscreenControls(opts = {}) {
   let ui = null,
     // the chosen speed carries over to the next video in this page (next episode, autoplay)
     remembered = 1;
-  let swapping = false, originalMode = false;
+  let swapping = false, originalMode = false,accent=/^#[0-9a-f]{6}$/i.test(opts.accent||"")?opts.accent:"#9dc1d4";
+  function setAccent(value){if(/^#[0-9a-f]{6}$/i.test(value)){accent=value;ui?.setAccent(value);}}
   const pick = () => {
     const fs = document.fullscreenElement;
     if (!fs) return null;
@@ -282,7 +283,7 @@ function startFullscreenControls(opts = {}) {
     Object.assign(host.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible', zIndex: '2147483647', display: 'block', pointerEvents: 'auto', opacity: '1', visibility: 'visible' });
     const shadow = host.attachShadow({ mode: opts.openShadow ? 'open' : 'closed' });
     const style = document.createElement('style');
-    style.textContent = CSS;
+    style.textContent = CSS+'\n:host{--player-accent:'+accent+'}';
     const el = (tag, cls, ...kids) => {
       const n = document.createElement(tag);
       if (cls) n.className = cls;
@@ -775,6 +776,7 @@ function startFullscreenControls(opts = {}) {
       video,
       parent,
       raise,
+      setAccent(value){style.textContent=CSS+'\n:host{--player-accent:'+value+'}';},
       fit(){fitted?.refresh();layoutPanels();},
       destroy() {
         clearInterval(loopTimer);if(loopApplied!==null&&video.loop===loopApplied)video.loop=loopOriginal;
@@ -792,6 +794,6 @@ function startFullscreenControls(opts = {}) {
     };
   }
 
-  return { close, refresh: resize };
+  return { close, refresh: resize, setAccent };
 }
 module.exports = { startFullscreenControls, enterFullscreen, clock };

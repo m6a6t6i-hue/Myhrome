@@ -82,6 +82,15 @@ app.whenReady().then(async()=>{
   await until(async()=>(await state()).active===second.id,'ordinary tab click still works');
   await cmd('select',originalId);
   report.dragGrouping=true;
+  const question=cmd('app-confirm','QA <b>literal</b> confirmation');
+  const prompt=await until(()=>BrowserWindow.getAllWindows().find(w=>w!==win&&!w.isDestroyed()&&w.webContents.getURL().endsWith('app-dialog.html')),'custom dialog');
+  await until(()=>prompt.webContents.executeJavaScript('document.querySelector("#message").textContent.includes("QA")'),'dialog text');
+  assert.equal(await prompt.webContents.executeJavaScript('document.querySelector("#message b")===null'),true);
+  // Click via a stable selector rather than depending on button order or language.
+  if(!prompt.isDestroyed())await prompt.webContents.executeJavaScript('document.querySelectorAll("#actions button")[1].click()');
+  assert.equal(await question,true);
+  const rejected=cmd('app-confirm','QA cancel');const cancelPrompt=await until(()=>BrowserWindow.getAllWindows().find(w=>w!==win&&!w.isDestroyed()&&w.webContents.getURL().endsWith('app-dialog.html')),'cancel dialog');cancelPrompt.close();assert.equal(await rejected,false);
+  report.customDialogs=true;
   // Real DOM fullscreen in a native WebContentsView must cover the entire
   // BrowserWindow, not merely the former page rectangle below the address bar.
   const viewOf=w=>win.contentView.children.find(v=>v.webContents===w);

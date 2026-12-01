@@ -1,16 +1,20 @@
 "use strict";
-const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, nativeTheme, safeStorage, clipboard, screen } = require("electron");
+const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, shell, nativeTheme, safeStorage, clipboard, screen } = require("electron");
 const browserThemes=require("./browser-themes.cjs");
 // day / night follows the system; pages see the same through prefers-color-scheme
 nativeTheme.themeSource = "system";
 function currentPalette(){return browserThemes.palette(typeof store==="undefined"?"classic":store?.browserTheme,nativeTheme.shouldUseDarkColors);}
+function dialogPalette(){return currentPalette()||(nativeTheme.shouldUseDarkColors?{bg:"#1f2023",toolbar:"#35363a",raised:"#3c3d41",text:"#e8eaed",muted:"#9aa0a6",accent:"#9dc1d4",onAccent:"#10212a",line:"#47484c"}:{bg:"#ffffff",toolbar:"#ffffff",raised:"#e8eaed",text:"#202124",muted:"#5f6368",accent:"#426d81",onAccent:"#ffffff",line:"#dadce0"});}
+function playerAccent(){return browserThemes.palette(store?.browserTheme,true)?.accent||"#9dc1d4";}
+function refreshPlayerTheme(){for(const t of tabs.values())if(!t.wc.isDestroyed())for(const f of t.wc.mainFrame.framesInSubtree)try{f.send("myhrome:player-theme",playerAccent());}catch{}}
+const dialog=require("./app-dialog.cjs").createDialogs(dialogPalette,key=>tr(key));
 function titleBar() {
   const p=currentPalette();if(p)return {color:p.chrome,symbolColor:p.text,height:38};
   return nativeTheme.shouldUseDarkColors ? { color: "#2a2b2e", symbolColor: "#e8eaed", height: 38 } : { color: "#ededf0", symbolColor: "#35383c", height: 38 };
 }
 nativeTheme.on("updated", () => {
   try {
-    win?.setTitleBarOverlay(titleBar());
+    win?.setTitleBarOverlay(titleBar());dialog.refresh();refreshPlayerTheme();
     win?.setBackgroundColor(currentPalette()?.bg||(nativeTheme.shouldUseDarkColors ? "#1f2023" : "#ffffff"));
   } catch {}
 });
@@ -1060,6 +1064,8 @@ async function command(event, cmd, arg) {
   if (typeof cmd !== "string" || cmd.length > 40) throw Error("Invalid command");
   const t = tab();
   switch (cmd) {
+    case "app-confirm": {const r=await dialog.showMessageBox(win,{message:String(arg||"").slice(0,4000),buttons:[tr("Anuluj"),tr("OK")],defaultId:0,cancelId:0});return r.response===1;}
+    case "app-alert": await dialog.showMessageBox(win,{message:String(arg||"").slice(0,4000),buttons:[tr("OK")]});return true;
     case "state":
       emit();
       break;
@@ -1177,7 +1183,7 @@ async function command(event, cmd, arg) {
       if (key === "theme" && ["system", "light", "dark"].includes(value)) {
         store.theme = value;
         nativeTheme.themeSource = value;
-      } else if(key==="browserTheme"&&browserThemes.ids.includes(value)){store.browserTheme=value;win?.setTitleBarOverlay(titleBar());win?.setBackgroundColor(currentPalette()?.bg||(nativeTheme.shouldUseDarkColors?"#1f2023":"#ffffff"));}
+      } else if(key==="browserTheme"&&browserThemes.ids.includes(value)){store.browserTheme=value;dialog.refresh();refreshPlayerTheme();win?.setTitleBarOverlay(titleBar());win?.setBackgroundColor(currentPalette()?.bg||(nativeTheme.shouldUseDarkColors?"#1f2023":"#ffffff"));}
       else if (key === "engine" && Number.isInteger(value) && value >= 0 && value < ENGINES.length) store.engine = value;
       else if (key === "lowMotion") store.lowMotion = !!value;
       else if (key === "memorySaver" && typeof value==="boolean") {store.memorySaver=value;trimPreviews();}
@@ -1677,7 +1683,7 @@ async function savePdf(t) {
     fs.writeFileSync(r.filePath,pdf);
     shell.showItemInFolder(r.filePath);
   } catch (e) {
-    dialog.showErrorBox(tr("Zapis PDF"), String(e?.message || e));
+    dialog.showErrorBox(win,tr("Zapis PDF"), String(e?.message || e));
   }
 }
 // Registers Myhrome as a browser for the current user (Windows shows it in Default apps), then opens that page.
@@ -1707,7 +1713,7 @@ function makeDefault() {
     for (const [key, name, value] of keys) execFileSync("reg", ["add", key, ...(name ? ["/v", name] : ["/ve"]), "/t", "REG_SZ", "/d", value, "/f"], { windowsHide: true });
     shell.openExternal("ms-settings:defaultapps?registeredAppUser=Myhrome");
   } catch (e) {
-    dialog.showErrorBox(tr("Domyślna przeglądarka"), String(e?.message || e));
+    dialog.showErrorBox(win,tr("Domyślna przeglądarka"), String(e?.message || e));
   }
 }
 function siteKey(origin) {
@@ -1942,22 +1948,13 @@ app.whenReady().then(async () => {
     save();
   };
   for (const ev of ["maximize", "unmaximize", "resized", "moved"]) win.on(ev, keepPlace);
+  let closingApproved=false,closeQuestion=false;
   win.on("close", (e) => {
     keepPlace();
-    const pending = [...downloads.values()].some((d) => ["progress", "progressing", "paused", "queued", "recording"].includes(d.status));
-    if (pending) {
-      const choice = dialog.showMessageBoxSync(win, {
-        type: "question",
-        title: tr("Trwa pobieranie"),
-        message: tr("Zamknąć Myhrome i przerwać bieżące pobieranie?"),
-        buttons: [tr("Zostań"), tr("Zamknij")],
-        defaultId: 0,
-        cancelId: 0,
-      });
-      if (choice === 0) {
-        e.preventDefault();
-        return;
-      }
+    const pending = [...downloads.values()].some(d=>["progress","progressing","paused","queued","recording"].includes(d.status));
+    if(pending&&!closingApproved){
+      e.preventDefault();if(closeQuestion)return;closeQuestion=true;
+      dialog.showMessageBox(win,{type:"question",title:tr("Trwa pobieranie"),message:tr("Zamknąć Myhrome i przerwać bieżące pobieranie?"),buttons:[tr("Zostań"),tr("Zamknij")],defaultId:0,cancelId:0}).then(r=>{closeQuestion=false;if(r.response===1&&win&&!win.isDestroyed()){closingApproved=true;win.close();}});return;
     }
     saveNow();
     clearInterval(autoTimer);clearInterval(previewTimer);hub?.stop();
@@ -2061,7 +2058,7 @@ app.whenReady().then(async () => {
         if (filtersReady) code += "\n" + shared.scriptletBundle(filters.scripts(url, page));
       }
     } catch {}
-    e.returnValue = { code, lang: LANG };
+    e.returnValue = { code, lang: LANG, accent:playerAccent() };
   });
   ipcMain.handle("myhrome:site-protection", (e) => {
     const c = frameContext(e);

@@ -25,12 +25,14 @@ async function toPng(dataUrl) {
 }
 
 const web = /^https?:$/.test(location.protocol);
+let playerAccent='#9dc1d4';
 
 // 1. Page guard and scriptlets, synchronously, before any page script runs.
 if (web) {
   try {
     const start = ipcRenderer.sendSync('myhrome:frame-start', location.href);
     if(start&&['pl','en'].includes(start.lang))setLang(start.lang);
+    if(/^#[0-9a-f]{6}$/i.test(start?.accent||''))playerAccent=start.accent;
     if (start && typeof start.code === 'string' && start.code) webFrame.executeJavaScript(start.code).catch(() => {});
   } catch {}
 }
@@ -101,7 +103,8 @@ if (web) {
   });
   ipcRenderer.on('myhrome:toast', (_e, text) => player.toast(String(text)));
   // seek bar, speed and the rest over every fullscreen video
-  startFullscreenControls({saveClip:async(v,a,b)=>ipcRenderer.invoke('myhrome:save-clip',await require('./clip-range.cjs').clipRequest(v,a,b,()=>ipcRenderer.invoke('myhrome:manifests'))).catch(unwrap)});
+  const fullscreenControls=startFullscreenControls({accent:playerAccent,saveClip:async(v,a,b)=>ipcRenderer.invoke('myhrome:save-clip',await require('./clip-range.cjs').clipRequest(v,a,b,()=>ipcRenderer.invoke('myhrome:manifests'))).catch(unwrap)});
+  ipcRenderer.on('myhrome:player-theme',(_e,accent)=>fullscreenControls.setAccent(accent));
   // reader view, top document only
   if (window.top === window) {
     let reader = null;
