@@ -1,4 +1,4 @@
-name: Android scroll benchmark - Myhrome vs Chrome
+name: Android scroll root-cause profiling
 on:
   push:
     branches: ['qa/scroll-benchmark-0938']
@@ -23,21 +23,18 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Build exact baseline and candidate x86_64 APKs
+      - name: Build instrumented 0.9.38 QA APK
         run: |
           set -e
+          dir="$RUNNER_TEMP/myhrome-profile"
+          git worktree add --detach "$dir" 1854ac884cf6098692e97612455f97ee9702a9fe
+          python android/tests/instrument-scroll.py "$dir"
+          (cd "$dir/desktop" && npm ci --no-audit --no-fund)
+          (cd "$dir" && node tools/prepare-assets.cjs)
+          (cd "$dir/android" && gradle assembleDebug -PmyhromeAbi=x86_64 --no-daemon)
           mkdir -p "$RUNNER_TEMP/scroll-apks"
-          for entry in "0.9.37:3d7f14842528dde891053477cad531561bebcb65" "0.9.38:1854ac884cf6098692e97612455f97ee9702a9fe"; do
-            v=${entry%%:*}
-            rev=${entry#*:}
-            dir="$RUNNER_TEMP/myhrome-$v"
-            git worktree add --detach "$dir" "$rev"
-            (cd "$dir/desktop" && npm ci --no-audit --no-fund)
-            (cd "$dir" && node tools/prepare-assets.cjs)
-            (cd "$dir/android" && gradle assembleDebug -PmyhromeAbi=x86_64 --no-daemon)
-            cp "$dir/android/app/build/outputs/apk/debug/"*.apk "$RUNNER_TEMP/scroll-apks/$v.apk"
-          done
-      - name: Benchmark real Android browsers
+          cp "$dir/android/app/build/outputs/apk/debug/"*.apk "$RUNNER_TEMP/scroll-apks/profile.apk"
+      - name: Profile isolated modules and compare cleanup on/off
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -47,11 +44,10 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            python -m pip install perfetto
-            python -u android/tests/scroll-benchmark.py "$RUNNER_TEMP/scroll-apks"
+            python -u android/tests/scroll-profile.py "$RUNNER_TEMP/scroll-apks"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: scroll-benchmark-evidence
-          path: scroll-evidence/
+          name: scroll-profile-evidence
+          path: scroll-profile-evidence/
           if-no-files-found: warn
