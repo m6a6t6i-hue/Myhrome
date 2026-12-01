@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     WebExtension ublock,bridge;WebExtension.Port shieldPort;int blockedTotal=0;final HashSet<String> manualHosts=new HashSet<>();final HashSet<String> allowedHosts=new HashSet<>();WebExtension.Action defaultAction;boolean blockerReady=false,extensionsSettled=false,lowMotion=false;String blockerError="";long tapGuardUntil=0,tapToastAt=0;
     final ArrayDeque<String> closedTabs=new ArrayDeque<>();
     JSONArray history=new JSONArray(),bookmarks=new JSONArray();GeckoSession.PromptDelegate.FilePrompt filePrompt;GeckoResult<GeckoSession.PromptDelegate.PromptResponse> fileResult;
-    static final class Tab { GeckoSession session;Tab openedFrom;String documentUrl="",documentTitle="";boolean downloadPrompt;String url="",title=L.t("Nowa karta"),pendingUrl;boolean canBack,canForward,loading,deferredRestore;long previewAt,permissionEpoch;final LinkedHashMap<String,String> media=new LinkedHashMap<>();final ArrayList<WebExtension.Port> ports=new ArrayList<>();WebExtension.Action action;Bitmap thumb;String thumbUrl;String previewId=UUID.randomUUID().toString().replace("-","");boolean thumbPending,previewPainted,veilReady,surfacePainted;String motionUrl;boolean motionError;long motionStopped,motionPaintedAt;long thumbRequest;boolean priv,desktop,playing,pinned,groupCollapsed;String groupName="";long crashedAt=-1;boolean recoveryPending;MediaSession mediaSession;String mediaTitle;String note;SyncHub.Link sync;long syncQuiet;String syncRemote;JSONObject syncApply; }
+    static final class Tab { GeckoSession session;Tab openedFrom;String documentUrl="",documentTitle="";boolean downloadPrompt;String url="",title=L.t("Nowa karta"),pendingUrl;boolean canBack,canForward,loading,deferredRestore;long previewAt,permissionEpoch;Runnable previewRetry;long previewRetryEpoch;final LinkedHashMap<String,String> media=new LinkedHashMap<>();final ArrayList<WebExtension.Port> ports=new ArrayList<>();WebExtension.Action action;Bitmap thumb;String thumbUrl;String previewId=UUID.randomUUID().toString().replace("-","");boolean thumbPending,previewPainted,veilReady,surfacePainted;String motionUrl;boolean motionError;long motionStopped,motionPaintedAt;long thumbRequest;boolean priv,desktop,playing,pinned,groupCollapsed;String groupName="";long crashedAt=-1;boolean recoveryPending;MediaSession mediaSession;String mediaTitle;String note;SyncHub.Link sync;long syncQuiet;String syncRemote;JSONObject syncApply; }
     int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
     GradientDrawable background(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     TextView label(String text,int size,int color){TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(color);return v;}
@@ -1229,15 +1229,25 @@ public class MainActivity extends Activity {
         ImageView shot=tabGridImages.get(t);if(shot!=null)renderTabPreview(t,shot);
     }
     final Runnable previewTick=new Runnable(){public void run(){if(isDestroyed())return;trimPreviews(false);main.postDelayed(this,60000);}};
-    void schedulePreview(Tab t,long delay){if(t==null||t.priv)return;final GeckoSession session=t.session;final long epoch=t.permissionEpoch;main.postDelayed(()->{if(t.session==session&&t.permissionEpoch==epoch)captureThumb(t);},delay);}
-    void captureThumb(Tab t){captureThumb(t,()->{});}
-    void captureThumb(Tab t,Runnable done){
+    void schedulePreview(Tab t,long delay){if(t==null||t.priv)return;final GeckoSession session=t.session;final long epoch=t.permissionEpoch;main.postDelayed(()->automaticPreview(t,session,epoch),delay);}
+    void retryPreview(Tab t,GeckoSession session,long epoch,long wait){
+        if(t.previewRetry!=null){if(t.previewRetryEpoch==epoch)return;main.removeCallbacks(t.previewRetry);}
+        t.previewRetryEpoch=epoch;t.previewRetry=()->{t.previewRetry=null;automaticPreview(t,session,epoch);};main.postDelayed(t.previewRetry,Math.max(32,wait));
+    }
+    void automaticPreview(Tab t,GeckoSession session,long epoch){
+        if(t.session!=session||t.permissionEpoch!=epoch||!canCapturePreview(t))return;
+        long wait=web.previewDelay();if(wait>0){retryPreview(t,session,epoch,wait);return;}
+        if(t.thumb!=null&&Objects.equals(t.thumbUrl,t.url)&&SystemClock.elapsedRealtime()-t.previewAt<1500)return;
+        captureThumb(t,()->{},true);
+    }
+    void captureThumb(Tab t,Runnable done){captureThumb(t,done,false);}
+    void captureThumb(Tab t,Runnable done,boolean automatic){
         if(!canCapturePreview(t)){done.run();return;}
         if(t.thumbPending){done.run();return;}
         final GeckoSession session=t.session;final String url=t.url;final long epoch=t.permissionEpoch,selection=permissionSelection,request=++t.thumbRequest;
         t.thumbPending=true;
         Runnable finish=()->{if(t.thumbRequest==request)t.thumbPending=false;done.run();};
-        try{web.capturePixels().accept(b->{if(t.thumbRequest==request&&canCapturePreview(t)&&t.session==session&&t.permissionEpoch==epoch&&permissionSelection==selection&&Objects.equals(url,t.url))cachePreview(t,b);finish.run();},e->finish.run());}
+        try{web.capturePixels().accept(b->{if(t.thumbRequest==request&&canCapturePreview(t)&&t.session==session&&t.permissionEpoch==epoch&&permissionSelection==selection&&Objects.equals(url,t.url)){long wait=automatic?web.previewDelay():0;if(wait>0)retryPreview(t,session,epoch,wait);else cachePreview(t,b);}finish.run();},e->finish.run());}
         catch(Exception ignored){finish.run();}
         main.postDelayed(()->{if(t.thumbRequest==request&&t.thumbPending){t.thumbRequest++;t.thumbPending=false;done.run();}},1200);
     }

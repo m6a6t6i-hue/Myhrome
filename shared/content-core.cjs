@@ -92,7 +92,7 @@ function startContent(host) {
     queue.seed(document.documentElement);scanDom();
     const begin = () => {
       if (stopped) return;
-      cleanup = startCleanup(document, { ...status, onActivity: veil.poke });
+      cleanup = startCleanup(document, { ...status, scrollFriendly:host.scrollFriendly===true, onActivity: veil.poke });
       if (early.length) cleanup.collapse(early.splice(0));
       firstCleanup=true;prepared();schedule();
     };

@@ -67,7 +67,7 @@ function startCleanup(doc = document, options = {}) {
   if (typeof options !== 'object' || !options) options = {};
   const ads = options.ads !== false,
     cookies = options.cookies !== false,
-    mode = options.consentMode === 'reject' ? 'reject' : 'accept';
+    mode = options.consentMode === 'reject' ? 'reject' : 'accept',scrollFriendly=options.scrollFriendly===true;
   const w = doc.defaultView;
   const jsdom = /jsdom/.test(w.navigator.userAgent);
   // Weak ownership lets discarded DOM nodes be collected, even after long infinite-scroll sessions.
@@ -84,7 +84,7 @@ function startCleanup(doc = document, options = {}) {
     nagTimer,
     started = Date.now(),
     adTimer = null,
-    lastRecheck = 0;
+    lastRecheck = 0,blockedTimer=null;
   const timers = [];
 
   function textOf(n) {
@@ -368,23 +368,23 @@ function startCleanup(doc = document, options = {}) {
     if (ads) findSlotClass();
     for(const n of slots)if(!n.isConnected)slots.delete(n);
     for(const n of labels.keys())if(!n.isConnected)labels.delete(n);
-    for (const n of pending)
-      if (n.isConnected) {
-        inspect(n);
-        walkers.push({root:n,walker:doc.createTreeWalker(n,1)});
+    // Include pending roots in the time budget, not only their descendants.
+    // The classification/collapse logic remains unchanged.
+    const clock=()=>w.performance?.now?.()??Date.now(),limit=clock()+(scrollFriendly?6:12);
+    let work=0;
+    while(pending.size||walkers.length){
+      if(work++>0&&clock()>=limit)break;
+      if(pending.size&&(work%2===1||!walkers.length)){
+        const n=pending.values().next().value;pending.delete(n);
+        if(n.isConnected){inspect(n);walkers.push({root:n,walker:doc.createTreeWalker(n,1)});}
+      }else{
+        const entry=walkers[0];if(!entry.root.isConnected){walkers.shift();continue;}
+        const n=entry.walker.nextNode();if(n)inspect(n);else walkers.shift();
       }
-    pending.clear();
-    const limit = Date.now() + 12;
-    while (walkers.length) {
-      const entry=walkers[0];
-      if(!entry.root.isConnected){walkers.shift();continue;}
-      const n=entry.walker.nextNode();
-      if(n)inspect(n);else walkers.shift();
-      if (Date.now() > limit) break;
     }
-    retryBlocked();
+    if(scrollFriendly)scheduleBlocked();else retryBlocked();
     if (labels.size) scheduleAd();
-    if (walkers.length) timer = later(w, scan, 16);
+    if (walkers.length||pending.size) timer = later(w, scan, scrollFriendly?32:16);
   }
   function enqueue(n) {
     if (!ads || stopped || !n?.matches) return;
@@ -428,9 +428,14 @@ function startCleanup(doc = document, options = {}) {
     for(const [url,time] of blockedUrls)if(now-time>15000)blockedUrls.delete(url);else urls.push(url);
     for(const url of collapseBatch(urls))blockedUrls.delete(url);
   }
+  function scheduleBlocked(delay=160){
+    if(stopped||!blockedUrls.size||blockedTimer!==null)return;
+    blockedTimer=later(w,()=>{blockedTimer=null;if(!stopped)retryBlocked();},delay);
+  }
   function collapse(urls){
     if(!ads||stopped)return;
     const batch=[...new Set([].concat(urls).filter(u=>typeof u==='string'&&/^https?:/.test(u)))];
+    if(scrollFriendly){const now=Date.now();for(const u of batch)blockedUrls.set(u,now);scheduleBlocked(60);return;}
     const done=collapseBatch(batch),now=Date.now();
     for(const u of batch)if(!done.has(u))blockedUrls.set(u,now);
   }
@@ -505,7 +510,7 @@ function startCleanup(doc = document, options = {}) {
   }
   function scheduleConsent(delay = 400) {
     if (!cookies || stopped || consentTimer || clicks>=4 || Date.now()-started>60000) return;
-    consentTimer = w.setTimeout(consentPass, delay);
+    consentTimer = scrollFriendly?later(w,consentPass,delay):w.setTimeout(consentPass, delay);
   }
 
   // --- ad interstitials ---------------------------------------------------------------------
@@ -581,7 +586,8 @@ function startCleanup(doc = document, options = {}) {
   }
 
   let observer;
-  const onLoad=()=>{enqueue(doc.body);recheck();},onShow=()=>enqueue(doc.body),onResourceLoad=e=>e.target?.matches?.('img,iframe')&&labels.size&&scheduleAd();
+  const delayedRecheck=()=>{if(scrollFriendly)later(w,recheck,0);else recheck();};
+  const onLoad=()=>{enqueue(doc.body);delayedRecheck();},onShow=()=>enqueue(doc.body),onResourceLoad=e=>e.target?.matches?.('img,iframe')&&labels.size&&scheduleAd();
   function start() {
     if (stopped) return;
     if (ads) {
@@ -617,8 +623,8 @@ function startCleanup(doc = document, options = {}) {
     w.addEventListener('load', onLoad);
     w.addEventListener('pageshow', onShow);
     doc.addEventListener('load', onResourceLoad,true);
-    for (const t of [1500, 4000, 8000, 15000]) timers.push(w.setTimeout(() => (scheduleNag(0), recheck()), t));
-    for (const t of [0, 300, 900, 2000]) timers.push(w.setTimeout(skipInterstitial, t));
+    for (const t of [1500, 4000, 8000, 15000]) timers.push(w.setTimeout(() => (scheduleNag(0), delayedRecheck()), t));
+    for (const t of [0, 300, 900, 2000]) timers.push(scrollFriendly?later(w,skipInterstitial,t):w.setTimeout(skipInterstitial,t));
   }
   if (doc.body) start();
   else doc.addEventListener('DOMContentLoaded', start, { once: true });
@@ -630,6 +636,7 @@ function startCleanup(doc = document, options = {}) {
     w.clearTimeout(consentTimer);
     w.clearTimeout(nagTimer);
     w.clearTimeout(adTimer);
+    w.clearTimeout(blockedTimer);
     w.clearTimeout(interstitialTimer);
     timers.forEach((t) => w.clearTimeout(t));
     w.removeEventListener('load',onLoad);w.removeEventListener('pageshow',onShow);doc.removeEventListener('load',onResourceLoad,true);doc.removeEventListener('DOMContentLoaded',start);

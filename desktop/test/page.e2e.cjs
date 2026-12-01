@@ -732,3 +732,20 @@ test('real DOM queue: 10,000 links, 30 class mutations, no full rescan', {skip:!
  assert.deepEqual(result,{initial:10001,changed:30});
  }finally{await browser.close();}
 });
+
+test('mobile cleanup defers blocked-resource collapse during scroll, then catches up', {skip:!playwright,timeout:30000},async()=>{
+ const browser=await playwright[process.env.E2E_BROWSER||'chromium'].launch();
+ try{const p=await browser.newPage();
+ const source=esbuild.buildSync({stdin:{contents:"window.startCleanup=require('./shared/page-cleanup.cjs').startCleanup",resolveDir:path.join(__dirname,'../..')},bundle:true,write:false,format:'iife'}).outputFiles[0].text;
+ await p.setContent('<main><article id="keep"><h1>News</h1><p>Real article.</p></article><div style="height:3000px"></div></main>');
+ await p.addScriptTag({content:source});
+ await p.evaluate(()=>{window.cleanup=startCleanup(document,{ads:true,cookies:false,scrollFriendly:true});});
+ // start the resource collapse without sending a real network request
+ await p.evaluate(()=>{const box=document.createElement('div');box.id='blocked-test';box.style.minHeight='130px';const frame=document.createElement('iframe');frame.setAttribute('src','https://blocked.test/frame');box.append(frame);document.body.append(box);window.dispatchEvent(new Event('scroll'));window.cleanup.collapse(['https://blocked.test/frame']);});
+ await p.waitForTimeout(100);
+ assert.equal(await p.locator('#blocked-test').evaluate(el=>el.getBoundingClientRect().height>0),true);
+ await p.waitForFunction(()=>document.querySelector('#blocked-test').getBoundingClientRect().height===0,null,{timeout:5000});
+ assert.ok(await p.locator('#keep').isVisible());
+ await p.evaluate(()=>window.cleanup());
+ }finally{await browser.close();}
+});

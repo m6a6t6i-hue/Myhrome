@@ -18,6 +18,7 @@ const style = (css) => {
 };
 startContent({
   AutoConsent,
+  scrollFriendly:window.__scrollFriendly===true,
   status: () => window.__myh_status(location.href),
   cosmetics: (m) => window.__myh_cosmetics(location.href, m),
   insertCSS: style,

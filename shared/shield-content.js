@@ -54,6 +54,7 @@ if (/^https?:$/.test(location.protocol)) {
     onVeilReady:ready,
     onVeilReveal:ready,
     veilSpinner:false,
+    scrollFriendly:true,
     status: () => browser.runtime.sendMessage({ type: 'status' }),
     cosmetics: (m) => browser.runtime.sendMessage({ type: 'cosmetics', ...m }),
     consentInit: (url, mainFrame) => browser.runtime.sendMessage({ type: 'consent-init', url, mainFrame }),

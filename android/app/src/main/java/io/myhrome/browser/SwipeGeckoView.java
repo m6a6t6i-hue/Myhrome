@@ -31,6 +31,9 @@ public class SwipeGeckoView extends GeckoView {
     MotionEvent held;
     PanZoomController.InputResultDetail detail, twistDetail;
     VelocityTracker velocity;
+    private final PreviewIdlePolicy previewIdle=new PreviewIdlePolicy();
+    long previewDelay(){return previewIdle.delay(android.os.SystemClock.uptimeMillis());}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus)previewIdle.cancel(android.os.SystemClock.uptimeMillis());}
 
     public SwipeGeckoView(Context context) {
         super(context);
@@ -77,6 +80,7 @@ public class SwipeGeckoView extends GeckoView {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
+        previewIdle.touch(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL,android.os.SystemClock.uptimeMillis());
         if (action == MotionEvent.ACTION_DOWN) {
             downX = e.getX();
             downY = e.getY();

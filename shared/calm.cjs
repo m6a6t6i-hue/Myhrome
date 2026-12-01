@@ -7,7 +7,7 @@ function watch(w) {
   if (!s) {
     s = { until: 0 };
     const mark = () => (s.until = Date.now() + 260);
-    for (const t of ['scroll', 'touchmove', 'wheel']) w.addEventListener(t, mark, { capture: true, passive: true });
+    for (const t of ['scroll', 'touchstart', 'touchmove', 'wheel']) w.addEventListener(t, mark, { capture: true, passive: true });
     states.set(w, s);
   }
   return s;
@@ -18,7 +18,14 @@ function later(w, fn, delay = 0) {
   const run = () => {
     const wait = s.until - Date.now();
     if (wait > 0) return w.setTimeout(run, wait + 40);
-    if (w.requestIdleCallback) w.requestIdleCallback(() => fn(), { timeout: 500 });
+    if (w.requestIdleCallback) w.requestIdleCallback(deadline => {
+      // The timeout can expire before a gesture begins, but the idle callback
+      // itself may be delivered during the gesture. Check again at execution.
+      const remaining=s.until-Date.now();
+      if(remaining>0){w.setTimeout(run,remaining+40);return;}
+      if(!deadline.didTimeout&&deadline.timeRemaining()<2){w.setTimeout(run,32);return;}
+      fn();
+    }, { timeout: 500 });
     else fn();
   };
   return w.setTimeout(run, delay);
