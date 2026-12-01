@@ -6,9 +6,10 @@ const {performance}=require('node:perf_hooks');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'myhrome-native-stress-'));
 fs.mkdirSync(path.join(root,'profile'),{recursive:true});
 app.setPath('userData',path.join(root,'profile'));
+fs.mkdirSync(path.join(root,'downloads'),{recursive:true});app.setPath('downloads',path.join(root,'downloads'));
 app.disableHardwareAcceleration();
 const started=performance.now();
-const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<!doctype html><title>Local fixture</title><h1>Local fixture</h1><input id="draft"><p>Keep this page</p>');});
+const server=http.createServer((req,res)=>{if(req.url==='/qa-download'){res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="qa-download.txt"','Content-Length':12,'ETag':'"qa"','Last-Modified':'Mon, 01 Jan 2024 00:00:00 GMT','Accept-Ranges':'bytes'});res.end('qa-download!');return;}res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<!doctype html><title>Local fixture</title><h1>Local fixture</h1><input id="draft"><p>Keep this page</p>');});
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,description,timeout=20000){const t=Date.now();while(Date.now()-t<timeout){const result=await fn();if(result)return result;await delay(100);}throw Error('Timed out: '+description);}
 const report={platform:process.platform,rounds:[],startupMs:null};
@@ -91,6 +92,13 @@ app.whenReady().then(async()=>{
   assert.equal(await question,true);
   const rejected=cmd('app-confirm','QA cancel');const cancelPrompt=await until(()=>BrowserWindow.getAllWindows().find(w=>w!==win&&!w.isDestroyed()&&w.webContents.getURL().endsWith('app-dialog.html')),'cancel dialog');cancelPrompt.close();assert.equal(await rejected,false);
   report.customDialogs=true;
+  const download=async()=>{original.downloadURL(base+'qa-download');const w=await until(()=>BrowserWindow.getAllWindows().find(w=>w!==win&&!w.isDestroyed()&&w.webContents.getURL().endsWith('app-dialog.html')),'download confirmation');await until(()=>w.webContents.executeJavaScript('document.querySelector("#message").textContent.includes("qa-download")'),'download name');return w;};
+  let dl=await download();assert.equal(fs.existsSync(path.join(root,'downloads','qa-download.txt')),false,'no publication before consent');dl.close();
+  await until(async()=>(await state()).downloads.some(d=>d.name==='qa-download.txt'&&d.status==='cancelled'),'cancelled download');
+  dl=await download();await dl.webContents.executeJavaScript('document.querySelectorAll("#actions button")[2].click()');
+  await until(async()=>(await state()).downloads.some(d=>d.status==='completed'&&d.name==='qa-download.txt'),'accepted download',30000);
+  assert.equal(fs.readFileSync(path.join(root,'downloads','qa-download.txt'),'utf8'),'qa-download!');
+  report.customDownload=true;
   // Real DOM fullscreen in a native WebContentsView must cover the entire
   // BrowserWindow, not merely the former page rectangle below the address bar.
   const viewOf=w=>win.contentView.children.find(v=>v.webContents===w);

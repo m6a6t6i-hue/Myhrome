@@ -1844,29 +1844,60 @@ app.whenReady().then(async () => {
     const id = require("node:crypto").randomUUID(),
       d = { id, item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), status: "progress", file: "", pausable: true };
     const release=privateContexts?.retain(s)||(()=>{});
-    downloads.set(id, d);
-    const risky=threatProtection.riskyFile(item.getFilename(),item.getMimeType()),name=nameFor("https://download.invalid/" + encodeURIComponent(item.getFilename()));
-    try{const routed=routedDownload(name,item.getMimeType());
-      if(routed&&!risky){d.file=routed;d.name=path.basename(routed);item.setSavePath(routed);}
-      else item.setSaveDialogOptions({title:risky?tr("Uwaga: plik wykonywalny. Zapisz tylko z zaufanego źródła."):tr("Zapisz plik"),defaultPath:routed||path.join(app.getPath("downloads"),name)});
-    }catch{d.error=tr("Nie można zapisać w wybranym katalogu.");item.cancel();}
-    item.on("updated", (_ev, state) => {
-      d.received = item.getReceivedBytes();
-      d.total = item.getTotalBytes();
-      d.status = item.isPaused() ? "paused" : state;
-      if(d.status==="paused")d.rateMeter?.reset();else downloadRate(d);
-      push();
+    downloads.set(id,d);
+    const risky=threatProtection.riskyFile(item.getFilename(),item.getMimeType()),name=nameFor("https://download.invalid/"+encodeURIComponent(item.getFilename()));
+    let staging=null,target=null,choice=null,terminal=null,finalizing=false;
+    const discard=async()=>{if(staging)await fs.promises.rm(staging,{recursive:true,force:true}).catch(()=>{});};
+    async function finish(){
+      if(finalizing||!terminal||choice===null)return;
+      finalizing=true;d.item=null;d.pausable=false;
+      try{
+        if(choice===false||terminal!=="completed"){d.status=choice===false?"cancelled":terminal;await discard();return;}
+        if(!staging){d.status="completed";d.file=target;return;}
+        // DownloadItem's path is fixed in will-download. Publish only after consent,
+        // never overwrite an existing destination, including a race during download.
+        d.status="queued";push();
+        const staged=path.join(staging,name);
+        const destination=downloadRules.unique(path.dirname(target),path.basename(target),new Map([...downloads].filter(([key])=>key!==id)));
+        await fs.promises.copyFile(staged,destination,fs.constants.COPYFILE_EXCL);
+        // Keep Chromium's Windows origin marker if the target filesystem supports it.
+        if(process.platform==="win32")try{const zone=await fs.promises.readFile(staged+":Zone.Identifier");await fs.promises.writeFile(destination+":Zone.Identifier",zone);}catch{}
+        d.file=destination;d.name=path.basename(destination);d.status="completed";await discard();
+      }catch(err){
+        d.status="interrupted";d.error=tr("Nie można zapisać w wybranym katalogu.");
+        // Preserve the approved downloaded bytes if publication failed; never open them automatically.
+        if(staging)d.error+=" "+staging;
+      }finally{push();}
+    }
+    item.on("updated",(_ev,state)=>{
+      d.received=item.getReceivedBytes();d.total=item.getTotalBytes();
+      if(choice===null){d.status="queued";push();return;}
+      d.status=item.isPaused()?"paused":state;
+      if(d.status==="paused")d.rateMeter?.reset();else downloadRate(d);push();
     });
-    item.once("done", (_ev, state) => {
-      release();
-      d.status = state;
-      d.file = state === "completed" ? item.getSavePath() : "";
-      d.item = null;
-      push();
-    });
-    panel = "downloads";
-    layout();
-    push();
+    item.once("done",(_ev,state)=>{release();terminal=state;d.item=null;void finish();});
+    try{
+      const routed=routedDownload(name,item.getMimeType());
+      if(routed&&!risky){target=routed;choice=true;d.name=path.basename(target);item.setSavePath(target);}
+      else{
+        const suggested=routed||downloadRules.unique(app.getPath("downloads"),name,downloads);
+        staging=fs.mkdtempSync(path.join(app.getPath("temp"),"myhrome-download-"));
+        item.setSavePath(path.join(staging,name));item.pause();
+        d.status="queued";d.pausable=false;d.detail=tr("Oczekuje na potwierdzenie");
+        const source=(()=>{try{return new URL(item.getURL()).origin;}catch{return "";}})();
+        void (async()=>{
+          try{
+            const r=await dialog.showMessageBox(win,{type:risky?"warning":"question",title:tr("Pobierz plik"),message:name,detail:(risky?tr("Uwaga: plik wykonywalny. Zapisz tylko z zaufanego źródła.")+"\n\n":"")+source+"\n"+suggested,buttons:[tr("Anuluj"),tr("Wybierz miejsce zapisu"),tr("Pobierz")],defaultId:0,cancelId:0});
+            if(r.response===2){target=suggested;choice=true;}
+            else if(r.response===1){const picked=await dialog.showSaveDialog(win,{title:tr("Zapisz plik"),defaultPath:suggested});if(!picked.canceled&&picked.filePath){target=picked.filePath;choice=true;}}
+          }catch{}
+          if(choice!==true){choice=false;if(d.item)try{d.item.cancel();}catch{};}
+          else{d.detail="";d.pausable=!!d.item;d.name=path.basename(target);if(d.item)try{d.status="progressing";d.item.resume();}catch{choice=false;try{d.item.cancel();}catch{}}}
+          d.detail="";void finish();push();
+        })();
+      }
+    }catch{choice=false;d.error=tr("Nie można zapisać w wybranym katalogu.");try{item.cancel();}catch{};}
+    panel="downloads";layout();push();
   });
   };
   setupSession(webSession);
