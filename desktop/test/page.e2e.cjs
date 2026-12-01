@@ -544,6 +544,8 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       // Advanced playback and image controls, including reset and independent loop.
       const panel=page.locator('myhrome-controls');
       await panel.locator('.adjust').click();
+      const noHorizontalOverflow=async()=>{const measure=await panel.locator('.tool-scroll').evaluate(e=>({scroll:e.scrollWidth,client:e.clientWidth,overflow:getComputedStyle(e).overflowX,children:[...e.querySelectorAll('button,input,output')].filter(n=>n.getClientRects().length).every(n=>{const a=n.getBoundingClientRect(),b=e.getBoundingClientRect();return a.left>=b.left-1&&a.right<=b.left+e.clientWidth+1;})}));assert.ok(measure.scroll<=measure.client+1&&measure.overflow==='hidden'&&measure.children,JSON.stringify(measure));};
+      await noHorizontalOverflow();
       await panel.locator('.loop-all').click();
       assert.equal(await page.evaluate(()=>document.getElementById('v').loop),true);
       await panel.locator('.loop-off').click();
@@ -558,6 +560,7 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await page.waitForFunction(()=>{const v=document.getElementById('v');return v.currentTime>=4&&v.currentTime<7;});
       await panel.locator('.loop-off').click();await page.evaluate(()=>document.getElementById('v').pause());
       await panel.locator('.picture-tab').click();
+      await noHorizontalOverflow();
       await panel.locator('.flip').click();
       assert.match(await page.evaluate(()=>document.getElementById('v').style.transform),/scaleX\(-1\)/);
       await panel.locator('[data-color="contrast"]').evaluate(e=>{e.value=150;e.dispatchEvent(new Event('input',{bubbles:true}));});
@@ -573,7 +576,9 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
         await page.waitForFunction(()=>{const s=document.querySelector('myhrome-controls')?.shadowRoot;if(!s)return false;const a=s.querySelector('.tools').getBoundingClientRect(),b=s.querySelector('.bar').getBoundingClientRect(),r=s.querySelector('.root').getBoundingClientRect();return a.height>0&&a.bottom<=b.top-4&&a.top>=r.top&&a.right<=r.right+1&&a.left>=r.left;});
         await panel.locator('.loop-tab').click();
         assert.equal(await panel.locator('.mark-a').isVisible(),true);
+        await noHorizontalOverflow();
         await panel.locator('.picture-tab').click();
+        await noHorizontalOverflow();
         await panel.locator('.reset').scrollIntoViewIfNeeded();
         await panel.locator('.reset').click();
         assert.equal(await page.evaluate(()=>{const s=document.querySelector('myhrome-controls').shadowRoot;const p=s.querySelector('.tools').getBoundingClientRect(),b=s.querySelector('.seek').getBoundingClientRect();return p.bottom<b.top;}),true);

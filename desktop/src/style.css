@@ -13,7 +13,7 @@ svg{width:18px;height:18px;flex:none}
 
 /* tab strip: drawn into the title bar, window buttons on the right */
 .tabstrip{position:absolute;top:0;left:0;right:0;height:38px;padding:6px 140px 0 8px;display:flex;align-items:flex-end;gap:2px;background:var(--chrome);app-region:drag}
-.tabstrip button,#tabs{app-region:no-drag}
+.tabstrip button,#tabs,#tabs *{-webkit-app-region:no-drag;app-region:no-drag}
 .brand{display:none}
 #tabs{display:flex;align-items:flex-end;min-width:0;flex:0 1 auto;height:32px;overflow:hidden}
 .tab{position:relative;display:flex;align-items:center;flex:0 1 220px;width:220px;max-width:220px;min-width:44px;height:32px;padding:0 6px 0 11px;border-radius:9px 9px 0 0;color:var(--muted);transition:max-width .2s cubic-bezier(.2,.8,.2,1),opacity .16s,background .14s,color .14s}
@@ -203,3 +203,5 @@ button{transition:background .15s,transform .13s cubic-bezier(.2,.8,.2,1),opacit
 .theme-option[aria-pressed="true"]{border:2px solid var(--accent);padding:3px;background:var(--hover)}
 .theme-swatch{height:38px;border-radius:4px;background:linear-gradient(145deg,#d9dbdf,#33363b)}
 .theme-name{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.tab-main.can-drag{cursor:grab;touch-action:none}.dragging-tabs,.dragging-tabs *{cursor:grabbing!important}.tab-main{-webkit-user-drag:none}.dragging-tabs .tab{transition:none}

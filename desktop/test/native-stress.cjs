@@ -58,12 +58,29 @@ app.whenReady().then(async()=>{
   await until(async()=>{const s=await state();return s.tabs[0].id===second.id&&s.tabs[0].pinned;},'pin sorted first');
   click(await openMenu(second.id),/^(Odepnij kartę|Unpin tab)$/i);
   await until(async()=>!(await state()).tabs.find(t=>t.id===second.id).pinned,'unpinned');
-  // Exercise renderer drag/drop routing as well as native group persistence.
-  await ui.executeJavaScript(`(()=>{const a=document.querySelector('[data-tab-id="${originalId}"] .tab-main'),b=document.querySelector('[data-tab-id="${second.id}"]'),r=b.getBoundingClientRect(),dataTransfer=new DataTransfer();a.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer}));b.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer,clientX:r.left+r.width/2}));if(!b.classList.contains('drop-center'))throw Error('missing drag highlight');b.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer,clientX:r.left+r.width/2}));a.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer}));})()`);
-  await until(async()=>{const s=await state(),a=s.tabs.find(t=>t.id===originalId),b=s.tabs.find(t=>t.id===second.id);return a.groupName&&a.groupName===b.groupName;},'drag onto tab creates group');
+  // Send actual mouse input to the native Electron chrome, not synthetic DOM DragEvents.
+  const tabPoint=async(id,fraction=.5)=>ui.executeJavaScript(`(()=>{const e=document.querySelector('[data-tab-id="${id}"] .tab-main'),r=e.getBoundingClientRect();return {x:Math.round(r.left+r.width*${fraction}),y:Math.round(r.top+r.height/2)};})()`);
+  const mouse=async(type,p,down=false)=>{ui.sendInputEvent({type,x:p.x,y:p.y,...(type==='mouseMove'?(down?{modifiers:['leftButtonDown']}:{}) : {button:'left',clickCount:1})});await delay(45);};
+  const drag=async(from,to,expect)=>{win.focus();ui.focus();await mouse('mouseMove',from);await mouse('mouseDown',from);for(let i=1;i<=12;i++)await mouse('mouseMove',{x:Math.round(from.x+(to.x-from.x)*i/12),y:Math.round(from.y+(to.y-from.y)*i/12)},true);
+    if(expect)await until(()=>ui.executeJavaScript('!!document.querySelector("'+expect+'")'),'pointer drop highlight',2500);
+    await mouse('mouseUp',to);
+  };
+  await drag(await tabPoint(originalId),await tabPoint(second.id),'.drop-center');
+  await until(async()=>{const s=await state(),a=s.tabs.find(t=>t.id===originalId),b=s.tabs.find(t=>t.id===second.id);return a.groupName&&a.groupName===b.groupName;},'mouse drag onto tab creates group');
   assert.equal(await cmd('tab-drop',{source:originalId,zone:'end'}),true);
+  await cmd('tab-group-toggle',(await state()).tabs.find(t=>t.id===second.id).groupName);
+  const chip=await ui.executeJavaScript('(()=>{const r=document.querySelector(".tab-group-chip").getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()');
+  await drag(await tabPoint(originalId),chip,'.tab-group-chip.drop-center');
+  await until(async()=>{const s=await state();return s.tabs.every(t=>t.groupName&&t.groupName===s.tabs[0].groupName&&!t.groupCollapsed);},'mouse drag joins collapsed group');
+  const end=await ui.executeJavaScript('(()=>{const r=document.querySelector("#new").getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()');
+  // Drop on the right-side empty strip/new-tab area: ungroup, do not click +.
+  await drag(await tabPoint(originalId),end,null);
+  await until(async()=>{const s=await state();return s.tabs.length===2&&!s.tabs.find(t=>t.id===originalId).groupName;},'mouse drag out removes membership without opening tab');
   assert.equal(await cmd('tab-drop',{source:second.id,zone:'end'}),true);
   await until(async()=>(await state()).tabs.every(t=>!t.groupName),'drag out removes membership');
+  const clickPoint=await tabPoint(second.id);await mouse('mouseDown',clickPoint);await mouse('mouseUp',clickPoint);
+  await until(async()=>(await state()).active===second.id,'ordinary tab click still works');
+  await cmd('select',originalId);
   report.dragGrouping=true;
   // Real DOM fullscreen in a native WebContentsView must cover the entire
   // BrowserWindow, not merely the former page rectangle below the address bar.

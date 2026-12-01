@@ -95,37 +95,63 @@ function formatBytes(bytes) {
 function formatETA(seconds){const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),s=seconds%60;return h?h+" h "+m+" min":m?m+" min "+s+" s":s+" s";}
 // tabs are kept as elements between updates, so they can grow in, shrink out and keep hover state
 const tabEls = new Map(),groupEls=new Map();
-let draggedTab=null,dropMark=null;
+// Use pointer capture rather than HTML DnD: Chromium's native drag loop can
+// conflict with Electron's draggable title bar and can be cancelled by DOM updates.
+let tabGesture=null,dropMark=null,suppressTabClick=false;
 function clearTabDrop(){if(dropMark)dropMark.classList.remove("drop-center","drop-before","drop-after","drop-end");dropMark=null;}
 function eligibleTab(id){const t=state?.tabs.find(a=>a.id===id);return !!t&&!t.priv&&!t.pinned&&!!t.url;}
-function tabDropZone(e){
- const strip=$("tabs"),el=e.target.closest?.(".tab,.tab-group-chip");
- if(el?.classList.contains("tab-group-chip")){
-   const target=state?.tabs.find(t=>t.groupName===el.dataset.group&&t.id!==draggedTab);
-   return target&&eligibleTab(target.id)?{el,target:target.id,zone:"center"}:null;
+function tabDropZone(x,y,source){
+ const strip=$("tabs"),hit=document.elementFromPoint(x,y),el=hit?.closest(".tab,.tab-group-chip");
+ if(el&&strip.contains(el)){
+   if(el.classList.contains("tab-group-chip")){
+     const t=state?.tabs.find(t=>t.groupName===el.dataset.group&&t.id!==source&&eligibleTab(t.id));
+     return t?{el,target:t.id,zone:"center"}:null;
+   }
+   const target=Number(el.dataset.tabId);if(target===source||!eligibleTab(target)||el.classList.contains("leave"))return null;
+   const r=el.getBoundingClientRect(),fraction=(x-r.left)/Math.max(1,r.width);
+   return {el,target,zone:fraction<.24?"before":fraction>.76?"after":"center"};
  }
- if(el?.classList.contains("tab")){
-   const target=Number(el.dataset.tabId);if(target===draggedTab||!eligibleTab(target))return null;
-   const r=el.getBoundingClientRect(),x=(e.clientX-r.left)/Math.max(1,r.width);
-   return {el,target,zone:x<.24?"before":x>.76?"after":"center"};
- }
- if(strip.contains(e.target)||e.target===strip)return {el:strip,target:null,zone:"end"};
+ if(hit&&(strip.contains(hit)||hit.closest("#new")))return {el:strip,target:null,zone:"end"};
  return null;
 }
-function finishTabDrag(){clearTabDrop();$("tabs").classList.remove("dragging-tabs");if(draggedTab!==null)tabEls.get(draggedTab)?.classList.remove("drag-source");draggedTab=null;}
-$("tabs").addEventListener("dragover",e=>{
- if(draggedTab===null)return;const d=tabDropZone(e);clearTabDrop();if(!d)return;e.preventDefault();e.dataTransfer.dropEffect="move";dropMark=d.el;d.el.classList.add("drop-"+d.zone);
-});
-$("tabs").addEventListener("dragleave",e=>{if(!$("tabs").contains(e.relatedTarget))clearTabDrop();});
-$("tabs").addEventListener("drop",e=>{
- if(draggedTab===null)return;e.preventDefault();const d=tabDropZone(e),source=draggedTab;finishTabDrag();if(d)cmd("tab-drop",{source,target:d.target,zone:d.zone});
-});
+function finishTabDrag(commit=false,e=null){
+ const g=tabGesture;if(!g)return;
+ const drop=commit&&g.dragging&&eligibleTab(g.id)?tabDropZone(e.clientX,e.clientY,g.id):null;
+ tabGesture=null;clearTabDrop();$("tabs").classList.remove("dragging-tabs");tabEls.get(g.id)?.classList.remove("drag-source");
+ if(g.dragging){suppressTabClick=true;try{if(g.handle.hasPointerCapture(g.pointer))g.handle.releasePointerCapture(g.pointer);}catch{}}
+ if(drop)cmd("tab-drop",{source:g.id,target:drop.target,zone:drop.zone});
+}
+function beginTabDrag(e,id,handle){
+ if(e.button!==0||!e.isPrimary||!eligibleTab(id))return;
+ tabGesture={id,pointer:e.pointerId,x:e.clientX,y:e.clientY,handle,dragging:false};
+}
+window.addEventListener("pointerdown",()=>{finishTabDrag();suppressTabClick=false;},true);
+window.addEventListener("pointermove",e=>{
+ const g=tabGesture;if(!g||e.pointerId!==g.pointer)return;
+ if(!(e.buttons&1)){finishTabDrag();return;}
+ if(!g.dragging){
+   if(Math.hypot(e.clientX-g.x,e.clientY-g.y)<6)return;
+   if(!eligibleTab(g.id)){finishTabDrag();return;}
+   g.dragging=true;
+   try{g.handle.setPointerCapture(g.pointer);}catch{}
+   $("tabs").classList.add("dragging-tabs");tabEls.get(g.id)?.classList.add("drag-source");
+ }
+ e.preventDefault();const d=tabDropZone(e.clientX,e.clientY,g.id);
+ if(d?.el===dropMark&&dropMark?.classList.contains("drop-"+d.zone))return;
+ clearTabDrop();if(d){dropMark=d.el;d.el.classList.add("drop-"+d.zone);}
+},true);
+window.addEventListener("pointerup",e=>{if(tabGesture?.pointer===e.pointerId)finishTabDrag(true,e);},true);
+window.addEventListener("pointercancel",e=>{if(tabGesture?.pointer===e.pointerId)finishTabDrag();},true);
+window.addEventListener("lostpointercapture",e=>{if(tabGesture?.pointer===e.pointerId)finishTabDrag();},true);
+window.addEventListener("blur",()=>finishTabDrag());
+window.addEventListener("keydown",e=>{if(e.key==="Escape"&&tabGesture){finishTabDrag();e.preventDefault();}},true);
+window.addEventListener("click",e=>{if(suppressTabClick&&e.detail!==0){suppressTabClick=false;e.preventDefault();e.stopImmediatePropagation();}},true);
 function makeTab(id) {
   const el = node("div", null, "tab");
   el.dataset.tabId=String(id);
   const main = button("", () => cmd("select", id), "tab-main");
-  main.addEventListener("dragstart",e=>{if(!eligibleTab(id)){e.preventDefault();return;}draggedTab=id;e.dataTransfer.setData("text/plain","myhrome-tab");e.dataTransfer.effectAllowed="move";$("tabs").classList.add("dragging-tabs");el.classList.add("drag-source");});
-  main.addEventListener("dragend",finishTabDrag);
+  main.addEventListener("pointerdown",e=>beginTabDrag(e,id,main));
+  main.addEventListener("dragstart",e=>e.preventDefault());
   main.setAttribute("role", "tab");
   const close = button("", (e) => {
     e.stopPropagation();
@@ -199,7 +225,8 @@ function renderTabs(s) {
     el.classList.toggle("split-member", !!s.split?.includes(a.id));
     const main = el.firstChild,
       key = [a.loading, a.favicon, a.priv, !!a.url].join("|");
-    main.draggable=eligibleTab(a.id);
+    main.draggable=false;
+    main.classList.toggle('can-drag',eligibleTab(a.id));
     const title = (a.pinned?"📌 ":"")+(a.title || (a.url ? a.url : tr("Nowa karta")));
     if (main.dataset.key !== key) {
       main.dataset.key = key;
@@ -233,6 +260,7 @@ function render(s) {
   document.documentElement.dataset.browserTheme=s.browserTheme||"classic";
   $("motion").setAttribute("aria-pressed", String(s.lowMotion));
   renderTabs(s);
+  if(tabGesture&&(!eligibleTab(tabGesture.id)||!tabGesture.handle.isConnected||tabEls.get(tabGesture.id)?.hidden))finishTabDrag();
   // the address follows the page unless the user is typing something else into it
   const shown = t?.note ? "" : t?.url || "";
   if (document.activeElement !== $("address") || previous?.active !== s.active || $("address").value === lastShown) $("address").value = shown;
