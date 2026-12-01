@@ -230,6 +230,7 @@ function render(s) {
   $("recstop").hidden = !s.downloads.some((d) => d.status === "recording");
   const t = active();
   document.body.classList.toggle("low-motion", s.reducedEffects);
+  document.documentElement.dataset.browserTheme=s.browserTheme||"classic";
   $("motion").setAttribute("aria-pressed", String(s.lowMotion));
   renderTabs(s);
   // the address follows the page unless the user is typing something else into it
@@ -687,7 +688,11 @@ function renderSettings(body) {
     toggle(site, tr("Okno cookies"), tr("Pokazuj okno zgód zamiast obsługi w tle"), !!state.manual, () => cmd("cookies"));
   }
   const look = group(body, tr("Wygląd"));
-  choice(look, tr("Motyw"), [["system", tr("Jak w systemie")], ["light", tr("Jasny")], ["dark", tr("Ciemny")]], state.theme, (v) => cmd("set", { key: "theme", value: v }));
+  choice(look, tr("Tryb kolorów"), [["system", tr("Jak w systemie")], ["light", tr("Jasny")], ["dark", tr("Ciemny")]], state.theme, (v) => cmd("set", { key: "theme", value: v }));
+  const themes=node("div",null,"theme-gallery");themes.setAttribute("role","group");themes.setAttribute("aria-label",tr("Motyw kolorystyczny"));
+  for(const [id,name] of [["classic","Klasyczny"],["aurora","Aurora"],["neon","Neon"],["ocean","Ocean"],["sunset","Sunset"],["forest","Forest"]]){
+    const b=button("",()=>cmd("set",{key:"browserTheme",value:id}),"theme-option");b.dataset.preview=id;b.setAttribute("aria-pressed",String((state.browserTheme||"classic")===id));b.append(node("span",null,"theme-swatch"),node("span",tr(name),"theme-name"));themes.append(b);
+  }row(look,tr("Motyw kolorystyczny"),null,null);look.append(themes);
   choice(look, tr("Język"), [["system", tr("Jak w systemie")], ["pl", "Polski"], ["en", "English"]], state.lang || "system", (v) => cmd("set", { key: "lang", value: v }));
   toggle(look, tr("Animacje"), tr("Przejścia między kartami i panelami"), !state.lowMotion, (on) => cmd("set", { key: "lowMotion", value: !on }));
   const perf=group(body,tr("Wydajność"));

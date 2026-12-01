@@ -57,6 +57,8 @@ jobs:
           java -cp /tmp/myhrome-tests io.myhrome.browser.DownloadWorkspaceTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/DownloadRules.java android/tests/DownloadRulesTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.DownloadRulesTest
+          javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/BrowserThemes.java android/tests/BrowserThemesTest.java
+          java -cp /tmp/myhrome-tests io.myhrome.browser.BrowserThemesTest
           javac -encoding UTF-8 -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/UpdateVersion.java android/tests/UpdateVersionTest.java
           java -cp /tmp/myhrome-tests io.myhrome.browser.UpdateVersionTest
           javac -encoding UTF-8 -cp /tmp/myhrome-tests -d /tmp/myhrome-tests android/app/src/main/java/io/myhrome/browser/UpdateAssets.java android/tests/UpdateAssetsTest.java

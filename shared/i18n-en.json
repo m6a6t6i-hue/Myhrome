@@ -938,5 +938,14 @@
   "Lista wyczyszczona. Pliki pozostały na urządzeniu.": "List cleared. Files remain on the device.",
   "Otwórz folder Pobrane w menedżerze plików": "Open Downloads in your file manager",
   "Nie udało się znaleźć ścieżki dźwiękowej strumienia.": "The stream's audio track could not be found.",
-  "Zapisano wideo bez ścieżki dźwiękowej.": "Video saved without an audio track."
+  "Zapisano wideo bez ścieżki dźwiękowej.": "Video saved without an audio track.",
+  "Tryb kolorów": "Color mode",
+  "Motyw kolorystyczny": "Color theme",
+  "Klasyczny": "Classic",
+  "Aurora": "Aurora",
+  "Neon": "Neon",
+  "Ocean": "Ocean",
+  "Sunset": "Sunset",
+  "Forest": "Forest",
+  "Animowane tło na nowej karcie. Animacje można wyłączyć w ustawieniach.": "Animated new-tab background. You can turn animations off in Settings."
 }

@@ -1,14 +1,17 @@
 "use strict";
 const { app, BrowserWindow, WebContentsView, session, ipcMain, Menu, dialog, shell, nativeTheme, safeStorage, clipboard, screen } = require("electron");
+const browserThemes=require("./browser-themes.cjs");
 // day / night follows the system; pages see the same through prefers-color-scheme
 nativeTheme.themeSource = "system";
+function currentPalette(){return browserThemes.palette(typeof store==="undefined"?"classic":store?.browserTheme,nativeTheme.shouldUseDarkColors);}
 function titleBar() {
+  const p=currentPalette();if(p)return {color:p.chrome,symbolColor:p.text,height:38};
   return nativeTheme.shouldUseDarkColors ? { color: "#2a2b2e", symbolColor: "#e8eaed", height: 38 } : { color: "#ededf0", symbolColor: "#35383c", height: 38 };
 }
 nativeTheme.on("updated", () => {
   try {
     win?.setTitleBarOverlay(titleBar());
-    win?.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#1f2023" : "#ffffff");
+    win?.setBackgroundColor(currentPalette()?.bg||(nativeTheme.shouldUseDarkColors ? "#1f2023" : "#ffffff"));
   } catch {}
 });
 const fs = require("node:fs"),
@@ -168,6 +171,7 @@ function load() {
       consentMode: s.consentMode === "reject" ? "reject" : "accept",
       logins: Array.isArray(s.logins) ? s.logins.filter((l) => l && typeof l.origin === "string" && typeof l.secret === "string").slice(0, 2000) : [],
       neverSave: Array.isArray(s.neverSave) ? s.neverSave.filter((x) => typeof x === "string") : [],
+      browserTheme:browserThemes.clean(s.browserTheme),
       theme: ["light", "dark"].includes(s.theme) ? s.theme : "system",
       engine: Number.isInteger(s.engine) && s.engine >= 0 && s.engine < ENGINES.length ? s.engine : 0,
       httpsOnly: s.httpsOnly !== false,
@@ -290,6 +294,7 @@ function emit() {
     ffmpeg: !!ffmpegPath(),
     passwords: store.logins.map((l) => ({ id: l.id, origin: l.origin, username: l.username })),
     localDownloadRules:downloadRules.clean(store.localDownloadRules),
+    browserTheme:browserThemes.clean(store.browserTheme),
     theme: store.theme,
     engine: store.engine,
     engines: ENGINES.map((e) => e[0]),
@@ -1134,7 +1139,8 @@ async function command(event, cmd, arg) {
       if (key === "theme" && ["system", "light", "dark"].includes(value)) {
         store.theme = value;
         nativeTheme.themeSource = value;
-      } else if (key === "engine" && Number.isInteger(value) && value >= 0 && value < ENGINES.length) store.engine = value;
+      } else if(key==="browserTheme"&&browserThemes.ids.includes(value)){store.browserTheme=value;win?.setTitleBarOverlay(titleBar());win?.setBackgroundColor(currentPalette()?.bg||(nativeTheme.shouldUseDarkColors?"#1f2023":"#ffffff"));}
+      else if (key === "engine" && Number.isInteger(value) && value >= 0 && value < ENGINES.length) store.engine = value;
       else if (key === "lowMotion") store.lowMotion = !!value;
       else if (key === "memorySaver" && typeof value==="boolean") {store.memorySaver=value;trimPreviews();}
       else if (key === "batterySaver" && typeof value==="boolean") store.batterySaver=value;
@@ -1856,7 +1862,7 @@ app.whenReady().then(async () => {
     show: false,
     minWidth: 980,
     minHeight: 620,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#1f2023" : "#ffffff",
+    backgroundColor: currentPalette()?.bg||(nativeTheme.shouldUseDarkColors ? "#1f2023" : "#ffffff"),
     titleBarStyle: "hidden",
     titleBarOverlay: titleBar(),
     autoHideMenuBar: true,
