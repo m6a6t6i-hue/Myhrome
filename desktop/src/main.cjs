@@ -351,6 +351,31 @@ function push() {
 function trimPreviews(){if(!store||store.memorySaver===false)return;for(const t of previewPolicy.plan(tabs.values(),active)){previewReleased+=previewPolicy.bytes(t);t.shot=null;}}
 const {updateView}=require("./view-budget.cjs"),splitPolicy=require("./split-view.cjs");
 let splitPair=null,splitVisible=false;
+// A WebContentsView does not own the BrowserWindow: DOM fullscreen alone fills only
+// the tab's old bounds. Track the requesting tab and preserve prior F11 state.
+let htmlFullscreen=null;
+function exitDocumentFullscreen(t){if(t&&!t.wc.isDestroyed())void t.wc.executeJavaScript("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})").catch(()=>{});}
+function enterHtmlFullscreen(t){
+  if(!win||win.isDestroyed()||tabs.get(t.id)!==t||active!==t.id||!t.url||t.error){exitDocumentFullscreen(t);return;}
+  if(htmlFullscreen?.tab===t)return;
+  if(htmlFullscreen)leaveHtmlFullscreen(htmlFullscreen.tab,true);
+  const wasNative=win.isFullScreen();
+  htmlFullscreen={tab:t,wasNative};
+  // Keep the side panel preference but hide all chrome and other tab views.
+  splitPair=null;splitVisible=false;++blendSeq;releaseColdBlend();blending=false;blendHold=null;blendWaiting=null;
+  win.webContents.send("blend-end");
+  if(!wasNative)win.setFullScreen(true);
+  layout();push();t.wc.focus();
+}
+function leaveHtmlFullscreen(t,exitDocument=false,nativeAlreadyLeft=false){
+  const saved=htmlFullscreen;if(!saved||saved.tab!==t)return;
+  htmlFullscreen=null;
+  if(exitDocument)exitDocumentFullscreen(t);
+  if(win&&!win.isDestroyed()){
+    if(!nativeAlreadyLeft&&!saved.wasNative&&win.isFullScreen())win.setFullScreen(false);
+    layout();push();
+  }
+}
 function splitEligible(t){return !!t&&tabs.get(t.id)===t&&splitPolicy.eligible(t)&&!t.wc.isDestroyed()&&!!httpURL(t.wc.getURL());}
 function stopSplit(){if(!splitPair)return;splitPair=null;splitVisible=false;++blendSeq;releaseColdBlend();blending=false;blendHold=null;blendWaiting=null;win?.webContents.send("blend-end");layout();push();}
 function startSplit(t){const a=tab();if(!splitEligible(a)||!splitEligible(t)||a===t||!win||win.isDestroyed())return;const [w]=win.getContentSize();if(w<splitPolicy.MIN_WIDTH)return status(tr("Powiększ okno, aby użyć widoku dzielonego."));panel="";splitPair=[a.id,t.id];++blendSeq;releaseColdBlend();blending=false;blendHold=null;blendWaiting=null;win.webContents.send("blend-end");layout();push();}
@@ -358,6 +383,11 @@ function focusSplit(t){if(!splitVisible||!splitPair?.includes(t.id)||!splitEligi
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
+  if(htmlFullscreen){
+    const owner=htmlFullscreen.tab;splitVisible=false;
+    for(const t of tabs.values())updateView(t,t===owner,{x:0,y:0,width:Math.max(1,w),height:Math.max(1,h)});
+    return;
+  }
   if(splitPair&&(!splitPair.includes(active)||!splitPair.every(id=>splitEligible(tabs.get(id))))){splitPair=null;push();}
   const hasPanel=!!panel||!!panelExitTimer;
   const width=Math.max(1,w-(hasPanel?340:0)),height=Math.max(1,h-80),pair=splitPair&&!hasPanel&&!blending?splitPolicy.bounds(width,height,80):null;
@@ -391,6 +421,7 @@ function endBlend(n,focus=true){
 }
 async function select(id, opts = {}) {
   if(!tabs.has(id))return;
+  if(htmlFullscreen&&htmlFullscreen.tab.id!==id)leaveHtmlFullscreen(htmlFullscreen.tab,true);
   const from=tab(),to=tabs.get(id),n=++blendSeq;
   const shown=[...tabs.values()].find(t=>t.lastViewVisible&&!t.priv);
   // A fast second switch cancels the previous transition, without leaving a hidden view.
@@ -490,6 +521,9 @@ function shortcut(wc, event, input) {
   if (input.type !== "keyDown") return;
   const key = input.key.toLowerCase(),
     ctrl = input.control || input.meta;
+  if(htmlFullscreen&&(key==="escape"||key==="f11")){event.preventDefault();leaveHtmlFullscreen(htmlFullscreen.tab,true);return;}
+  // Any browser-level navigation or chrome shortcut must first reveal the chrome.
+  if(htmlFullscreen&&(ctrl||input.alt)&&["a","l","t","p","n","m","w","tab","r","d",",","f","arrowleft","arrowright"].includes(key))leaveHtmlFullscreen(htmlFullscreen.tab,true);
   if (ctrl && input.shift && key === "a") {event.preventDefault();showTabSearch();}
   else if (ctrl && key === "l") {
     event.preventDefault();
@@ -564,7 +598,7 @@ function newTab(url, opts = {}) {
     wc = view.webContents;
   const t = { id, view, wc, url: "", title: opts.priv ? tr("Karta prywatna") : tr("Nowa karta"), loading: false, media: new Map(), allowed: false, count: 0, error: "", priv: !!opts.priv };
   tabs.set(id,t);tabsByContents.set(wc.id,t);
-  const contentId=wc.id;wc.once("destroyed",()=>{clearBlockedBatch(t);t.iconRequest=null;if(tabsByContents.get(contentId)===t)tabsByContents.delete(contentId);});
+  const contentId=wc.id;wc.once("destroyed",()=>{leaveHtmlFullscreen(t);clearBlockedBatch(t);t.iconRequest=null;if(tabsByContents.get(contentId)===t)tabsByContents.delete(contentId);});
   // WebRTC only uses the default route: no local addresses, no address behind a VPN
   try {
     wc.setWebRTCIPHandlingPolicy("default_public_interface_only");
@@ -599,6 +633,7 @@ function newTab(url, opts = {}) {
   });
   wc.on("did-start-navigation", (_e, url, inPlace, main) => {
     if (main && !inPlace) {
+      leaveHtmlFullscreen(t,true);
       t.permissionEpoch=(t.permissionEpoch||0)+1;t.veilReady=false;t.domReady=false;t.shot=null;clearTabPermissions(t.id);clearBlockedBatch(t);
       t.iconRequest=null;t.favicon="";
       recorder.stop(t.wc);
@@ -693,6 +728,7 @@ function newTab(url, opts = {}) {
   wc.on("did-finish-load",()=>{if(t.id===active&&!t.pendingRestore&&!t.priv&&httpURL(t.wc.getURL()))mark("firstPageLoad");});
   wc.on("render-process-gone", () => {
     if(tabs.get(t.id)!==t||t.wc!==wc)return;
+    leaveHtmlFullscreen(t);
     t.loading=false;t.rendererCrashed=true;
     t.error = tr("Strona została zamknięta. Odśwież kartę, aby ją przywrócić.");
     layout();
@@ -719,7 +755,8 @@ function newTab(url, opts = {}) {
     Menu.buildFromTemplate(items).popup({ window: win });
   });
   wc.on("focus",()=>focusSplit(t));
-  wc.on("enter-html-full-screen",()=>{if(splitPair?.includes(t.id))stopSplit();});
+  wc.on("enter-html-full-screen",()=>enterHtmlFullscreen(t));
+  wc.on("leave-html-full-screen",()=>leaveHtmlFullscreen(t));
   wc.on("before-input-event", (e, i) => {focusSplit(t);shortcut(wc,e,i);});
   if (opts.background) {
     layout();
@@ -739,6 +776,7 @@ function clearBlockedBatch(t){if(t.blockedTimer)clearTimeout(t.blockedTimer);t.b
 function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
+  leaveHtmlFullscreen(t,true);
   if(splitPair?.includes(id)){splitPair=null;splitVisible=false;}
   clearBlockedBatch(t);t.iconRequest=null;
   t.sync?.link.close();
@@ -1888,6 +1926,8 @@ app.whenReady().then(async () => {
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.on("before-input-event", (e, i) => shortcut(win.webContents, e, i));
   win.on("resize", layout);
+  win.on("enter-full-screen",layout);
+  win.on("leave-full-screen",()=>{if(htmlFullscreen)leaveHtmlFullscreen(htmlFullscreen.tab,true,true);else layout();});
   // Windows: show() on a window maximized while hidden restores it, so a maximized window is shown by maximize()
   const reveal = () => {
     if (!win || win.isDestroyed() || win.isVisible()) return;
@@ -1897,7 +1937,7 @@ app.whenReady().then(async () => {
   win.once("ready-to-show", reveal);
   setTimeout(reveal, 3000);
   const keepPlace = () => {
-    if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+    if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()||htmlFullscreen) return;
     store.window = { ...win.getNormalBounds(), maximized: win.isMaximized() };
     save();
   };

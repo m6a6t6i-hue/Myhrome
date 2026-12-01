@@ -65,6 +65,24 @@ app.whenReady().then(async()=>{
   assert.equal(await cmd('tab-drop',{source:second.id,zone:'end'}),true);
   await until(async()=>(await state()).tabs.every(t=>!t.groupName),'drag out removes membership');
   report.dragGrouping=true;
+  // Real DOM fullscreen in a native WebContentsView must cover the entire
+  // BrowserWindow, not merely the former page rectangle below the address bar.
+  const viewOf=w=>win.contentView.children.find(v=>v.webContents===w);
+  await cmd('panel','settings');await until(async()=>(await state()).panel==='settings','settings panel open');
+  const normalBounds=viewOf(original).getBounds();assert.equal(normalBounds.y,80);
+  original.focus();
+  await original.executeJavaScript('document.documentElement.requestFullscreen().then(()=>true)',true);
+  await until(()=>{const b=viewOf(original).getBounds(),[w,h]=win.getContentSize();return win.isFullScreen()&&b.x===0&&b.y===0&&b.width===w&&b.height===h&&!viewOf(secondWc).getVisible();},'native fullscreen covers entire window');
+  await original.executeJavaScript('document.exitFullscreen().then(()=>true)');
+  await until(()=>!win.isFullScreen()&&viewOf(original).getBounds().y===80,'native fullscreen restored');
+  await until(async()=>(await state()).panel==='settings','previous panel restored');
+  await cmd('panel','settings');
+  await until(async()=>!(await state()).panel,'settings closed');
+  original.focus();await original.executeJavaScript('document.documentElement.requestFullscreen().then(()=>true)',true);
+  await until(()=>win.isFullScreen()&&viewOf(original).getBounds().y===0,'second fullscreen');
+  original.sendInputEvent({type:'keyDown',keyCode:'Escape'});original.sendInputEvent({type:'keyUp',keyCode:'Escape'});
+  await until(async()=>!win.isFullScreen()&&viewOf(original).getBounds().y===80&&!(await original.executeJavaScript('!!document.fullscreenElement')),'Escape exits both fullscreen states');
+  report.nativeFullscreen=true;
   const groupMenu=item(await openMenu(second.id),/^(Dodaj do grupy|Add to group)$/i).submenu;
   click(groupMenu,/^(Nowa grupa|New group)$/i);
   await until(async()=>(await state()).groupTarget===second.id,'group editor');
