@@ -381,7 +381,7 @@ function startCleanup(doc = document, options = {}) {
         const n=pending.values().next().value;pending.delete(n);
         if(n.isConnected){
           const wait=(nextRootScan.get(n)||0)-Date.now();
-          if(scrollFriendly&&wait>0){pending.add(n);if(!walkers.length&&!dirty.size)break;}
+          if(scrollFriendly&&(wait>0||walkers.some(entry=>entry.root===n))){pending.add(n);if(!walkers.length&&!dirty.size)break;}
           else {inspect(n);walkers.push({root:n,walker:doc.createTreeWalker(n,1)});if(scrollFriendly)nextRootScan.set(n,Date.now()+750);}
         }
       }else{
@@ -397,7 +397,8 @@ function startCleanup(doc = document, options = {}) {
     if (!ads || stopped || !n?.matches) return;
     if(!scrollFriendly||subtree){
       // Coalesce overlapping queued roots; active traversals are not restarted.
-      if(scrollFriendly){for(let p=n.parentElement;p;p=p.parentElement)if(pending.has(p)){dirty.add(n);if(!timer)timer=later(w,scan,90);return;}}
+      if(scrollFriendly){for(let p=n.parentElement;p;p=p.parentElement)if(pending.has(p)){dirty.add(n);if(!timer)timer=later(w,scan,90);return;}
+        for(const root of pending)if(root!==n&&n.contains(root))pending.delete(root);}
       pending.add(n);
     }else dirty.add(n);
     if (!timer) timer = later(w, scan, 90);
