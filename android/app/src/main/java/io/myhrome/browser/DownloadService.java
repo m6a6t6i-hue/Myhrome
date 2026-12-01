@@ -41,7 +41,6 @@ public final class DownloadService extends Service {
     private NotificationManager notifications;
     private GeckoWebExecutor network;
     private volatile int latestStartId;
-    private boolean hasResult; // main-thread summary lifecycle
     private final Handler speedHandler=new Handler(Looper.getMainLooper());
     private final Runnable speedTick=new Runnable(){public void run(){for(Integer id:running){Task t=TASKS.get(id);if(t!=null&&!t.cancelled)notifyProgress(t);}refreshForeground();speedHandler.postDelayed(this,1000);}};
     private static final class Task {
@@ -109,7 +108,7 @@ public final class DownloadService extends Service {
     private boolean hasResultNotifications(){for(android.service.notification.StatusBarNotification entry:notifications.getActiveNotifications()){Notification n=entry.getNotification();if(DOWNLOAD_GROUP.equals(n.getGroup())&&(n.flags&Notification.FLAG_GROUP_SUMMARY)==0&&(n.flags&Notification.FLAG_ONGOING_EVENT)==0)return true;}return false;}
     private void finished(Task task){
         running.remove(task.id);TASKS.remove(task.id,task);
-        speedHandler.post(()->{if(!task.cancelled)hasResult=true;if(TASKS.isEmpty()){if(hasResult||hasResultNotifications()){stopForeground(STOP_FOREGROUND_DETACH);notifications.notify(SUMMARY_ID,foregroundNotification());}else stopForeground(STOP_FOREGROUND_REMOVE);stopSelfResult(latestStartId);}else refreshForeground();});
+        speedHandler.post(()->{if(TASKS.isEmpty()){if(hasResultNotifications()){stopForeground(STOP_FOREGROUND_DETACH);notifications.notify(SUMMARY_ID,foregroundNotification());}else stopForeground(STOP_FOREGROUND_REMOVE);stopSelfResult(latestStartId);}else refreshForeground();});
     }
     private Notification.Builder notification(Task task,String text,boolean ongoing){
         Intent cancel=new Intent(this,DownloadService.class).setAction("cancel").putExtra("id",task.id);
@@ -138,7 +137,7 @@ public final class DownloadService extends Service {
     }
     private void networkBytes(Task task,int count){task.rate.add(count,SystemClock.elapsedRealtime());notifyProgress(task);
     }
-    private static final class SourceHttpException extends IOException {final int code;SourceHttpException(int code){super(L.t("Źródło odrzuciło pobieranie (")+code+")");this.code=code;}boolean permanent(){return code>=400&&code<500&&code!=408&&code!=429;}}
+    private static final class SourceHttpException extends IOException {final int code;SourceHttpException(int code){super(L.t("Źródło odrzuciło pobieranie (")+code+")");this.code=code;}boolean permanent(){return !DownloadResumePolicy.retryableHttp(code);}}
     private WebResponse fetch(Task task,String url)throws Exception {
         if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));if(!MediaRules.http(url))throw new IOException(L.t("Nieobsługiwany adres pliku"));
         WebRequest.Builder request=new WebRequest.Builder(url);if(MediaRules.http(task.referer))request.header("Referer",task.referer);
@@ -146,7 +145,15 @@ public final class DownloadService extends Service {
         try{response=network.fetch(request.build()).poll(30000);}catch(Throwable failure){if(failure instanceof Error)throw (Error)failure;throw new IOException(L.t("Nie udało się połączyć ze źródłem"),failure);}
         if(response==null)throw new IOException(L.t("Źródło nie odpowiedziało"));
         response.setReadTimeoutMillis(30000);
-        if(response.statusCode<200||response.statusCode>=300||response.body==null){close(response);throw new SourceHttpException(response.statusCode);}return response;
+        if(response.statusCode<200||response.statusCode>=300){close(response);throw new SourceHttpException(response.statusCode);}if(response.body==null){close(response);throw new IOException(L.t("Źródło nie udostępniło pliku"));}return response;
+    }
+    private static void retryPause(Task task,Exception e,int attempt)throws Exception{
+        if(task.cancelled||Thread.currentThread().isInterrupted()||e instanceof InterruptedException)throw new InterruptedIOException(L.t("Anulowano"));
+        if(e instanceof SourceHttpException&&((SourceHttpException)e).permanent())throw e;
+        Thread.sleep(700L*(attempt+1));
+    }
+    private WebResponse fetchWithRetry(Task task,String url)throws Exception{
+        for(int attempt=0;;attempt++)try{return fetch(task,url);}catch(IOException e){if(attempt>=4)throw e;retryPause(task,e,attempt);}
     }
     // --- HLS to disk ------------------------------------------------------------------------
     static String attr(String line,String name){java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:^|[:,])"+name+"=(\"([^\"]*)\"|([^,]*))").matcher(line);if(!m.find())return null;return m.group(2)!=null?m.group(2):m.group(3);}
@@ -237,9 +244,9 @@ public final class DownloadService extends Service {
     }
     private void fetchAll(Task task,LinkedHashMap<String,String> files,File dir)throws Exception{
         startTransfer(task,true,-1,files.size());update(task,L.t("Pobieranie strumienia · ")+"0%");
-        java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(4);java.util.concurrent.atomic.AtomicInteger done=new java.util.concurrent.atomic.AtomicInteger();int total=files.size();ArrayList<java.util.concurrent.Future<?>> jobs=new ArrayList<>();
-        try{for(Map.Entry<String,String> e:files.entrySet())jobs.add(pool.submit(()->{fetchOne(task,e.getKey(),new File(dir,e.getValue()));int n=done.incrementAndGet();synchronized(task){task.etaDone=Math.max(task.etaDone,n);}if(n%4==0||n==total)update(task,L.t("Pobieranie strumienia · ")+(n*90/Math.max(1,total))+"%");return null;}));
-            for(java.util.concurrent.Future<?> f:jobs){try{f.get();}catch(java.util.concurrent.ExecutionException x){Throwable c=x.getCause();if(c instanceof Exception)throw (Exception)c;throw new IOException(c);}}}
+        java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(2);java.util.concurrent.atomic.AtomicInteger done=new java.util.concurrent.atomic.AtomicInteger();int total=files.size();CompletionService<Void> jobs=new ExecutorCompletionService<>(pool);
+        try{for(Map.Entry<String,String> e:files.entrySet())jobs.submit(()->{fetchOne(task,e.getKey(),new File(dir,e.getValue()));int n=done.incrementAndGet();synchronized(task){task.etaDone=Math.max(task.etaDone,n);update(task,L.t("Pobieranie strumienia · ")+(task.etaDone*90/Math.max(1,total))+"%");}return null;});
+            for(int i=0;i<total;i++){try{jobs.take().get();}catch(java.util.concurrent.ExecutionException x){Throwable c=x.getCause();if(c instanceof Exception)throw (Exception)c;throw new IOException(c);}}}
         finally{pool.shutdownNow();boolean interrupted=false;while(!pool.isTerminated())try{pool.awaitTermination(1,TimeUnit.SECONDS);}catch(InterruptedException e){interrupted=true;pool.shutdownNow();}if(interrupted)Thread.currentThread().interrupt();task.rate.stop();}
     }
     private void fetchOne(Task task,String url,File target)throws Exception{
@@ -291,7 +298,7 @@ public final class DownloadService extends Service {
                     if(next==null)continue;next.setReadTimeoutMillis(30000);
                     if(next.body!=null&&(next.statusCode==206&&validResume(next,task.received,task.total)||next.statusCode==200&&task.received==0)){r=next;task.response=next;continue;}
                     int code=next.statusCode;close(next);
-                    if(code>=500||code==429)continue;throw new IOException(L.t("Serwer nie pozwala wznowić pobierania (")+code+")",cause);
+                    if(DownloadResumePolicy.retryableHttp(code))continue;throw new IOException(L.t("Serwer nie pozwala wznowić pobierania (")+code+")",cause);
                 }
             }
         }finally{task.rate.stop();}
@@ -304,7 +311,7 @@ public final class DownloadService extends Service {
     }
     private static final class LoadedManifest {final String url,text;LoadedManifest(String u,String t){url=u;text=t;}}
     private String manifest(Task task,String url)throws Exception{return readManifest(task,url).text;}
-    private LoadedManifest readManifest(Task task,String url)throws Exception{WebResponse response=fetch(task,url);try(InputStream in=response.body;ByteArrayOutputStream bytes=new ByteArrayOutputStream()){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));bytes.write(buffer,0,n);if(bytes.size()>2*1024*1024)throw new IOException(L.t("Manifest jest zbyt duży"));}return new LoadedManifest(MediaRules.http(response.uri)?response.uri:url,bytes.toString("UTF-8"));}}
+    private LoadedManifest readManifest(Task task,String url)throws Exception{WebResponse response=fetchWithRetry(task,url);try(InputStream in=response.body;ByteArrayOutputStream bytes=new ByteArrayOutputStream()){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));bytes.write(buffer,0,n);if(bytes.size()>2*1024*1024)throw new IOException(L.t("Manifest jest zbyt duży"));}return new LoadedManifest(MediaRules.http(response.uri)?response.uri:url,bytes.toString("UTF-8"));}}
     private void hls(Task task,OutputStream output)throws Exception {
         String url=task.url;MediaRules.Playlist playlist=null;
         for(int level=0;level<4;level++){playlist=MediaRules.playlist(manifest(task,url),url);if(playlist.variant==null)break;url=playlist.variant;}
@@ -333,7 +340,7 @@ public final class DownloadService extends Service {
         try{if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));DownloadCleanup.ensure(this);workspace=DownloadWorkspace.create(getCacheDir());
             if(validClip(task.clipStart,task.clipEnd)&&!"stream".equals(task.kind)){
                 // Fetch direct media completely into job-owned storage before starting the editor.
-                File input=new File(workspace,"source.media");WebResponse first=fetch(task,task.url);task.response=first;
+                File input=new File(workspace,"source.media");WebResponse first=fetchWithRetry(task,task.url);task.response=first;
                 try{task.total=Long.parseLong(DownloadFilename.header(first.headers,"Content-Length"));}catch(Exception ignored){}
                 try(OutputStream out=new BufferedOutputStream(new FileOutputStream(input))){copyResuming(task,first,out);}
                 task.response=null;task.stage=L.t("Zapis strumienia");temporary=new File(workspace,"clip.mp4");
@@ -377,7 +384,7 @@ public final class DownloadService extends Service {
                 finally{if(parts!=null)deleteTree(parts);}
                 mime=audio?"audio/mp4":"video/mp4";task.total=temporary.length();task.received=0;task.finalCopy=true;task.stage=L.t("Zapisywanie pliku…");update(task,L.t("Zapisywanie pliku…")+" 99%");destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
             }else{
-                WebResponse response=task.response!=null?task.response:fetch(task,task.url);task.response=response;response.setReadTimeoutMillis(30000);
+                WebResponse response=task.response!=null?task.response:fetchWithRetry(task,task.url);task.response=response;response.setReadTimeoutMillis(30000);
                 if(response.body==null)throw new IOException(L.t("Źródło nie udostępniło pliku"));String content=response.headers.get("Content-Type");if(content==null)content=response.headers.get("content-type");mime=content==null?("image".equals(task.kind)?"image/jpeg":"audio".equals(task.kind)?"audio/mpeg":"video/mp4"):content.split(";")[0];
                 try{task.total=Long.parseLong(response.headers.getOrDefault("Content-Length",response.headers.getOrDefault("content-length","0")));}catch(Exception ignored){}
                 if("audio".equals(task.mode)){temporary=File.createTempFile("myhrome-",".media",workspace);try(OutputStream output=new FileOutputStream(temporary)){copyResuming(task,response,output);}if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));update(task,L.t("Wyodrębnianie audio"));mime="audio/mp4";destination=createOutput(task,mime);extractAudio(temporary,destination);}

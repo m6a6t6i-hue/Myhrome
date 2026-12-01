@@ -10,6 +10,8 @@ public final class DownloadLifetimeTest {
   check(!DownloadResumePolicy.matches("bytes 99-199/200",100,200));
   check(!DownloadResumePolicy.matches("bytes 100-199/201",100,200));
   check(!DownloadResumePolicy.matches(null,100,200));
+  check(DownloadResumePolicy.retryableHttp(408));check(DownloadResumePolicy.retryableHttp(429));check(DownloadResumePolicy.retryableHttp(503));
+  check(!DownloadResumePolicy.retryableHttp(403));check(!DownloadResumePolicy.retryableHttp(410));check(!DownloadResumePolicy.retryableHttp(200));
   System.out.println("Download lifetime and byte range OK");
  }
 }

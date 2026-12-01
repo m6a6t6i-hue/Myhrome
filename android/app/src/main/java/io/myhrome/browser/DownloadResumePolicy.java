@@ -1,5 +1,6 @@
 package io.myhrome.browser;
 final class DownloadResumePolicy {
+ static boolean retryableHttp(int code){return code==408||code==429||code>=500&&code<=599;}
  static boolean matches(String range,long offset,long total){
   if(range==null||offset<0)return false;
   java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)^bytes (\\d+)-(\\d+)/(\\d+|\\*)$").matcher(range.trim());
