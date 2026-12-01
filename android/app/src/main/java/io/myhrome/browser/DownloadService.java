@@ -87,10 +87,10 @@ public final class DownloadService extends Service {
     private static void close(WebResponse response){if(response!=null&&response.body!=null)try{response.body.close();}catch(Exception ignored){}}
     @Override public void onCreate(){super.onCreate();notifications=getSystemService(NotificationManager.class);notifications.createNotificationChannel(new NotificationChannel(CHANNEL,L.t("Pobieranie Myhrome"),NotificationManager.IMPORTANCE_LOW));network=new GeckoWebExecutor(BrowserRuntime.get(this));speedHandler.post(speedTick);}
     @Override public int onStartCommand(Intent intent,int flags,int startId){
+        latestStartId=startId;
         if(intent==null){stopSelf();return START_NOT_STICKY;}int id=intent.getIntExtra("id",0);Task task=TASKS.get(id);
         if("cancel".equals(intent.getAction())){cancelDownload(id);return START_NOT_STICKY;}
         if(task==null){if(TASKS.isEmpty())stopSelf();return START_NOT_STICKY;}
-        latestStartId=startId;
         Notification initial=foregroundNotification();
         if(Build.VERSION.SDK_INT>=34)startForeground(100,initial,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);else startForeground(100,initial);
         if(task.submitted.compareAndSet(false,true))worker.execute(()->download(task));return START_NOT_STICKY;
@@ -128,7 +128,7 @@ public final class DownloadService extends Service {
     }
     private void notifyProgress(Task task){
         if(!running.contains(task.id)||task.cancelled)return;
-        synchronized(task){long now=SystemClock.elapsedRealtime();if(now-task.notified<600)return;task.notified=now;notifications.notify(task.id,notification(task,task.status,true).build());}
+        synchronized(task){if(!running.contains(task.id)||task.cancelled)return;long now=SystemClock.elapsedRealtime();if(now-task.notified<600)return;task.notified=now;notifications.notify(task.id,notification(task,task.status,true).build());}
     }
     private void networkBytes(Task task,int count){task.rate.add(count,SystemClock.elapsedRealtime());notifyProgress(task);
     }
@@ -368,8 +368,8 @@ public final class DownloadService extends Service {
             PendingIntent fileIntent=PendingIntent.getActivity(this,task.id,openFile,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             Notification.Builder completed=notification(task,(task.noAudio?L.t("Zapisano wideo bez ścieżki dźwiękowej.")+" · ":"")+L.t("Zapis do:")+" "+DownloadRuleStore.display(task.outputPath),false)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentIntent(fileIntent).setAutoCancel(true);
-            notifications.cancel(task.id);notifications.notify("completed:"+destination.toString(),task.id,completed.build());
-        }catch(Exception error){if(!published&&!task.cancelled)recordFailure(task);if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).setAutoCancel(true).build());}
+            synchronized(task){running.remove(task.id);notifications.cancel(task.id);notifications.notify("completed:"+destination.toString(),task.id,completed.build());}
+        }catch(Exception error){if(!published&&!task.cancelled)recordFailure(task);if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}synchronized(task){running.remove(task.id);notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).setAutoCancel(true).build());}}
         finally{task.rate.stop();close(task.response);deleteTree(workspace);try{if(task.onFinished!=null)task.onFinished.run();}finally{finished(task);}}
     }
     static synchronized void remember(Context context,String name,Uri uri,String mime){try{android.content.SharedPreferences prefs=context.getSharedPreferences("myhrome",MODE_PRIVATE);JSONArray entries=new JSONArray(Vault.read(prefs,"downloads","[]"));JSONObject item=new JSONObject();item.put("name",name);item.put("uri",uri.toString());item.put("mime",mime);JSONArray next=new JSONArray();next.put(item);for(int i=0;i<entries.length()&&next.length()<100;i++)next.put(entries.get(i));Vault.write(prefs,"downloads",next.toString());}catch(Exception ignored){}}
