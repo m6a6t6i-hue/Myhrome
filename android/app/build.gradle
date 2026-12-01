@@ -5,6 +5,7 @@ android {
     buildToolsVersion '36.0.0'
     defaultConfig {
         applicationId 'io.myhrome.browser'
+        testInstrumentationRunner 'io.myhrome.browser.DownloadLifecycleInstrumentation'
         minSdk 29
         targetSdk 35
         versionCode 138

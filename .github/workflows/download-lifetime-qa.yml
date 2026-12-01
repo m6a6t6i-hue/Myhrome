@@ -1,0 +1,47 @@
+name: Android download lifetime 0.9.46 QA
+on:
+  push:
+    branches: ['qa/download-lifetime-0946']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: {node-version: 22}
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: 21}
+      - uses: gradle/actions/setup-gradle@v5
+        with: {gradle-version: 9.3.1}
+      - name: Enable KVM and fixture tools
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+      - name: Build exact app sources and test-only instrumentation
+        run: |
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-37.0" "build-tools;36.0.0" || true
+          cd desktop && npm ci --no-audit --no-fund && cd ..
+          node tools/prepare-assets.cjs
+          cd android && gradle assembleDebug assembleDebugAndroidTest -PmyhromeAbi=x86_64 --no-daemon
+      - name: Download while navigating and closing every tab
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python android/tests/download-lifetime-emulator.py
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: download-lifetime-evidence
+          path: download-evidence/
+          if-no-files-found: warn
