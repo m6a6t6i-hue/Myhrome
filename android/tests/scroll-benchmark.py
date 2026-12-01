@@ -2,7 +2,7 @@
 Page rAF measures JS animation delivery, NOT physical display FPS.
 Perfetto frame timeline measures compositor/app frame timing separately.
 """
-import json, math, os, pathlib, re, statistics, subprocess, sys, threading, time
+import json, math, os, pathlib, re, shlex, statistics, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from xml.etree import ElementTree
@@ -59,17 +59,17 @@ def poll(key,timeout):
     raise RuntimeError(f"No page beacon: {key}")
 def screenshot(name):(OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
 def launch(pkg,url):
-    shell("am","start","-a","android.intent.action.VIEW","-d",url,"-p",pkg)
+    shell("am","start","-a","android.intent.action.VIEW","-d",shlex.quote(url),"-p",pkg)
 def dismiss_chrome():
     # Only first-run opt-out/continue controls; never log into an account.
-    keys=["use without an account","continue without an account","no thanks","not now","got it","don't turn on","accept & continue","continue","skip"]
+    keys=["use without an account","continue without an account","continue without signing in","no thanks","not now","got it","don't turn on","accept & continue","continue","skip"]
     try:
         shell("uiautomator","dump","/sdcard/scroll-ui.xml",timeout=12)
         root=ElementTree.fromstring(shell("cat","/sdcard/scroll-ui.xml"))
         for key in keys:
             for n in root.iter("node"):
-                text=(n.get("text","")+" "+n.get("content-desc","")).strip().lower()
-                if text==key:
+                texts=[n.get(k,"").strip().lower() for k in ("text","content-desc")]
+                if key in texts:
                     a=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
                     if len(a)==4:shell("input","tap",(a[0]+a[2])//2,(a[1]+a[3])//2);return True
     except Exception:pass
@@ -77,10 +77,14 @@ def dismiss_chrome():
 def ready(pkg,run,url):
     launch(pkg,url)
     end=time.monotonic()+100
+    relaunch=time.monotonic()+15
     while time.monotonic()<end:
         with lock:
             if (run,"ready") in reports:return reports[(run,"ready")]
-        if pkg==CHROME:dismiss_chrome()
+        if pkg==CHROME:
+            clicked=dismiss_chrome()
+            if not clicked and time.monotonic()>=relaunch:
+                launch(pkg,url);relaunch=time.monotonic()+15
         time.sleep(1)
     screenshot(run+"-not-ready")
     raise RuntimeError("Browser did not load benchmark page: "+pkg)
