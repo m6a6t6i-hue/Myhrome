@@ -10,6 +10,7 @@ const { startLogins } = require('./logins.cjs');
 const { startReader } = require('./reader.cjs');
 const { startTabSync } = require('./tab-sync.cjs');
 const { setLang } = require('./i18n.cjs');
+const { isGoogleSignIn } = require('./google-signin-policy.cjs');
 
 
 // Turns image bytes (data URL) into a PNG data URL through a canvas.
@@ -25,6 +26,7 @@ async function toPng(dataUrl) {
 }
 
 const web = /^https?:$/.test(location.protocol);
+const interactivePage = web && !isGoogleSignIn(location.href);
 let playerAccent='#9dc1d4';
 
 // 1. Page guard and scriptlets, synchronously, before any page script runs.
@@ -44,7 +46,10 @@ function mainWorld(code) {
 // 2. Cosmetic filters, cleanup, consent.
 const motionReady=()=>{if(window.top===window)ipcRenderer.send('myhrome:veil-ready',{url:location.href,domReady:document.readyState!=='loading'});};
 if(web&&window.top===window)window.addEventListener('pageshow',e=>{if(e.persisted)motionReady();});
-if (web)
+if (web && !interactivePage && window.top===window) {
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',motionReady,{once:true});else motionReady();
+}
+if (interactivePage)
   startContent({
     AutoConsent,
     onVeilReady:motionReady,
@@ -61,14 +66,14 @@ if (web)
   });
 
 // 3. Saved logins: fill and offer to save (the main process answers only for this frame's own origin).
-if (web)
+if (interactivePage)
   startLogins(document, {
     fetch: () => ipcRenderer.invoke('myhrome:logins-for'),
     save: (m) => ipcRenderer.send('myhrome:login-submit', m),
   });
 
 // 4. Video / audio context menu.
-if (web) {
+if (interactivePage) {
   let player;
   const bridge = {
     begin: (m) => ipcRenderer.invoke('record-begin', m),
@@ -117,7 +122,7 @@ if (web) {
 }
 
 // 9. Synced tab: scroll and video mirrored with another Myhrome in the local network (top frame only).
-if (web && window.top === window) {
+if (interactivePage && window.top === window) {
   const tabSync = startTabSync({ send: (m) => ipcRenderer.send('myhrome:sync-state', m) });
   ipcRenderer.on('myhrome:sync', (_e, m) => tabSync.message(m));
   ipcRenderer.send('myhrome:sync-hello');

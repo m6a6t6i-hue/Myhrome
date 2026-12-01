@@ -12,4 +12,5 @@ function accountsFor(details,url){
  }
  return out;
 }
-module.exports={tlsFailure,plainLabel,accountsFor};
+const {isGoogleSignIn}=require("./google-signin-policy.cjs");
+module.exports={tlsFailure,plainLabel,accountsFor,isGoogleSignIn};

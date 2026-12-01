@@ -1,0 +1,5 @@
+# Windows Google sign-in compatibility
+
+Use the actual Electron user agent rather than impersonating Chrome. Do not inject main-world privacy modifications, scriptlets, cosmetic automation, saved-login autofill or media/tab-sync helpers on the exact HTTPS Google Accounts origin. Keep TLS verification, threat checks, sandbox, origin isolation, network ad filtering and normal WebAuthn enabled. The rest of the web retains the existing protection and automation; the UA correction applies globally. Android code is unchanged except for release numbering.
+
+This removes two known compatibility risks, not a guarantee of Google OAuth acceptance in Electron or the availability of Windows/phone credentials. Google explicitly restricts embedded sign-in; do not bypass it with spoofed UA, copied cookies or synthetic credentials. Verify interactive Google login with password and MFA, Windows Hello, phone passkey where supported, cancellation, private browsing and ordinary Chrome comparison. Windows EXE signing remains a separate release requirement needing a trusted signing identity. No credentials were accessed or account settings changed.

@@ -1924,9 +1924,8 @@ app.whenReady().then(async () => {
   const autoTimer=setInterval(()=>void autoExchange(),120000);autoTimer.unref?.();
   const previewTimer=setInterval(trimPreviews,60000);previewTimer.unref?.();
   const rateTimer=setInterval(()=>{if(panel==="downloads"&&[...downloads.values()].some(d=>["progress","progressing"].includes(d.status)&&(d.item||d.type==="grab")))push();},750);rateTimer.unref?.();
-  // an ordinary Chrome identity: no "Electron" or app name for sites to single the browser out by
-  const agent = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split(".")[0]}.0.0.0 Safari/537.36`;
-  app.userAgentFallback = agent;
+  // Keep the genuine runtime identity, including Electron. Do not impersonate Chrome on authentication endpoints.
+  const agent = app.userAgentFallback;
   webSession.setUserAgent(agent, LANG === "en" ? "en-US,en" : "pl-PL,pl,en-US,en");
   registerNoteProtocol(webSession);
   privateContexts=privateLifecycle({
@@ -2091,8 +2090,8 @@ app.whenReady().then(async () => {
         url = httpURL(href);
       const page = t && (e.senderFrame === e.sender.mainFrame ? url : httpURL(t.url) || url);
       // privacy layer first, on every site (also where ad blocking is switched off)
-      if (t && url && page) code = shared.privacySource({ seed: siteSeed(new URL(page).hostname), thirdParty: e.senderFrame !== e.sender.mainFrame && !sameSite(url, page) }) + "\n";
-      if (t && url && !store.allow.includes(new URL(page).hostname)) {
+      if (t && url && page && !webAuthnPolicy.isGoogleSignIn(url)) code = shared.privacySource({ seed: siteSeed(new URL(page).hostname), thirdParty: e.senderFrame !== e.sender.mainFrame && !sameSite(url, page) }) + "\n";
+      if (t && url && !webAuthnPolicy.isGoogleSignIn(url) && !store.allow.includes(new URL(page).hostname)) {
         code += shared.pageGuardSource;
         if (filtersReady) code += "\n" + shared.scriptletBundle(filters.scripts(url, page));
       }
@@ -2101,16 +2100,16 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle("myhrome:site-protection", (e) => {
     const c = frameContext(e);
-    return c ? filters.status(c.page) : null;
+    return c && !webAuthnPolicy.isGoogleSignIn(c.url) ? filters.status(c.page) : null;
   });
   ipcMain.handle("myhrome:cosmetics", (e, m) => {
     const c = frameContext(e);
-    if (!c || !filtersReady || !m || typeof m !== "object") return {};
+    if (!c || webAuthnPolicy.isGoogleSignIn(c.url) || !filtersReady || !m || typeof m !== "object") return {};
     return filters.cosmetics({ url: c.url, pageUrl: c.page, initial: !!m.initial, classes: m.classes, ids: m.ids, hrefs: m.hrefs });
   });
   ipcMain.handle("myhrome:consent-init", (e) => {
     const c = frameContext(e);
-    if (!c || !filters.status(c.page).cookies || !loadConsentRules()) return null;
+    if (!c || webAuthnPolicy.isGoogleSignIn(c.url) || !filters.status(c.page).cookies || !loadConsentRules()) return null;
     return shared.initResponse(filterCompactRules, consentRules, { url: c.url, mainFrame: c.top, mode: store.consentMode });
   });
   ipcMain.handle("myhrome:manifests", (e) => streamsOf(guest(e), e.senderFrame.frameTreeNodeId));
