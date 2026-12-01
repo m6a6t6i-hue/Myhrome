@@ -115,3 +115,5 @@ test('page without video ends with a clear message instead of a crash', { skip: 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('fallback classification is independent of translated UI and refuses protected sources',()=>{const {mayFallback}=require('../src/grab.cjs');assert.equal(mayFallback('ERROR: Unsupported URL'),true);assert.equal(mayFallback('ERROR: No video formats found'),true);assert.equal(mayFallback('DRM protected: No video formats found'),false);assert.equal(mayFallback('login required: Unable to extract'),false);});

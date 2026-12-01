@@ -74,7 +74,7 @@ function startContent(host) {
   const schedule = () => {
     if(stopped)return;
     if(scanning){rescan=true;return;}
-    if(!timer)timer=later(window,scanDom,200);
+    if(!timer)timer=later(window,scanDom,queue.pending()||chunk.length?40:200);
   };
 
   (async () => {

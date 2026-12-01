@@ -1,0 +1,8 @@
+# Stability pass 0.9.33–0.9.36
+
+- 0.9.33: notes wait for their initial load; acknowledgements only after encrypted persistence; no local edit replacement by late reads; failed writes remain visible and retryable. Concurrent remote changes retain unsaved local text in the editor and report conflict. Closing a note still deletes it intentionally. No guarantee of recovery of unacknowledged edits after process death or disk failure.
+- 0.9.34: local bookmarks and encrypted backups no longer silently truncate at 1,000. Existing network protocol still has 1,000 bookmarks per message, so a large library is not fully transferred automatically. Backup and import file size limits remain explicit. Cosmetic DOM discovery uses a bounded incremental queue with a rare overflow rescan. Other cleanup/extended-selector scanning paths are not part of this benchmark.
+- 0.9.35: clip length comes from FFprobe output metadata, not progress; bundled FFprobe and encoder detection. HLS manifest redirects resolve relative children from response URL. Media fallback uses the extractor error, independent of UI locale. Ctrl+A remains in fullscreen. Android stream clips share HLS preparation with full downloads, including audio rendition and local manifests. Android HLS clips can fetch the whole source before exporting a range; real-phone codec, A/V sync and authentication tests still needed.
+- 0.9.36: automated tests for note acknowledgement and persistence, real 10k-node DOM mutation traversal, real 5 FPS clip with audio, redirect, fallback, fullscreen and >1000 bookmarks.
+
+Verification: use the CI runs for this exact revision. Build success is not a physical Android playback test or a YouTube performance benchmark. No unrelated UI feature changes.

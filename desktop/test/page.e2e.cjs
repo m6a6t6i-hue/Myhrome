@@ -692,3 +692,43 @@ test('dynamic browsing churn: repeated empty slots, blocked resources and real a
   }finally{await context.close();}
  }finally{await browser.close();}
 });
+
+test('note: delayed load, durable acknowledgement, failed save and remote conflict', {skip:!playwright,timeout:30000},async()=>{
+ const browser=await playwright[process.env.E2E_BROWSER||'chromium'].launch();
+ try{const p=await browser.newPage({locale:'en-US'});
+  await p.setContent('<main id="ed" contenteditable="false"></main><div id="hint"></div><button id="pick"></button><input id="file" type="file" multiple>');
+  await p.evaluate(()=>{window.requests=[];window.noteHost={load:()=>new Promise(r=>window.finishLoad=r),save:(html,title,expected)=>new Promise(resolve=>window.requests.push({html,title,expected,resolve})),onRemote:cb=>window.remoteNote=cb};});
+  await p.addScriptTag({path:path.join(__dirname,'../../shared/note/note.js')});
+  assert.equal(await p.locator('#ed').getAttribute('contenteditable'),'false');
+  await p.evaluate(()=>window.finishLoad('Original'));
+  await p.waitForFunction(()=>document.getElementById('ed').isContentEditable);
+  assert.equal(await p.locator('#ed').innerText(),'Original');
+  await p.locator('#ed').fill('Edited');
+  await p.waitForFunction(()=>window.requests.length===1);
+  assert.equal(await p.evaluate(()=>window.requests[0].expected),'Original');
+  assert.equal(await p.locator('#hint').innerText(),'Saving…');
+  await p.evaluate(()=>window.requests[0].resolve({ok:false}));
+  await p.waitForFunction(()=>document.querySelector('#hint').textContent.startsWith('Not saved'));
+  assert.equal(await p.locator('#ed').innerText(),'Edited');
+  await p.locator('#hint').click();await p.waitForFunction(()=>window.requests.length===2);
+  await p.evaluate(()=>window.requests[1].resolve({ok:true}));
+  await p.waitForFunction(()=>document.querySelector('#hint').textContent==='Saved');
+  await p.locator('#ed').fill('Local draft');
+  await p.evaluate(()=>window.remoteNote('Remote edit'));
+  assert.equal(await p.locator('#ed').innerText(),'Local draft');
+  assert.match(await p.locator('#hint').innerText(),/another device/);
+ }finally{await browser.close();}
+});
+test('real DOM queue: 10,000 links, 30 class mutations, no full rescan', {skip:!playwright,timeout:30000},async()=>{
+ const browser=await playwright[process.env.E2E_BROWSER||'chromium'].launch();
+ try{const p=await browser.newPage();await p.setContent('<main></main>');
+ const createQueue=require('../../shared/cosmetic-queue.cjs').createQueue;
+ const result=await p.evaluate(source=>{const make=new Function('return ('+source+')')(),main=document.querySelector('main'),f=document.createDocumentFragment();
+ for(let i=0;i<10000;i++){const a=document.createElement('a');a.href='/link/'+i;a.className='same';f.append(a);}main.append(f);
+ const q=make(document),observer=new MutationObserver(()=>{});observer.observe(main,{subtree:true,attributes:true,childList:true});
+ q.seed(main);while(q.pending())q.take(400,()=>0);const initial=q.visits(),first=main.firstElementChild;
+ for(let i=0;i<30;i++){first.className='new'+i;q.mutate(observer.takeRecords());while(q.pending())q.take(400,()=>0);}
+ observer.disconnect();return {initial,changed:q.visits()-initial};},createQueue.toString());
+ assert.deepEqual(result,{initial:10001,changed:30});
+ }finally{await browser.close();}
+});

@@ -118,7 +118,18 @@ app.whenReady().then(async()=>{
   await cmd('close',second.id);
   await until(async()=>(await state()).tabs.length===1,'regression fixture cleanup');
   await until(()=>webContents.getAllWebContents().every(w=>baseline.has(w.id)),'regression content released');
-  report.features={pin:true,groups:true,encryptedSession:true,split:true};
+  // Actual note renderer -> IPC -> encrypted on-disk acknowledgement -> reload.
+  await cmd('note');
+  const note=await until(()=>webContents.getAllWebContents().find(w=>w.getURL().startsWith('myhrome://note/#')&&!w.isLoading()),'note tab');
+  await until(()=>note.executeJavaScript('document.querySelector("#ed")?.isContentEditable'),'note loaded before edits');
+  await note.executeJavaScript('document.querySelector("#ed").innerText="QA durable note";document.querySelector("#ed").dispatchEvent(new Event("input",{bubbles:true}))');
+  const noteId=note.getURL().split('#')[1];
+  await until(()=>{try{const p=JSON.parse(fs.readFileSync(path.join(root,'profile','myhrome.json'),'utf8'));return JSON.parse(safeStorage.decryptString(Buffer.from(p.vault,'base64'))).notes[noteId]==='QA durable note';}catch{return false;}},'note persisted in encrypted vault');
+  note.reload();await until(async()=>{try{return await note.executeJavaScript('document.querySelector("#ed")?.isContentEditable&&document.querySelector("#ed").innerText==="QA durable note"');}catch{return false;}},'note survives reload');
+  const noteTab=await until(async()=>(await state()).tabs.find(t=>t.url===note.getURL()),'note tab state');
+  await cmd('close',noteTab.id);await until(async()=>(await state()).tabs.length===1,'note cleanup');
+  await until(()=>webContents.getAllWebContents().every(w=>baseline.has(w.id)),'note renderer released');
+  report.features={pin:true,groups:true,encryptedSession:true,split:true,noteDurability:true};
   const sample=()=>{const p=app.getAppMetrics();return {processes:p.length,workingSetKiB:p.reduce((n,x)=>n+(x.memory?.workingSetSize||0),0),webContents:webContents.getAllWebContents().length};};
   report.baseline=sample();
   for(let round=0;round<2;round++){

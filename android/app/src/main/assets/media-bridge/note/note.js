@@ -318,7 +318,7 @@
 
   host.onRemote((html) => {
     if(!loaded){pendingRemote=html;return;}
-    if(saving||ed.innerHTML!==last){if(html!==expected){pendingRemote=html;conflict=true;say(T.conflict,2147483647);}return;}
+    if(saving||ed.innerHTML!==last){if(html!==expected&&html!==ed.innerHTML){pendingRemote=html;conflict=true;say(T.conflict,2147483647);}return;}
     const safe=clean(html);expected=html;
     if(safe===ed.innerHTML){last=safe;return;}
     const pos = document.activeElement === ed ? caret() : -1;

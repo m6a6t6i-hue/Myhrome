@@ -2411,9 +2411,10 @@ function attachSync(t, link) {
   link.on("message", (m) => {
     if (!tabs.has(t.id)||t.sync?.link!==link||link.closed||m.t!=="update")return;
     if (typeof m.note === "string" && t.note) {
-      store.notes[t.note] = m.note;
-      t.wc.send("myhrome:note-remote", m.note);
-      save();
+      if(m.note.length>40*1024*1024)return;
+      const previous=store.notes[t.note]||"";store.notes[t.note]=m.note;
+      if(!saveNow()){store.notes[t.note]=previous;return;}
+      if(!t.wc.isDestroyed())t.wc.send("myhrome:note-remote",m.note);
     }
     if (typeof m.url === "string" && !t.note) {
       const url = httpURL(m.url);
