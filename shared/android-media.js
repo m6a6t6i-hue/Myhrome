@@ -1,6 +1,7 @@
 // Android media add-on, page part. Bundled to android/app/src/main/assets/media-bridge/media.js.
 // Native messages to MainActivity stay as before: save-player, capture, media.
 import { installPlayer } from './player.js';
+import { later } from './calm.cjs';
 import { startReader } from './reader.cjs';
 import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
 import { tr, setLang } from './i18n.cjs';
@@ -86,10 +87,11 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
   });
 
   let reader = null;
-  let timer,
-    closed = false;
+  let pendingScan = null;
+  let scanDue = 0;
+  let active = false;
   function scan() {
-    if (closed) return;
+    if (!active) return;
     const rows = [];
     const seen = new Set();
     function add(url, type, tag) {
@@ -113,10 +115,30 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       port.postMessage({ type: 'media', page: location.href, items: rows });
     } catch {}
   }
-  function schedule() {
-    clearTimeout(timer);
-    timer = setTimeout(scan, 650);
+  function cancelScan() {
+    pendingScan?.abort();
+    pendingScan = null;
   }
+
+  function scheduleScan(delay) {
+    if (!active) return;
+    scanDue = Date.now() + delay;
+    if (pendingScan) return;
+    const controller = new AbortController();
+    pendingScan = controller;
+    function run() {
+      const remaining = scanDue - Date.now();
+      if (remaining > 0) {
+        later(window, run, remaining, controller.signal);
+        return;
+      }
+      pendingScan = null;
+      scan();
+    }
+    later(window, run, delay, controller.signal);
+  }
+
+  const mediaChanged = () => scheduleScan(650);
   const tabSync = startTabSync({ send: (m) => port.postMessage({ type: 'sync-state', ...m }) });
   port.onMessage.addListener((message) => {
     if(message?.type==='ui-language'&&['pl','en'].includes(message.lang)){setLang(message.lang);return;}
@@ -129,7 +151,10 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       let count=0;try{count=fillForm(message.url,message.profile);}catch{}
       port.postMessage({type:'form-filled',token:message.token,count});
     }
-    if (message?.type === 'scan') scan();
+    if (message?.type === 'scan') {
+      cancelScan();
+      scan();
+    }
     if (message?.type === 'fullscreen-layout') fullscreenControls.refresh();
     if (message?.type === 'reader' && window.top === window) {
       reader ||= startReader(document);
@@ -137,23 +162,29 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       if (text) port.postMessage({ type: 'toast', text });
     }
   });
-  const observer = new MutationObserver(schedule);
-  port.onDisconnect.addListener(() => {
-    closed = true;
-    clearTimeout(timer);
+  const observer = new MutationObserver(mediaChanged);
+  function resume() {
+    if (active) return;
+    active = true;
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+    document.addEventListener('loadedmetadata', mediaChanged, true);
+    document.addEventListener('play', mediaChanged, true);
+    scheduleScan(0);
+  }
+  function suspend() {
+    active = false;
+    cancelScan();
     observer.disconnect();
+    document.removeEventListener('loadedmetadata', mediaChanged, true);
+    document.removeEventListener('play', mediaChanged, true);
+  }
+  addEventListener('pagehide', suspend);
+  addEventListener('pageshow', resume);
+  port.onDisconnect.addListener(() => {
+    removeEventListener('pagehide', suspend);
+    removeEventListener('pageshow', resume);
+    suspend();
   });
-  observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
-  document.addEventListener('loadedmetadata', schedule, true);
-  document.addEventListener('play', schedule, true);
-  addEventListener(
-    'pagehide',
-    () => {
-      observer.disconnect();
-      clearTimeout(timer);
-    },
-    { once: true },
-  );
   port.postMessage({type:'ui-language'});
-  scan();
+  resume();
 })();

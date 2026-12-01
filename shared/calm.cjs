@@ -13,12 +13,14 @@ function watch(w) {
   return s;
 }
 // like setTimeout(fn, delay), but waits out scrolling and prefers idle time
-function later(w, fn, delay = 0) {
+function later(w, fn, delay = 0, signal) {
   const s = watch(w);
   const run = () => {
+    if (signal?.aborted) return;
     const wait = s.until - Date.now();
     if (wait > 0) return w.setTimeout(run, wait + 40);
     if (w.requestIdleCallback) w.requestIdleCallback(deadline => {
+      if (signal?.aborted) return;
       // The timeout can expire before a gesture begins, but the idle callback
       // itself may be delivered during the gesture. Check again at execution.
       const remaining=s.until-Date.now();
