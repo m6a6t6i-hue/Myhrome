@@ -11,3 +11,5 @@ test("drop creates, joins, moves out and respects pinned/private boundaries",()=
  all=g.drop(all,a,b,"after","Group");assert.equal(a.groupName,b.groupName);assert.ok(all.indexOf(a)>all.indexOf(b));
  assert.equal(g.nextName(all,"Group"),"Group 2");
 });
+
+test("rename and dissolve affect whole group, preserve members, reject name collisions",()=>{const a={id:1,groupName:"A",groupCollapsed:true},b={id:2,groupName:"A",groupCollapsed:true},c={id:3,groupName:"B"},p={id:4,pinned:true,groupName:"A"};const tabs=[a,b,c,p];assert.equal(g.rename(tabs,"A","B"),false);assert.equal(g.rename(tabs,"A","C"),true);assert.equal(a.groupName,"C");assert.equal(b.groupName,"C");assert.equal(a.groupCollapsed,true);assert.equal(c.groupName,"B");assert.equal(p.groupName,"A");assert.equal(g.ungroup(tabs,"C"),true);assert.equal(tabs.length,4);assert.equal(a.groupName,"");assert.equal(b.groupCollapsed,false);assert.equal(c.groupName,"B");});

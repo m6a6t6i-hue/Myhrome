@@ -83,6 +83,14 @@ app.whenReady().then(async()=>{
   await until(async()=>(await state()).active===second.id,'ordinary tab click still works');
   await cmd('select',originalId);
   report.dragGrouping=true;
+  await cmd('panel','downloads');
+  await until(()=>ui.executeJavaScript('!document.querySelector("#downloadFoldersShortcut").hidden'),'download folders shortcut visible');
+  await ui.executeJavaScript('document.querySelector("#downloadFoldersShortcut").click()');
+  await until(async()=>(await state()).panel==='download-rules'&&(await state()).downloadRulesFrom==='downloads','download folder shortcut opens rules');
+  await ui.executeJavaScript('document.querySelector(".download-rules-panel button").click()');
+  await until(async()=>(await state()).panel==='downloads','rules returns to downloads');
+  await cmd('panel','');await until(async()=>!(await state()).panel,'download panel closed');
+  report.downloadFoldersShortcut=true;
   const question=cmd('app-confirm','QA <b>literal</b> confirmation');
   const prompt=await until(()=>BrowserWindow.getAllWindows().find(w=>w!==win&&!w.isDestroyed()&&w.webContents.getURL().endsWith('app-dialog.html')),'custom dialog');
   await until(()=>prompt.webContents.executeJavaScript('document.querySelector("#message").textContent.includes("QA")'),'dialog text');
@@ -148,7 +156,18 @@ app.whenReady().then(async()=>{
   assert.ok(persisted.vault&&!Object.hasOwn(persisted,'groups'),'group metadata is encrypted');
   const vault=JSON.parse(safeStorage.decryptString(Buffer.from(persisted.vault,'base64')));
   assert.equal(vault.groups.filter(g=>g?.name==='QA group').length,2,'both groups in encrypted session');
-  click(await openMenu(originalId),/^(Usuń z grupy|Remove from group)$/i);
+  // Actual right mouse click on the group chip, not a member tab.
+  const openGroupMenu=async()=>{let captured=null;const popup=Menu.prototype.popup;Menu.prototype.popup=function(){captured=this;};try{const p=await ui.executeJavaScript('(()=>{const r=document.querySelector(".tab-group-chip").getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()');win.focus();ui.focus();ui.sendInputEvent({type:'mouseDown',button:'right',clickCount:1,...p});ui.sendInputEvent({type:'mouseUp',button:'right',clickCount:1,...p});await until(()=>captured,'group context menu via mouse');return captured;}finally{Menu.prototype.popup=popup;}};
+  click(await openGroupMenu(),/^(Zmień nazwę grupy|Rename group)$/i);
+  await until(async()=>(await state()).groupRename==='QA group','rename entire group');
+  assert.equal(await ui.executeJavaScript('document.querySelector(".tab-group-editor input").value'),'QA group');
+  const target=(await state()).groupTarget;
+  assert.equal(await cmd('tab-group-save',{id:target,name:'QA renamed'}),true);
+  await until(async()=>(await state()).tabs.every(t=>t.groupName==='QA renamed'),'both members renamed');
+  click(await openGroupMenu(),/^(Rozwiąż grupę|Ungroup)$/i);
+  await until(async()=>{const s=await state();return s.tabs.length===2&&s.tabs.every(t=>!t.groupName&&!t.groupCollapsed);},'ungroup keeps both tabs open');
+  assert.equal(await original.executeJavaScript('document.querySelector("#draft").value'),'unsaved draft');
+  report.groupContextMenu=true;
   await cmd('close',second.id);
   await until(async()=>(await state()).tabs.length===1,'regression fixture cleanup');
   await until(()=>webContents.getAllWebContents().every(w=>baseline.has(w.id)),'regression content released');

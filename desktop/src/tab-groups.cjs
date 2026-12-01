@@ -28,4 +28,10 @@ function drop(tabs,source,target,zone,prefix){
  }
  return order(all);
 }
-module.exports={clean,encode,decode,order,drop,nextName};
+function rename(tabs,from,value){
+ const to=clean(value),members=tabs.filter(t=>nameOf(t)===from);
+ if(!clean(from)||!to||!members.length||to!==from&&tabs.some(t=>nameOf(t)===to))return false;
+ for(const t of members)t.groupName=to;return true;
+}
+function ungroup(tabs,name){const members=tabs.filter(t=>nameOf(t)===name);if(!clean(name)||!members.length)return false;for(const t of members){t.groupName="";t.groupCollapsed=false;}return true;}
+module.exports={clean,encode,decode,order,drop,nextName,rename,ungroup};

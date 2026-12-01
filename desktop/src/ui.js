@@ -11,6 +11,7 @@ let lastShown = "";
 translateDom(document.body);
 if (navigator.language && !/^pl/i.test(navigator.language)) document.documentElement.lang = "en";
 const paths = {
+  folderSettings: "M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11H3V7ZM7 12h3m4 0h3m-7-2v4M7 16h6m4 0h1m-5-2v4",
   plus: "M12 5v14M5 12h14",
   back: "m15 18-6-6 6-6",
   forward: "m9 18 6-6-6-6",
@@ -206,7 +207,7 @@ function renderTabs(s) {
     if(a.groupName&&!seenGroups.has(a.groupName)){
       const name=a.groupName,members=s.tabs.filter(t=>t.groupName===name);
       let header=groupEls.get(name);
-      if(!header){header=button("",()=>cmd("tab-group-toggle",name),"tab-group-chip");groupEls.set(name,header);}
+      if(!header){header=button("",()=>cmd("tab-group-toggle",name),"tab-group-chip");header.addEventListener("contextmenu",e=>{e.preventDefault();e.stopPropagation();cmd("tab-group-menu",header.dataset.group);});header.addEventListener("keydown",e=>{if(e.key==="ContextMenu"||e.shiftKey&&e.key==="F10"){e.preventDefault();cmd("tab-group-menu",header.dataset.group);}});groupEls.set(name,header);}
       header.textContent=(a.groupCollapsed?"▸ ":"▾ ")+name+" · "+members.length;
       header.dataset.group=name;header.title=name;header.setAttribute("aria-expanded",String(!a.groupCollapsed));seenGroups.add(name);place(header);
     }
@@ -350,18 +351,19 @@ function renderTabSearch(body){
 function renderGroupEditor(body){
  const id=state.groupTarget,root=node("div",null,"tab-group-editor"),input=node("input",null,"find-input");
  if(id===null){body.append(node("p",tr("Karta nie jest już dostępna."),"muted"));return;}
- input.maxLength=40;input.placeholder=tr("Nazwa grupy");input.setAttribute("aria-label",tr("Nazwa grupy"));input.autocomplete="off";
- root.dataset.target=String(id);root.append(input);
+ input.maxLength=40;input.value=state.groupRename||"";input.placeholder=tr("Nazwa grupy");input.setAttribute("aria-label",tr("Nazwa grupy"));input.autocomplete="off";
+ root.dataset.target=String(id);root.dataset.rename=state.groupRename||"";root.append(input);
  const save=async()=>{if(!input.value.trim())return;const ok=await cmd("tab-group-save",{id,name:input.value});if(ok===false)error(tr("Nie można zapisać grupy."));};
  root.append(button(tr("Zapisz"),save));body.append(root);
- input.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();save();}else if(e.key==="Escape")cmd("panel","");});input.focus();
+ input.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();save();}else if(e.key==="Escape")cmd("panel","");});input.focus();if(state.groupRename)input.select();
 }
 function renderPanel() {
+  $("downloadFoldersShortcut").hidden=state?.panel!=="downloads";
   if (!state?.panel) {const b=$("sidebody");if(b.querySelector(".form-profile,.backup-panel,.tab-search-panel,.tab-group-editor"))b.replaceChildren();return;}
   const body = $("sidebody"),
     p = state.panel,
     t = active();
-  if(p==="tab-group"&&body.querySelector(".tab-group-editor")?.dataset.target===String(state.groupTarget))return;
+  if(p==="tab-group"&&body.querySelector(".tab-group-editor")?.dataset.target===String(state.groupTarget)&&body.querySelector(".tab-group-editor")?.dataset.rename===(state.groupRename||""))return;
   if(p==="tab-search"&&body.querySelector(".tab-search-panel")){body.querySelector(".tab-search-panel").refresh?.();return;}
   if (p === "find" && body.querySelector(".find-input")) return;
   if(p==="form-profile"&&body.querySelector(".form-profile"))return;
@@ -383,7 +385,7 @@ function renderPanel() {
     shield: tr("Ochrona witryny"),
     find: tr("Znajdź na stronie"),
     "tab-search":tr("Szukaj kart"),
-    "tab-group":tr("Nowa grupa"),
+    "tab-group":tr(state.groupRename?"Zmień nazwę grupy":"Nowa grupa"),
     passwords: tr("Hasła"),
     settings: tr("Ustawienia"),
     "download-rules":tr("Katalogi pobierania"),
@@ -685,7 +687,7 @@ function renderDownloadRules(body){
  const names={image:"Obrazy",video:"Wideo",audio:"Dźwięk",document:"Dokumenty",archive:"Archiwa",pattern:"Wzorzec nazwy pliku",all:"Wszystkie pliki"};
  let rows=(state.localDownloadRules||[]).map(r=>({...r}));
  async function persist(next){if(await cmd("download-rules-save",next)){rows=next;render();return true;}return false;}
- function render(){root.replaceChildren();root.append(button("‹ "+tr("Ustawienia"),()=>cmd("panel","settings")),node("p",tr("Pierwsza pasująca reguła wygrywa. Tylko na tym urządzeniu."),"muted"));
+ function render(){root.replaceChildren();root.append(button("‹ "+tr(state.downloadRulesFrom==="downloads"?"Pobieranie":"Ustawienia"),()=>cmd("panel",state.downloadRulesFrom==="downloads"?"downloads":"settings")),node("p",tr("Pierwsza pasująca reguła wygrywa. Tylko na tym urządzeniu."),"muted"));
  const card=group(root,tr("Reguły zapisu plików"));if(!rows.length)card.append(node("p",tr("Brak reguł. Pobieranie działa jak dotychczas."),"muted"));
  rows.forEach((r,i)=>{const e=entry(tr(names[r.type])+(r.type==="pattern"?" · "+r.pattern:""),r.folder);const a=node("div",null,"actions");
  const up=button("↑",()=>move(i,-1)),down=button("↓",()=>move(i,1));up.title=tr("Przenieś wyżej");down.title=tr("Przenieś niżej");up.disabled=i===0;down.disabled=i===rows.length-1;a.append(up,down,button(tr("Edytuj"),()=>form(i)),button(tr("Usuń"),()=>persist(rows.filter((_,k)=>k!==i))));e.append(a);card.append(e);});
@@ -830,6 +832,7 @@ async function renderAbout(body) {
 }
 for (const c of ["new", "back", "forward", "reload", "home", "bookmark", "motion"]) $(c === "bookmark" ? "star" : c).onclick = () => cmd(c);
 for (const panel of ["shield", "media", "downloads", "bookmarks", "history"]) $(panel).onclick = () => cmd("panel", panel);
+$("downloadFoldersShortcut").onclick=()=>cmd("panel","download-rules");
 $("dismiss").onclick = () => {
   if (state?.panel === "find") cmd("find", "");
   cmd("panel", "");

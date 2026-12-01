@@ -951,5 +951,6 @@
   "Brak modułu FFprobe w tej paczce.": "FFprobe is missing from this package.",
   "Pobierz plik": "Download file",
   "Wybierz miejsce zapisu": "Choose save location",
-  "Oczekuje na potwierdzenie": "Waiting for confirmation"
+  "Oczekuje na potwierdzenie": "Waiting for confirmation",
+  "Rozwiąż grupę": "Ungroup"
 }

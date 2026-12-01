@@ -285,6 +285,7 @@ function emit() {
     panelClosing:!panel&&!!panelExitTimer,
     split:splitPair?splitPair.slice():null,
     groupTarget:panel==="tab-group"&&canGroup(tabs.get(groupTarget))?groupTarget:null,
+    groupRename:panel==="tab-group"?groupRename:"",downloadRulesFrom,
     remoteTabs:panel==="remote-tabs"?remoteTabView():null,
     syncDevices:panel==="sync-center"?syncDeviceViews():null,
     syncBusy:libraryBusy,
@@ -513,12 +514,12 @@ function setLocation(t, url) {
 }
 const tabSearch=require("./tab-search.cjs");
 const tabGroups=require("./tab-groups.cjs");
-let groupTarget=null;
+let groupTarget=null,groupRename="",downloadRulesFrom="settings";
 function sortPinnedTabs(){const ordered=tabGroups.order(tabs.values());tabs.clear();for(const t of ordered)tabs.set(t.id,t);}
 function canGroup(t){return !!t&&tabs.get(t.id)===t&&!t.priv&&!t.pinned&&!!tabURL(t.url);}
 function setTabGroup(t,name){if(!canGroup(t)||typeof name!=="string")return false;const clean=tabGroups.clean(name);if(name!==""&&!clean)return false;const existing=[...tabs.values()].find(x=>x!==t&&!x.priv&&!x.pinned&&x.groupName===clean);const same=t.groupName===clean;t.groupName=clean;t.groupCollapsed=!!clean&&(same?t.groupCollapsed===true:existing?.groupCollapsed===true);sortPinnedTabs();save();push();return true;}
 function toggleGroup(name){const members=[...tabs.values()].filter(t=>!t.priv&&!t.pinned&&t.groupName===name);if(!tabGroups.clean(name)||!members.length)return false;const next=!members[0].groupCollapsed;for(const t of members)t.groupCollapsed=next;save();push();return true;}
-function openGroupEditor(t){if(!canGroup(t))return;groupTarget=t.id;panel="tab-group";layout();push();win?.webContents.focus();}
+function openGroupEditor(t,rename=""){if(!canGroup(t))return;groupRename=rename;groupTarget=t.id;panel="tab-group";layout();push();win?.webContents.focus();}
 function togglePinned(t){if(!t||tabs.get(t.id)!==t||t.priv||!tabURL(t.url)||t.groupName)return;t.pinned=!t.pinned;sortPinnedTabs();save();push();}
 function showTabSearch(){if(!tab())return;panel="tab-search";layout();push();win?.webContents.focus();}
 function shortcut(wc, event, input) {
@@ -1144,7 +1145,13 @@ async function command(event, cmd, arg) {
     }
     case "tab-group-save": {
       if(panel!=="tab-group"||!Number.isInteger(arg?.id)||arg.id!==groupTarget||!tabGroups.clean(arg?.name))return false;
-      if(!setTabGroup(tabs.get(groupTarget),arg.name))return false;groupTarget=null;panel="";layout();push();return true;
+      const target=tabs.get(groupTarget);if(groupRename){if(!canGroup(target)||target.groupName!==groupRename||!tabGroups.rename([...tabs.values()],groupRename,arg.name))return false;sortPinnedTabs();save();}else if(!setTabGroup(target,arg.name))return false;groupTarget=null;groupRename="";panel="";layout();push();return true;
+    }
+    case "tab-group-menu": {
+      const name=tabGroups.clean(arg);if(!name||name!==arg)return false;
+      const members=()=>[...tabs.values()].filter(x=>canGroup(x)&&x.groupName===name);
+      if(!members().length)return false;
+      Menu.buildFromTemplate([{label:tr("Zmień nazwę grupy"),click:()=>{const t=members()[0];if(t)openGroupEditor(t,name);}},{label:tr("Rozwiąż grupę"),click:()=>{if(tabGroups.ungroup([...tabs.values()],name)){sortPinnedTabs();save();push();}}}]).popup({window:win});return true;
     }
     case "tab-group-toggle":
       return typeof arg==="string"&&toggleGroup(arg);
@@ -1365,6 +1372,7 @@ async function command(event, cmd, arg) {
       break;
     case "panel": {
       const previousPanel=panel;
+      if(arg==="download-rules"&&panel!=="download-rules")downloadRulesFrom=previousPanel==="downloads"?"downloads":"settings";
       if (arg === "passwords" && panel !== "passwords" && !(await unlock(tr("Pokaż zapisane hasła")))) throw Error(tr("Nie potwierdzono tożsamości."));
       panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "download-rules", "about", "sync", "form-profile","backup","sync-center","sync-qr"].includes(arg) ? arg : "";
       if(panel!=="sync-qr")qrInvitation=null;

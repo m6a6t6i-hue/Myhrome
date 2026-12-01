@@ -205,3 +205,5 @@ button{transition:background .15s,transform .13s cubic-bezier(.2,.8,.2,1),opacit
 .theme-name{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .tab-main.can-drag{cursor:grab;touch-action:none}.dragging-tabs,.dragging-tabs *{cursor:grabbing!important}.tab-main{-webkit-user-drag:none}.dragging-tabs .tab{transition:none}
+
+.sidehead-actions{display:flex;align-items:center;gap:4px;flex:none}.sidehead-actions [hidden]{display:none!important}.sidehead h2{min-width:0}.sidehead-actions .icon-button{flex:none}
