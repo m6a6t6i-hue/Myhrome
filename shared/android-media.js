@@ -59,7 +59,7 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       port.postMessage({ type: 'capture', audio });
     },
     manifests: streams,
-    chooseStreams: async (urls, audio, only) => { port.postMessage({type:'choose-streams', urls:[...new Set(urls)].slice(0,16), audio, only}); },
+    chooseStreams: async (urls, audio, only, preferred) => { const related=preferred?await streams().catch(()=>[]):[];port.postMessage({type:'choose-streams', urls:[...new Set([...urls,...related.reverse()])].slice(0,16), audio, only, preferred:preferred||''}); },
     saveImage: async (m) => {
       if (!/^https?:/i.test(m.url)) throw Error(tr('Tego obrazu nie da się zapisać jako pliku.'));
       port.postMessage({ type: 'save-player', url: m.url, image: true });

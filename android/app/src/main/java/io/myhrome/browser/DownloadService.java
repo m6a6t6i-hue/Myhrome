@@ -41,7 +41,7 @@ public final class DownloadService extends Service {
     private final Handler speedHandler=new Handler(Looper.getMainLooper());
     private final Runnable speedTick=new Runnable(){public void run(){Task t=foregroundTask;if(t!=null&&!t.cancelled)notifyProgress(t);speedHandler.postDelayed(this,1000);}};
     private static final class Task {
-        int id;String url,referer,kind,mode,variant,outputPath;List<DownloadRules.Rule> rules;long expectedDurationUs=-1,clipStart=-1,clipEnd=-1;boolean expectedAudio,keepFailure,retryable;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;Runnable onFinished;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
+        int id;String url,referer,kind,mode,variant,outputPath;List<DownloadRules.Rule> rules;long expectedDurationUs=-1,clipStart=-1,clipEnd=-1;boolean expectedAudio,keepFailure,retryable,noAudio;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;Runnable onFinished;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
     }
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response){enqueue(context,url,referer,name,kind,mode,response,null);}
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant){enqueueOwned(context,url,referer,name,kind,mode,response,variant,null);}
@@ -140,9 +140,10 @@ public final class DownloadService extends Service {
         if(text.contains("#EXT-X-STREAM-INF")){
             String[] lines=text.split("\\r?\\n");HlsCatalog.Variant chosen=HlsCatalog.select(HlsCatalog.parse(url,text),task.variant,"audio".equals(task.mode));
             if(chosen==null)throw new IOException(L.t("Wybrana jakość nie jest już dostępna."));
-            String inf=chosen.inf,uri=chosen.url;task.expectedAudio=chosen.hasAudioCodec();
-            String group=attr(inf,"AUDIO"),audio=null;
-            if(group!=null)for(String raw:lines){String l=raw.trim();if(l.startsWith("#EXT-X-MEDIA:")&&"AUDIO".equals(attr(l,"TYPE"))&&group.equals(attr(l,"GROUP-ID"))&&attr(l,"URI")!=null&&(audio==null||"YES".equals(attr(l,"DEFAULT"))))audio=attr(l,"URI");}
+            String inf=chosen.inf,uri=chosen.url;task.expectedAudio=chosen.expectsAudio();
+            String group=attr(inf,"AUDIO"),audio=null;boolean groupFound=false;
+            if(group!=null)for(String raw:lines){String l=raw.trim();if(l.startsWith("#EXT-X-MEDIA:")&&"AUDIO".equals(attr(l,"TYPE"))&&group.equals(attr(l,"GROUP-ID"))){groupFound=true;if(attr(l,"URI")!=null&&(audio==null||"YES".equals(attr(l,"DEFAULT"))))audio=attr(l,"URI");}}
+            if(group!=null&&!groupFound)throw new IOException(L.t("Nie udało się znaleźć ścieżki dźwiękowej strumienia."));
             String video=resolve(url,uri);LoadedManifest videoManifest=readManifest(task,video);localMedia(task,videoManifest.url,videoManifest.text,"v",dir,files);
             StringBuilder master=new StringBuilder("#EXTM3U\n#EXT-X-VERSION:6\n");String stream=inf.replaceAll(",?(SUBTITLES|CLOSED-CAPTIONS|AUDIO)=(\"[^\"]*\"|[^,]*)","").replace("#EXT-X-STREAM-INF:,","#EXT-X-STREAM-INF:");
             if(audio!=null){task.expectedAudio=true;String a=resolve(url,audio);LoadedManifest audioManifest=readManifest(task,a);localMedia(task,audioManifest.url,audioManifest.text,"a",dir,files);master.append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"a.m3u8\"\n");stream+=",AUDIO=\"aud\"";}
@@ -206,9 +207,12 @@ public final class DownloadService extends Service {
         validateExport(task,out,!video,audio,-1);
     }
     private void validateExport(Task task,File out,boolean audioOnly,boolean expectedAudio,long expectedDuration)throws Exception{
-        if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));MediaExtractor e=new MediaExtractor();boolean video=false,audio=false;long duration=-1;
-        try{e.setDataSource(out.getPath());for(int i=0;i<e.getTrackCount();i++){MediaFormat f=e.getTrackFormat(i);String mime=f.getString(MediaFormat.KEY_MIME);if(mime==null)continue;boolean v=mime.startsWith("video/"),a=mime.startsWith("audio/");video|=v;audio|=a;if((audioOnly?a:v)&&f.containsKey(MediaFormat.KEY_DURATION))duration=Math.max(duration,f.getLong(MediaFormat.KEY_DURATION));if(audioOnly?a:v)e.selectTrack(i);}
-            if((audioOnly?!audio:!video)||expectedAudio&&!audio||e.getSampleTrackIndex()<0)throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
+        if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));MediaExtractor e=new MediaExtractor();boolean video=false,audio=false;int audioTrack=-1;long duration=-1;
+        try{e.setDataSource(out.getPath());for(int i=0;i<e.getTrackCount();i++){MediaFormat f=e.getTrackFormat(i);String mime=f.getString(MediaFormat.KEY_MIME);if(mime==null)continue;boolean v=mime.startsWith("video/"),a=mime.startsWith("audio/");video|=v;audio|=a;if(a&&audioTrack<0)audioTrack=i;if((audioOnly?a:v)&&f.containsKey(MediaFormat.KEY_DURATION))duration=Math.max(duration,f.getLong(MediaFormat.KEY_DURATION));if(audioOnly?a:v)e.selectTrack(i);}
+            if(expectedAudio&&!audio)throw new IOException(L.t("Nie udało się znaleźć ścieżki dźwiękowej strumienia."));
+            if((audioOnly?!audio:!video)||e.getSampleTrackIndex()<0)throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
+            if(audioTrack>=0&&!audioOnly){for(int i=0;i<e.getTrackCount();i++){String m=e.getTrackFormat(i).getString(MediaFormat.KEY_MIME);if(m!=null&&m.startsWith("video/"))e.unselectTrack(i);}e.selectTrack(audioTrack);e.seekTo(0,MediaExtractor.SEEK_TO_CLOSEST_SYNC);if(e.getSampleTrackIndex()!=audioTrack||e.getSampleSize()<=0)throw new IOException(L.t("Nie udało się znaleźć ścieżki dźwiękowej strumienia."));}
+            if(!audioOnly&&!audio)task.noAudio=true;else task.noAudio=false;
         }finally{e.release();}
         if(duration<=0){MediaMetadataRetriever r=new MediaMetadataRetriever();try{r.setDataSource(out.getPath());String ms=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(ms!=null)duration=Long.parseLong(ms)*1000;}finally{r.release();}}
         if(validClip(task.clipStart,task.clipEnd)?duration<=0||Math.abs(expectedDuration-duration)>Math.max(200000L,expectedDuration/50):!MediaTimeline.durationMatches(expectedDuration,duration))throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
@@ -294,11 +298,12 @@ public final class DownloadService extends Service {
                     if(!hls&&!manifest.contains("<MPD"))throw new IOException(L.t("Nie rozpoznano manifestu."));
                     if(manifest.contains("ContentProtection")||manifest.contains("METHOD=SAMPLE-AES"))throw new IOException(L.t("Materiał chroniony."));
                     if(hls&&!manifest.contains("#EXT-X-ENDLIST")&&!manifest.contains("#EXT-X-STREAM-INF")||!hls&&manifest.matches("(?is).*type\\s*=\\s*['\"]dynamic['\"].*"))throw new IOException(L.t("Transmisję na żywo można nagrać."));
+                    if(hls){HlsCatalog.Variant v=HlsCatalog.select(HlsCatalog.parse(source,manifest),null,false);task.expectedAudio=v!=null&&v.expectsAudio();}else task.expectedAudio=HlsCatalog.dashHasAudio(manifest);
                     format=hls?"application/x-mpegURL":"application/dash+xml";
                 }
                 temporary=new File(workspace,"clip.mp4");startTransfer(task,true,-1,0);
                 try{StreamExport.run(this,source,task.referer,format,temporary,false,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,L.t("Zapis strumienia · ")+p+"%");}public void bytesTransferred(int count){networkBytes(task,count);}},task.clipStart,task.clipEnd);}finally{task.rate.stop();}
-                validateExport(task,temporary,false,false,(task.clipEnd-task.clipStart)*1000);
+                validateExport(task,temporary,false,task.expectedAudio,(task.clipEnd-task.clipStart)*1000);
                 mime="video/mp4";task.total=temporary.length();task.received=0;task.finalCopy=true;update(task,L.t("Zapisywanie pliku…")+" 99%");destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
             }else if("extract".equals(task.kind)){
                 // a page player without a file (YouTube and similar): find the streams, fetch them, join into MP4
@@ -315,7 +320,8 @@ public final class DownloadService extends Service {
                 mime=audio?"audio/mp4":webm?"video/webm":"video/mp4";task.total=temporary.length();task.received=0;task.finalCopy=true;update(task,L.t("Zapisywanie pliku…")+" 99%");destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
             }else if("stream".equals(task.kind)){
                 LoadedManifest root=readManifest(task,task.url);String manifestText=root.text.trim();boolean hls=manifestText.startsWith("#EXTM3U");
-                if(hls){HlsCatalog.Manifest parsed=HlsCatalog.parse(root.url,manifestText);task.expectedDurationUs=parsed.durationUs;if(task.variant!=null&&!parsed.master)throw new IOException(L.t("Wybrana jakość nie jest już dostępna."));}
+                if(hls){HlsCatalog.Manifest parsed=HlsCatalog.parse(root.url,manifestText);task.expectedDurationUs=parsed.durationUs;HlsCatalog.Variant selected=HlsCatalog.select(parsed,task.variant,"audio".equals(task.mode));task.expectedAudio=selected!=null&&selected.expectsAudio();if(task.variant!=null&&!parsed.master)throw new IOException(L.t("Wybrana jakość nie jest już dostępna."));}
+                if(!hls)task.expectedAudio=HlsCatalog.dashHasAudio(manifestText);
                 if(!hls&&!manifestText.contains("<MPD"))throw new IOException(L.t("Nie rozpoznano manifestu."));
                 if(manifestText.contains("ContentProtection")||manifestText.contains("METHOD=SAMPLE-AES"))throw new IOException(L.t("Materiał chroniony."));
                 if(hls&&!manifestText.contains("#EXT-X-ENDLIST")&&!manifestText.contains("#EXT-X-STREAM-INF")||manifestText.matches("(?is).*type\\s*=\\s*['\"]dynamic['\"].*"))throw new IOException(L.t("Transmisję na żywo można nagrać."));
@@ -346,7 +352,7 @@ public final class DownloadService extends Service {
             // The URI identifies the exact MediaStore item, even with duplicate filenames or a process restart.
             Intent openFile=new Intent(this,DownloadOpenActivity.class).setAction(DownloadOpenActivity.OPEN).setData(destination);
             PendingIntent fileIntent=PendingIntent.getActivity(this,task.id,openFile,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification.Builder completed=notification(task,L.t("Zapis do:")+" "+DownloadRuleStore.display(task.outputPath),false)
+            Notification.Builder completed=notification(task,(task.noAudio?L.t("Zapisano wideo bez ścieżki dźwiękowej.")+" · ":"")+L.t("Zapis do:")+" "+DownloadRuleStore.display(task.outputPath),false)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentIntent(fileIntent).setAutoCancel(true);
             notifications.notify("completed:"+destination.toString(),task.id,completed.build());
         }catch(Exception error){if(!published&&!task.cancelled)recordFailure(task);if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).setAutoCancel(true).build());}

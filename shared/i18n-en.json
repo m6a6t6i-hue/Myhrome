@@ -936,5 +936,7 @@
   "Katalog w Pobrane": "Folder inside Downloads",
   "Podaj ścieżkę względną. Katalog utworzy się automatycznie.": "Enter a relative path. The folder will be created automatically.",
   "Lista wyczyszczona. Pliki pozostały na urządzeniu.": "List cleared. Files remain on the device.",
-  "Otwórz folder Pobrane w menedżerze plików": "Open Downloads in your file manager"
+  "Otwórz folder Pobrane w menedżerze plików": "Open Downloads in your file manager",
+  "Nie udało się znaleźć ścieżki dźwiękowej strumienia.": "The stream's audio track could not be found.",
+  "Zapisano wideo bez ścieżki dźwiękowej.": "Video saved without an audio track."
 }

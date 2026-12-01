@@ -901,10 +901,11 @@ public class MainActivity extends Activity {
     Dialog streamPicker;int streamPickerGeneration;
     void showStreamChoices(Tab t,String ref,JSONObject data){if(!MediaRules.http(ref)||t!=current){toast(L.t("Nie można sprawdzić strumieni w tej karcie."));return;}JSONArray input=data.optJSONArray("urls");if(input==null)return;
         LinkedHashSet<String> set=new LinkedHashSet<>();for(int i=0;i<input.length()&&set.size()<16;i++){String u=input.optString(i);if(MediaRules.http(u))set.add(u);}if(set.isEmpty())return;
+        String requested=data.optString("preferred","");final String preferred=MediaRules.http(requested)&&set.contains(requested)?requested:null;
         if(t.priv){ArrayList<String> urls=new ArrayList<>(set);String[] labels=new String[urls.size()];for(int i=0;i<labels.length;i++)labels[i]=MediaRules.filename(urls.get(i))+" · "+Uri.parse(urls.get(i)).getHost();String page=t.url;new AppAlert.Builder(this,dialogTheme()).setTitle(L.t("Wybierz strumień:")).setItems(labels,(x,w)->{if(current==t&&Objects.equals(page,t.url))download(urls.get(w),ref,MediaRules.filename(urls.get(w)),"stream",data.optBoolean("only")||data.optBoolean("audio")?"audio":"original",null);}).setNegativeButton(L.t("Anuluj"),null).show();return;}
         if(streamPicker!=null)streamPicker.dismiss();int generation=++streamPickerGeneration;String page=t.url;boolean only=data.optBoolean("only"),audio=data.optBoolean("audio");
         Dialog loading=AppDialogs.message(this,dark,L.t("Pobierz wideo"),L.t("Sprawdzam dostępne jakości…"),null,null,L.t("Anuluj"),null);streamPicker=loading;
-        new Thread(()->{List<HlsCatalog.Manifest> roots;try{roots=StreamInspector.inspectAll(getApplicationContext(),new ArrayList<>(set),ref);}catch(Exception e){roots=new ArrayList<>();for(String url:set)roots.add(HlsCatalog.parse(url,null));}final List<HlsCatalog.Manifest> results=roots;
+        new Thread(()->{List<HlsCatalog.Manifest> roots;try{roots=StreamInspector.inspectAll(getApplicationContext(),new ArrayList<>(set),ref,preferred);}catch(Exception e){roots=new ArrayList<>();for(String url:set)roots.add(HlsCatalog.parse(url,null));roots=HlsCatalog.forPlayer(roots,preferred);}final List<HlsCatalog.Manifest> results=roots;
             main.post(()->{if(isDestroyed()||generation!=streamPickerGeneration||!loading.isShowing())return;loading.dismiss();if(current!=t||!Objects.equals(page,t.url))return;showStreamRoots(t,ref,results,only,audio,generation,page);});
         },"Myhrome stream inspection").start();
     }

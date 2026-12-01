@@ -13,6 +13,12 @@ public final class VideoDownloadTest {
   check(HlsCatalog.roots(Arrays.asList(master,HlsCatalog.parse(child,"#EXTM3U"),HlsCatalog.parse(other,"#EXTM3U"))).size()==2);
   HlsCatalog.Manifest media=HlsCatalog.parse(child,"#EXTM3U\n#EXTINF:4.5,\na.ts\n#EXTINF:5.5,\nb.ts\n#EXT-X-ENDLIST\n");check(media.durationUs==10000000);
   check(!HlsCatalog.joinSafe("#EXTM3U\n#EXT-X-DISCONTINUITY\n"));check(!HlsCatalog.joinSafe("#EXT-X-MAP:URI=\"one\"\n#EXT-X-MAP:URI=\"two\""));check(HlsCatalog.joinSafe("#EXTM3U\n#EXT-X-MAP:URI=\"one\"\n#EXT-X-MAP:URI=\"one\""));
+  HlsCatalog.Manifest duplicate=HlsCatalog.parse(root,"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080\nhi.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,AUDIO=\"a\"\nhi.m3u8\n"); 
+  check(duplicate.variants.size()==1&&duplicate.variants.get(0).expectsAudio());
+  check(HlsCatalog.forPlayer(Arrays.asList(master,media,HlsCatalog.parse(other,"#EXTM3U")),child).get(0)==master);
+  check(HlsCatalog.forPlayer(Arrays.asList(master,media),other).get(0).url.equals(other));
+  check(HlsCatalog.dashHasAudio("<MPD><AdaptationSet mimeType='audio/mp4'/></MPD>"));
+  check(!HlsCatalog.dashHasAudio("<MPD><AdaptationSet mimeType='video/mp4'/></MPD>"));
   System.out.println("Video download tests passed");
  }
 }

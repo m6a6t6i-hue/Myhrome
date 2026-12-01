@@ -207,7 +207,7 @@ function installPlayer(host) {
     if (v.mediaKeys) throw Error(tr('Ten materiał jest chroniony DRM. Pobieranie ani nagrywanie nie są możliwe.'));
     const audio = v.matches('audio');
     const url = source(v);
-    if (url && host.chooseStreams && /\.(m3u8|mpd)(?:[?#]|$)/i.test(url)) return host.chooseStreams([url], audio, only);
+    if (url && host.chooseStreams && /\.(m3u8|mpd)(?:[?#]|$)/i.test(url)) return host.chooseStreams([url], audio, only, url);
     if (url) return host.save({ url, audio, only, page: location.href });
     const list = await host.manifests().catch(() => []);
     if (host.resolve) return host.save({ resolve: true, audio, only, page: location.href, manifests: list });
