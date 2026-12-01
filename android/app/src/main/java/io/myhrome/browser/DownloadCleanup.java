@@ -24,8 +24,8 @@ final class DownloadCleanup {
     }
     private static void cleanPending(Context c) {
         Uri collection=MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-        String where=MediaStore.Downloads.IS_PENDING+"=1 AND "+MediaStore.Downloads.OWNER_PACKAGE_NAME+"=? AND "+MediaStore.Downloads.RELATIVE_PATH+"=?";
-        String[] args={c.getPackageName(),Environment.DIRECTORY_DOWNLOADS+"/Myhrome/"};
+        String where=MediaStore.Downloads.IS_PENDING+"=1 AND "+MediaStore.Downloads.OWNER_PACKAGE_NAME+"=? AND "+MediaStore.Downloads.RELATIVE_PATH+" LIKE ?";
+        String[] args={c.getPackageName(),Environment.DIRECTORY_DOWNLOADS+"/%"};
         String[] columns={MediaStore.Downloads._ID};
         Cursor cursor;
         if(Build.VERSION.SDK_INT>=30){

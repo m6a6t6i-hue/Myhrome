@@ -83,7 +83,7 @@ function needsJsRuntime(log) {
   return /JavaScript runtime|n challenge solving failed|signature solving failed|jsc|EJS/i.test(log) && /youtube/i.test(log);
 }
 
-function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window, downloads, changed, ffmpegPath, fallback }) {
+function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window, downloads, changed, ffmpegPath, fallback,route=()=>null }) {
   const binDir = path.join(app.getPath('userData'), 'bin');
   const stamp = path.join(binDir, 'yt-dlp.updated');
   const queue = [];
@@ -419,7 +419,7 @@ function createGrabber({ app, session, retainSession=()=>()=>{}, dialog, window,
     if (!/^https?:\/\//i.test(page || '')) throw Error(tr('Nieobsługiwany adres strony.'));
     if (queue.length >= 12) throw Error(tr('Kolejka jest pełna. Poczekaj na zakończenie bieżących pobrań.'));
     const ext = audio ? 'mp3' : 'mp4';
-    const releaseSession=retainSession(sourceSession);let queued=false;try{const choice = await dialog.showSaveDialog(window(), {
+    const releaseSession=retainSession(sourceSession);let queued=false;try{const routed=route(safeName(title)+'.'+ext,audio?'audio/mpeg':'video/mp4',true);const choice = routed?{filePath:routed}:await dialog.showSaveDialog(window(), {
       title: audio ? tr('Zapisz dźwięk') : tr('Zapisz wideo'),
       defaultPath: path.join(app.getPath('downloads'), safeName(title) + '.' + ext),
       filters: [{ name: audio ? tr('Dźwięk MP3') : tr('Wideo MP4'), extensions: [ext] }],

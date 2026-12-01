@@ -337,6 +337,7 @@ function renderPanel() {
   if (p === "find" && body.querySelector(".find-input")) return;
   if(p==="form-profile"&&body.querySelector(".form-profile"))return;
   if(p==="backup"&&body.querySelector(".backup-panel"))return;
+  if(p==="download-rules"&&body.querySelector(".download-rules-panel"))return;
   if(p==="sync-qr"&&body.querySelector(".sync-qr-panel"))return;
   // the about panel refreshes itself; state updates must not rebuild it
   if (p === "about" && body.querySelector(".about-head")) return;
@@ -356,6 +357,7 @@ function renderPanel() {
     "tab-group":tr("Nowa grupa"),
     passwords: tr("Hasła"),
     settings: tr("Ustawienia"),
+    "download-rules":tr("Katalogi pobierania"),
     about: tr("O Myhrome"),
     sync: tr("Synchronizuj kartę"),
     "sync-center":tr("Myhrome Sync"),
@@ -367,6 +369,7 @@ function renderPanel() {
   if(p==="tab-search")renderTabSearch(body);
   if(p==="tab-group")renderGroupEditor(body);
   if (p === "settings") renderSettings(body);
+  if(p==="download-rules")renderDownloadRules(body);
   if(p==="sync-center")renderSyncCenter(body);
   if(p==="remote-tabs")renderRemoteTabs(body);
   if(p==="sync-qr")renderPairQR(body);
@@ -648,6 +651,24 @@ function renderFormProfile(body){
     actions.append(save,clear);root.append(actions);
   });root.append(open);
 }
+function renderDownloadRules(body){
+ const root=node("div",null,"download-rules-panel");body.append(root);
+ const names={image:"Obrazy",video:"Wideo",audio:"Dźwięk",document:"Dokumenty",archive:"Archiwa",pattern:"Wzorzec nazwy pliku",all:"Wszystkie pliki"};
+ let rows=(state.localDownloadRules||[]).map(r=>({...r}));
+ async function persist(next){if(await cmd("download-rules-save",next)){rows=next;render();return true;}return false;}
+ function render(){root.replaceChildren();root.append(button("‹ "+tr("Ustawienia"),()=>cmd("panel","settings")),node("p",tr("Pierwsza pasująca reguła wygrywa. Tylko na tym urządzeniu."),"muted"));
+ const card=group(root,tr("Reguły zapisu plików"));if(!rows.length)card.append(node("p",tr("Brak reguł. Pobieranie działa jak dotychczas."),"muted"));
+ rows.forEach((r,i)=>{const e=entry(tr(names[r.type])+(r.type==="pattern"?" · "+r.pattern:""),r.folder);const a=node("div",null,"actions");
+ const up=button("↑",()=>move(i,-1)),down=button("↓",()=>move(i,1));up.title=tr("Przenieś wyżej");down.title=tr("Przenieś niżej");up.disabled=i===0;down.disabled=i===rows.length-1;a.append(up,down,button(tr("Edytuj"),()=>form(i)),button(tr("Usuń"),()=>persist(rows.filter((_,k)=>k!==i))));e.append(a);card.append(e);});
+ root.append(button("+ "+tr("Dodaj regułę"),()=>form(-1),"primary"));}
+ function move(i,d){const next=rows.slice();[next[i],next[i+d]]=[next[i+d],next[i]];void persist(next);}
+ function form(i){root.replaceChildren();const r=rows[i]||{type:"image",pattern:"",folder:""};let folder=r.folder;
+ const card=group(root,tr(i<0?"Dodaj regułę":"Edytuj regułę"));const sel=node("select");for(const [v,l] of Object.entries(names)){const o=node("option",tr(l));o.value=v;sel.append(o);}sel.value=r.type;row(card,tr("Typ pliku"),null,sel);
+ const input=node("input");input.className="find-input";input.maxLength=160;input.placeholder="mato*.txt";input.value=r.pattern;const pattern=node("label",null,"field");pattern.append(node("span",tr("Wzorzec nazwy pliku")),input,node("small",tr("* = dowolny ciąg znaków, ? = jeden znak.")));card.append(pattern);pattern.hidden=sel.value!=="pattern";sel.onchange=()=>{pattern.hidden=sel.value!=="pattern";};
+ const place=node("p",folder||tr("Nie wybrano katalogu"),"muted");card.append(place,button(tr("Wybierz katalog"),async()=>{const p=await cmd("download-rule-folder");if(p&&place.isConnected){folder=p;place.textContent=p;}}));
+ const a=node("div",null,"actions"),save=button(tr("Zapisz"),async()=>{if(!folder||sel.value==="pattern"&&!input.value.trim()){error(tr("Nieprawidłowa reguła pobierania."));return;}const next=rows.slice(),rule={type:sel.value,pattern:sel.value==="pattern"?input.value.trim():"",folder};if(i<0)next.push(rule);else next[i]=rule;save.disabled=true;if(!await persist(next))save.disabled=false;},"primary");a.append(save,button(tr("Anuluj"),render));root.append(a);}
+ render();
+}
 function renderSettings(body) {
   const t = active();
   // "this site" only for web pages, not for notes
@@ -672,6 +693,7 @@ function renderSettings(body) {
   const perf=group(body,tr("Wydajność"));
   toggle(perf,tr("Oszczędzanie pamięci"),tr("Usuwa nieużywane podglądy, nie zamyka stron"),state.memorySaver!==false,on=>cmd("set",{key:"memorySaver",value:on}));
   toggle(perf,tr("Oszczędzanie energii"),tr("Ogranicza efekty interfejsu, nie odtwarzanie stron"),!!state.batterySaver,on=>cmd("set",{key:"batterySaver",value:on}));
+  const download=group(body,tr("Pobieranie"));row(download,tr("Katalogi pobierania"),tr("Reguły zapisu plików"),"›",()=>cmd("panel","download-rules"));
   const search = group(body, tr("Wyszukiwanie"));
   choice(search, tr("Wyszukiwarka"), state.engines.map((n, i) => [i, n]), state.engine, (v) => cmd("set", { key: "engine", value: Number(v) }));
   const safe = group(body, tr("Prywatność i ochrona"));

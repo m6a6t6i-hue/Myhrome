@@ -41,7 +41,7 @@ public final class DownloadService extends Service {
     private final Handler speedHandler=new Handler(Looper.getMainLooper());
     private final Runnable speedTick=new Runnable(){public void run(){Task t=foregroundTask;if(t!=null&&!t.cancelled)notifyProgress(t);speedHandler.postDelayed(this,1000);}};
     private static final class Task {
-        int id;String url,referer,kind,mode,variant;long expectedDurationUs=-1,clipStart=-1,clipEnd=-1;boolean expectedAudio,keepFailure,retryable;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;Runnable onFinished;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
+        int id;String url,referer,kind,mode,variant,outputPath;List<DownloadRules.Rule> rules;long expectedDurationUs=-1,clipStart=-1,clipEnd=-1;boolean expectedAudio,keepFailure,retryable;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;Runnable onFinished;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
     }
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response){enqueue(context,url,referer,name,kind,mode,response,null);}
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant){enqueueOwned(context,url,referer,name,kind,mode,response,variant,null);}
@@ -56,7 +56,7 @@ public final class DownloadService extends Service {
         if((clipStart!=-1||clipEnd!=-1)&&!validClip(clipStart,clipEnd)){close(response);if(finished!=null)finished.run();return false;}
         if(!MediaRules.http(url)){close(response);if(finished!=null)finished.run();return false;}
         if(TASKS.size()>=8){close(response);android.widget.Toast.makeText(context,L.t("Kolejka pobierania jest pełna"),android.widget.Toast.LENGTH_SHORT).show();if(finished!=null)finished.run();return false;}
-        Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;task.variant=variant;task.onFinished=finished;task.keepFailure=keepFailure;task.retryable=retryable&&response==null;task.clipStart=clipStart;task.clipEnd=clipEnd;
+        Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;task.variant=variant;task.onFinished=finished;task.keepFailure=keepFailure;task.retryable=retryable&&response==null;task.clipStart=clipStart;task.clipEnd=clipEnd;task.rules=DownloadRuleStore.load(context);
         if(!"original".equals(mode)||"stream".equals(kind)||"extract".equals(kind))name=MediaRules.filename("https://download.invalid/"+Uri.encode(name));
         else name=DownloadFilename.resolve(url,response==null?null:response.headers,name);
         if("audio".equals(mode))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".m4a";
@@ -269,7 +269,7 @@ public final class DownloadService extends Service {
         int i=0;for(String segment:playlist.segments){WebResponse response=fetch(task,segment);copy(task,response.body,output);update(task,L.t("Segment ")+(++i)+" / "+playlist.segments.size());}
     }
     private Uri createOutput(Task task,String mime)throws Exception {
-        ContentValues values=new ContentValues();values.put(MediaStore.Downloads.DISPLAY_NAME,task.name);values.put(MediaStore.Downloads.MIME_TYPE,mime);values.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Myhrome");values.put(MediaStore.Downloads.IS_PENDING,1);
+        ContentValues values=new ContentValues();values.put(MediaStore.Downloads.DISPLAY_NAME,task.name);values.put(MediaStore.Downloads.MIME_TYPE,mime);task.outputPath=DownloadRuleStore.path(task.rules,task.name,mime);values.put(MediaStore.Downloads.RELATIVE_PATH,task.outputPath);values.put(MediaStore.Downloads.IS_PENDING,1);
         Uri uri=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);if(uri==null)throw new IOException(L.t("Nie można utworzyć pliku"));return uri;
     }
     private void extractAudio(File source,Uri target)throws Exception {
@@ -346,7 +346,7 @@ public final class DownloadService extends Service {
             // The URI identifies the exact MediaStore item, even with duplicate filenames or a process restart.
             Intent openFile=new Intent(this,DownloadOpenActivity.class).setAction(DownloadOpenActivity.OPEN).setData(destination);
             PendingIntent fileIntent=PendingIntent.getActivity(this,task.id,openFile,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification.Builder completed=notification(task,L.t("Zapisano w Pobrane / Myhrome"),false)
+            Notification.Builder completed=notification(task,L.t("Zapis do:")+" "+DownloadRuleStore.display(task.outputPath),false)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentIntent(fileIntent).setAutoCancel(true);
             notifications.notify("completed:"+destination.toString(),task.id,completed.build());
         }catch(Exception error){if(!published&&!task.cancelled)recordFailure(task);if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):error.getMessage()==null?L.t("Nie udało się pobrać pliku"):error.getMessage(),false).setAutoCancel(true).build());}

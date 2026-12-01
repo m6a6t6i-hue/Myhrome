@@ -360,7 +360,7 @@ public class MainActivity extends Activity {
     // only where the title alone would not say what happens.
     Dialog settingsDialog;
     void showSettings(){if(settingsDialog!=null&&settingsDialog.isShowing())return;LinearLayout list=vertical();Dialog dialog=sheet(L.t("Ustawienia"),list,0);settingsDialog=dialog;dialog.setOnDismissListener(d->{if(settingsDialog==dialog)settingsDialog=null;});populateSettings(list,dialog);}
-    void leaveSettings(){if(syncCenterDialog!=null)syncCenterDialog.dismiss();if(settingsDialog!=null)settingsDialog.dismiss();}
+    void leaveSettings(){if(downloadRulesDialog!=null)downloadRulesDialog.dismiss();if(syncCenterDialog!=null)syncCenterDialog.dismiss();if(settingsDialog!=null)settingsDialog.dismiss();}
     void populateSettings(LinearLayout list,Dialog dialog){Runnable again=()->{list.removeAllViews();populateSettings(list,dialog);};
         LinearLayout look=section(list,L.t("Wygląd"));
         choiceRow(look,L.t("Motyw"),themeNames(),Math.max(0,Math.min(2,prefs.getInt("theme",0))),i->{prefs.edit().putInt("theme",i).apply();dialog.dismiss();applyTheme();main.postDelayed(this::showSettings,250);});
@@ -371,6 +371,7 @@ public class MainActivity extends Activity {
         switchRow(look,L.t("Animacje"),null,!lowMotion,on->{if(on==lowMotion)toggleEffects();});
         switchRow(look,L.t("Wibracje przy dotknięciu"),null,prefs.getBoolean("haptics",true),on->prefs.edit().putBoolean("haptics",on).apply());
         LinearLayout perf=section(list,L.t("Wydajność"));switchRow(perf,L.t("Oszczędzanie pamięci"),L.t("Usuwa nieużywane podglądy, nie zamyka stron"),prefs.getBoolean("memorySaver",true),on->{prefs.edit().putBoolean("memorySaver",on).apply();trimPreviews(false);});switchRow(perf,L.t("Oszczędzanie energii"),L.t("Ogranicza efekty interfejsu, nie odtwarzanie stron"),batterySaver(),on->{prefs.edit().putBoolean("batterySaver",on).apply();systemRefresh();});
+        LinearLayout downloads=section(list,L.t("Pobieranie"));valueRow(downloads,L.t("Katalogi pobierania"),L.t("Reguły zapisu plików"),"›",this::showDownloadRules);
         LinearLayout search=section(list,L.t("Wyszukiwanie"));
         choiceRow(search,L.t("Wyszukiwarka"),ENGINES,engine(),i->{prefs.edit().putInt("searchEngine",i).apply();applyBrowsingPrefs();again.run();});
         LinearLayout safe=section(list,L.t("Prywatność i ochrona"));
@@ -395,6 +396,26 @@ public class MainActivity extends Activity {
         LinearLayout app=section(list,"Myhrome");
         valueRow(app,L.t("Domyślna przeglądarka"),null,isDefaultBrowser()?L.t("tak"):L.t("nie"),this::makeDefault);
         valueRow(app,L.t("O aplikacji"),null,installedVersion(),this::showAbout);}
+    String ruleType(String type){String[] labels={"Obrazy","Wideo","Dźwięk","Dokumenty","Archiwa","Wzorzec nazwy pliku","Wszystkie pliki"};int n=Arrays.asList(DownloadRules.TYPES).indexOf(type);return L.t(labels[Math.max(0,n)]);}
+    Dialog downloadRulesDialog;
+    void showDownloadRules(){if(downloadRulesDialog!=null&&downloadRulesDialog.isShowing())return;LinearLayout list=vertical();Dialog d=sheet(L.t("Katalogi pobierania"),list,0);downloadRulesDialog=d;d.setOnDismissListener(x->{if(downloadRulesDialog==d)downloadRulesDialog=null;});renderDownloadRules(list);}
+    void renderDownloadRules(LinearLayout list){list.removeAllViews();TextView hint=label(L.t("Pierwsza pasująca reguła wygrywa. Tylko na tym urządzeniu."),13,MUTED);hint.setPadding(dp(6),0,dp(6),dp(10));list.addView(hint);
+        List<DownloadRules.Rule> rows=DownloadRuleStore.load(this);LinearLayout card=section(list,L.t("Reguły zapisu plików"));
+        if(rows.isEmpty())card.addView(label(L.t("Brak reguł. Pobieranie działa jak dotychczas."),14,MUTED));
+        for(int i=0;i<rows.size();i++){final int index=i;DownloadRules.Rule r=rows.get(i);String title=ruleType(r.type)+("pattern".equals(r.type)?" · "+r.pattern:"");
+            valueRow(card,title,L.t("Pobrane")+"/"+r.folder,"›",()->AppDialogs.choose(this,dark,title,new String[]{L.t("Edytuj"),L.t("Przenieś wyżej"),L.t("Przenieś niżej"),L.t("Usuń")},-1,n->{if(n==0){editDownloadRule(list,index);return;}List<DownloadRules.Rule> next=DownloadRuleStore.load(this);if(index>=next.size())return;if(n==3)next.remove(index);else{int dest=index+(n==1?-1:1);if(dest<0||dest>=next.size())return;Collections.swap(next,index,dest);}if(DownloadRuleStore.save(this,next))renderDownloadRules(list);else toast(L.t("Nieprawidłowa reguła pobierania."));}));
+        }
+        valueRow(card,L.t("Dodaj regułę"),null,"+",()->editDownloadRule(list,-1));
+        TextView fallback=label(L.t("Bez pasującej reguły: Pobrane/Myhrome."),13,MUTED);fallback.setPadding(dp(6),dp(12),0,dp(4));list.addView(fallback);
+    }
+    void editDownloadRule(LinearLayout list,int index){List<DownloadRules.Rule> rows=DownloadRuleStore.load(this);if(index>=rows.size()||index<0&&rows.size()>=64)return;
+        DownloadRules.Rule r=index<0?new DownloadRules.Rule("image","",""):rows.get(index);LinearLayout form=vertical();form.setPadding(dp(20),dp(8),dp(20),dp(8));String[] kinds=new String[DownloadRules.TYPES.length];for(int i=0;i<kinds.length;i++)kinds[i]=ruleType(DownloadRules.TYPES[i]);Spinner select=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,kinds);select.setAdapter(adapter);select.setSelection(Arrays.asList(DownloadRules.TYPES).indexOf(r.type));form.addView(label(L.t("Typ pliku"),13,MUTED));form.addView(select,new LinearLayout.LayoutParams(-1,dp(48)));
+        LinearLayout patternBox=vertical();patternBox.addView(label(L.t("Wzorzec nazwy pliku"),13,MUTED));EditText pattern=new EditText(this);pattern.setSingleLine(true);pattern.setHint("mato*.txt");pattern.setText(r.pattern);patternBox.addView(pattern);patternBox.addView(label(L.t("* = dowolny ciąg znaków, ? = jeden znak."),12,MUTED));form.addView(patternBox);patternBox.setVisibility("pattern".equals(r.type)?View.VISIBLE:View.GONE);
+        select.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){patternBox.setVisibility("pattern".equals(DownloadRules.TYPES[pos])?View.VISIBLE:View.GONE);}public void onNothingSelected(android.widget.AdapterView<?> p){}});
+        form.addView(label(L.t("Katalog w Pobrane"),13,MUTED));EditText folder=new EditText(this);folder.setSingleLine(true);folder.setHint("xxx/obrazki");folder.setText(r.folder);form.addView(folder);form.addView(label(L.t("Podaj ścieżkę względną. Katalog utworzy się automatycznie."),12,MUTED));
+        AlertDialog d=new AppAlert.Builder(this,dialogTheme()).setTitle(L.t(index<0?"Dodaj regułę":"Edytuj regułę")).setView(form).setNegativeButton(L.t("Anuluj"),null).setPositiveButton(L.t("Zapisz"),null).create();
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String type=DownloadRules.TYPES[select.getSelectedItemPosition()];DownloadRules.Rule rule=new DownloadRules.Rule(type,"pattern".equals(type)?pattern.getText().toString().trim():"",folder.getText().toString().trim());if(!DownloadRules.valid(rule)){toast(L.t("Nieprawidłowa reguła pobierania."));return;}if(index<0)rows.add(rule);else rows.set(index,rule);if(DownloadRuleStore.save(this,rows)){d.dismiss();renderDownloadRules(list);}else toast(L.t("Nieprawidłowa reguła pobierania."));}));d.show();
+    }
     void settingRow(LinearLayout list,String title,String value,Runnable run){LinearLayout row=vertical();row.setPadding(dp(4),dp(12),dp(4),dp(12));ripple(row);TextView a=label(title,16,TEXT);TextView b=label(value,13,MUTED);row.addView(a);row.addView(b);row.setOnClickListener(v->run.run());list.addView(row,new LinearLayout.LayoutParams(-1,-2));}
     LinearLayout section(LinearLayout list,String title){TextView h=label(title,13,ACCENT);h.setTypeface(null,Typeface.BOLD);h.setPadding(dp(6),dp(list.getChildCount()==0?2:20),0,dp(8));list.addView(h);
         LinearLayout card=vertical();card.setBackground(background(dark?0xff252629:0xfff2f4f6,0));list.addView(card,new LinearLayout.LayoutParams(-1,-2));return card;}
@@ -831,7 +852,7 @@ public class MainActivity extends Activity {
         boolean apk=DownloadOpenPolicy.isApk(name,mime),risky=ThreatRules.risky(name,mime);
         final String referer=response!=null&&MediaRules.http(t.documentUrl)?t.documentUrl:t.url;LinearLayout body=vertical();
         TextView file=label(name,16,TEXT);file.setTextIsSelectable(true);body.addView(file);
-        TextView destination=label(L.t("Zapis do:")+" "+L.t("Pobrane")+"/Myhrome",13,MUTED);destination.setPadding(0,dp(8),0,0);body.addView(destination);
+        TextView destination=label(L.t("Zapis do:")+" "+DownloadRuleStore.display(DownloadRuleStore.path(DownloadRuleStore.load(this),name,response==null?kind:response.headers.get("Content-Type"))),13,MUTED);destination.setPadding(0,dp(8),0,0);body.addView(destination);
         if(risky){TextView warning=label(apk?L.t("Instaluj tylko aplikacje z zaufanych źródeł."):L.t("Pobieraj takie pliki tylko z zaufanych źródeł."),14,TEXT);warning.setPadding(0,dp(12),0,0);body.addView(warning);}
         if("stream".equals(kind)){TextView format=label(L.t("Format zapisu: MP4"),13,MUTED);format.setPadding(0,dp(8),0,0);body.addView(format);}
         boolean audioOption=!risky&&("video".equals(kind)||"stream".equals(kind));
@@ -939,7 +960,7 @@ public class MainActivity extends Activity {
                 if(entries.length()==0&&states.isEmpty()&&failures.isEmpty()){TextView empty=label(L.t("Brak pobrań"),15,MUTED);empty.setPadding(dp(4),dp(16),dp(4),dp(16));completed.addView(empty);}
                 if(entries.length()>0){TextView heading=label(L.t("Ukończone"),13,MUTED);heading.setPadding(dp(4),dp(12),0,dp(4));completed.addView(heading);}
                 for(int i=0;i<entries.length()&&i<200;i++){JSONObject item=entries.optJSONObject(i);if(item==null)continue;LinearLayout row=horizontal();TextView name=label(item.optString("name"),15,TEXT);name.setPadding(dp(4),dp(14),dp(8),dp(14));name.setOnClickListener(v->openDownloadedFile(item));row.addView(name,new LinearLayout.LayoutParams(0,-2,1));row.addView(action("×",L.t("Usuń ")+item.optString("name"),()->{dialog.dismiss();removeDownload(item);}));completed.addView(row);}
-                if(entries.length()>0){TextView clear=action(L.t("Wyczyść listę"),L.t("Wyczyść listę pobranych"),()->{Vault.write(prefs,"downloads","[]");toast(L.t("Lista wyczyszczona. Pliki zostały w Pobrane / Myhrome."));});clear.setTextSize(15);clear.setTextColor(ACCENT);completed.addView(clear);}
+                if(entries.length()>0){TextView clear=action(L.t("Wyczyść listę"),L.t("Wyczyść listę pobranych"),()->{Vault.write(prefs,"downloads","[]");toast(L.t("Lista wyczyszczona. Pliki pozostały na urządzeniu."));});clear.setTextSize(15);clear.setTextColor(ACCENT);completed.addView(clear);}
             }
             main.postDelayed(this,500);
         }};
@@ -947,7 +968,7 @@ public class MainActivity extends Activity {
     }
     void openDownloadedFile(JSONObject item){
         String raw=item.optString("uri");
-        if(!DownloadOpenPolicy.validUri(raw)){toast(L.t("Otwórz folder Pobrane / Myhrome w menedżerze plików"));return;}
+        if(!DownloadOpenPolicy.validUri(raw)){toast(L.t("Otwórz folder Pobrane w menedżerze plików"));return;}
         try{startActivity(new Intent(this,DownloadOpenActivity.class).setAction(DownloadOpenActivity.OPEN).setData(Uri.parse(raw)));}
         catch(Exception e){toast(L.t("Nie można otworzyć pliku."));}
     }

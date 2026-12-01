@@ -49,6 +49,8 @@ const conflictPolicy=require("./bookmark-conflicts.cjs"),bookmarkConflicts=confl
 const autoHistory=require("./auto-history.cjs");
 const syncStatus=require("./sync-status.cjs");
 const settingsTransfer=require("./settings-transfer.cjs");
+const downloadRules=require("./download-rules.cjs");
+function routedDownload(name,mime,anyExtension=false){return downloadRules.route(store.localDownloadRules,name,mime,downloads,anyExtension);}
 const remoteTabs=require("./remote-tabs.cjs");
 const deviceCenter=require("./device-center.cjs");
 const sessionState=require("./session-state.cjs"),{readImage}=require("./image-fetch.cjs");
@@ -159,6 +161,7 @@ function load() {
       allow: Array.isArray(s.allow) ? s.allow.filter((x) => typeof x === "string").slice(0, 1000) : [],
       ...sessionState.restore(s.session,Number(s.active)||0,s.notes,s.pinned,s.groups),
       manual: Array.isArray(s.manual) ? s.manual : [],
+      localDownloadRules:downloadRules.clean(s.localDownloadRules),
       lowMotion: !!s.lowMotion,
       memorySaver:s.memorySaver!==false,
       batterySaver:s.batterySaver===true,
@@ -174,7 +177,7 @@ function load() {
     };
   } catch {
     if(fs.existsSync(file()))vaultReadFailed=true;
-    return { bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system", engine: 0, httpsOnly: true, lock: "passwords", lang: "system", notes: {}, deviceId: require("node:crypto").randomUUID() };
+    return { localDownloadRules:[], bookmarks: [], history: [], allow: [], manual: [], session: [], active: 0, lowMotion: false, consentMode: "accept", logins: [], neverSave: [], theme: "system", engine: 0, httpsOnly: true, lock: "passwords", lang: "system", notes: {}, deviceId: require("node:crypto").randomUUID() };
   }
 }
 function syncFilters() {
@@ -286,6 +289,7 @@ function emit() {
     memorySaver:store.memorySaver!==false,
     ffmpeg: !!ffmpegPath(),
     passwords: store.logins.map((l) => ({ id: l.id, origin: l.origin, username: l.username })),
+    localDownloadRules:downloadRules.clean(store.localDownloadRules),
     theme: store.theme,
     engine: store.engine,
     engines: ENGINES.map((e) => e[0]),
@@ -1114,6 +1118,17 @@ async function command(event, cmd, arg) {
     case "open-new":
       if (httpURL(arg)) newTab(arg);
       break;
+    case "download-rule-folder": {
+      if(panel!=="download-rules")return null;
+      const r=await dialog.showOpenDialog(win,{title:tr("Wybierz katalog"),properties:["openDirectory","createDirectory"],defaultPath:app.getPath("downloads")});
+      return !r.canceled&&panel==="download-rules"?r.filePaths[0]:null;
+    }
+    case "download-rules-save": {
+      if(panel!=="download-rules"||!Array.isArray(arg)||arg.length>64)return false;
+      const next=downloadRules.clean(arg);if(next.length!==arg.length)throw Error(tr("Nieprawidłowa reguła pobierania."));
+      const old=store.localDownloadRules;store.localDownloadRules=next;
+      if(!saveNow()){store.localDownloadRules=old;return false;}push();return true;
+    }
     case "set": {
       const { key, value } = arg || {};
       if (key === "theme" && ["system", "light", "dark"].includes(value)) {
@@ -1301,7 +1316,7 @@ async function command(event, cmd, arg) {
     case "panel": {
       const previousPanel=panel;
       if (arg === "passwords" && panel !== "passwords" && !(await unlock(tr("Pokaż zapisane hasła")))) throw Error(tr("Nie potwierdzono tożsamości."));
-      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "about", "sync", "form-profile","backup","sync-center","sync-qr"].includes(arg) ? arg : "";
+      panel = panel === arg ? "" : ["media", "downloads", "bookmarks", "history", "shield", "find", "passwords", "settings", "download-rules", "about", "sync", "form-profile","backup","sync-center","sync-qr"].includes(arg) ? arg : "";
       if(panel!=="sync-qr")qrInvitation=null;
       if(panel!=="remote-tabs")remoteTabSnapshot=null;
       if(panelExitTimer){clearTimeout(panelExitTimer);panelExitTimer=null;}
@@ -1780,10 +1795,11 @@ app.whenReady().then(async () => {
       d = { id, item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), status: "progress", file: "", pausable: true };
     const release=privateContexts?.retain(s)||(()=>{});
     downloads.set(id, d);
-    item.setSaveDialogOptions({
-      title: threatProtection.riskyFile(item.getFilename(),item.getMimeType())?tr("Uwaga: plik wykonywalny. Zapisz tylko z zaufanego źródła."):tr("Zapisz plik"),
-      defaultPath: path.join(app.getPath("downloads"), nameFor("https://download.invalid/" + encodeURIComponent(item.getFilename()))),
-    });
+    const risky=threatProtection.riskyFile(item.getFilename(),item.getMimeType()),name=nameFor("https://download.invalid/" + encodeURIComponent(item.getFilename()));
+    try{const routed=routedDownload(name,item.getMimeType());
+      if(routed&&!risky){d.file=routed;d.name=path.basename(routed);item.setSavePath(routed);}
+      else item.setSaveDialogOptions({title:risky?tr("Uwaga: plik wykonywalny. Zapisz tylko z zaufanego źródła."):tr("Zapisz plik"),defaultPath:routed||path.join(app.getPath("downloads"),name)});
+    }catch{d.error=tr("Nie można zapisać w wybranym katalogu.");item.cancel();}
     item.on("updated", (_ev, state) => {
       d.received = item.getReceivedBytes();
       d.total = item.getTotalBytes();
@@ -1847,8 +1863,8 @@ app.whenReady().then(async () => {
     icon: path.join(__dirname, "icon.png"),
     webPreferences: { ...prefs, preload: path.join(__dirname, "preload.cjs") },
   });
-  recorder = require("./capture.cjs").capture(win, dialog, downloads, push);
-  converter = createConverter({ session: webSession, retainSession:s=>privateContexts.retain(s), dialog, window: () => win, downloads, changed: push });
+  recorder = require("./capture.cjs").capture(win, dialog, downloads, push,routedDownload);
+  converter = createConverter({ session: webSession, retainSession:s=>privateContexts.retain(s), dialog, window: () => win, downloads, changed: push,route:routedDownload });
   grabber = createGrabber({
     app,
     session: webSession,
@@ -1857,7 +1873,7 @@ app.whenReady().then(async () => {
     window: () => win,
     downloads,
     changed: push,
-    ffmpegPath,
+    ffmpegPath,route:routedDownload,
     // a page yt-dlp does not know, but whose player exposed an HLS/DASH manifest
     fallback: (job) => converter.add({ url: job.manifests[0], kind: "stream" }, job.audio ? "mp3" : "original", job.referer, job.base + (job.audio ? ".mp3" : ".mp4"),job.sourceSession),
   });
