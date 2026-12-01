@@ -13,3 +13,9 @@ test('idle work yields when the browser has almost no frame budget',()=>{
  const timers=[],idle=[],w={addEventListener(){},setTimeout:(fn,delay)=>(timers.push({fn,delay}),timers.length),requestIdleCallback:fn=>idle.push(fn)};
  let called=0;later(w,()=>called++,0);timers.shift().fn();idle.shift()({didTimeout:false,timeRemaining:()=>1});assert.equal(called,0);assert.equal(timers[0].delay,32);timers.shift().fn();idle.shift()({didTimeout:true,timeRemaining:()=>0});assert.equal(called,1);
 });
+
+test('Android admission gate spaces simultaneous background jobs',()=>{
+ const {configureBackground}=require('../../shared/calm.cjs');const old=Date.now;let time=1000;Date.now=()=>time;
+ const events={},timers=[],idle=[],w={addEventListener:(name,fn)=>events[name]=fn,setTimeout:(fn,delay)=>(timers.push({fn,delay}),timers.length),requestIdleCallback:fn=>idle.push(fn)};
+ const done=[];try{configureBackground(w);later(w,()=>done.push(1));later(w,()=>done.push(2));timers.shift().fn();timers.shift().fn();idle.shift()({didTimeout:false,timeRemaining:()=>10});idle.shift()({didTimeout:false,timeRemaining:()=>10});assert.deepEqual(done,[1]);assert.ok(timers[0].delay>=16);time+=timers[0].delay;timers.shift().fn();idle.shift()({didTimeout:false,timeRemaining:()=>10});assert.deepEqual(done,[1,2]);}finally{Date.now=old;}
+});

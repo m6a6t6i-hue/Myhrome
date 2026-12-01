@@ -754,3 +754,15 @@ test('mobile cleanup defers blocked-resource collapse during scroll, then catche
  await p.evaluate(()=>window.cleanup());
  }finally{await browser.close();}
 });
+
+test('mobile cleanup finds late cookie banners and ancestor CSS ad labels after coalescing', {skip:!playwright,timeout:30000},async()=>{
+ const browser=await playwright[process.env.E2E_BROWSER||'chromium'].launch();
+ try{const p=await browser.newPage();await p.setContent('<style>.active-ad .late-label:before{content:"Reklama"}</style><main><article id="keep"><h1>News</h1><p>Real article.</p></article><div id="ad"><div class="late-label"></div></div></main>');
+ const source=esbuild.buildSync({stdin:{contents:"window.startCleanup=require('./shared/page-cleanup.cjs').startCleanup",resolveDir:path.join(__dirname,'../..')},bundle:true,write:false,format:'iife'}).outputFiles[0].text;await p.addScriptTag({content:source});
+ await p.evaluate(()=>{window.cleanup=startCleanup(document,{ads:true,cookies:true,scrollFriendly:true});});
+ await p.waitForTimeout(1700);
+ await p.evaluate(()=>{const box=document.createElement('div');box.id='cookie-banner';box.style='position:fixed;bottom:0;background:white;z-index:100';box.innerHTML='We use cookies <button>Accept all</button>';box.querySelector('button').onclick=()=>{window.accepted=true;box.remove();};document.body.append(box);document.getElementById('ad').className='active-ad';});
+ await p.waitForFunction(()=>window.accepted===true,null,{timeout:10000});assert.ok(await p.locator('#keep').isVisible());
+ await p.evaluate(()=>window.cleanup());
+ }finally{await browser.close();}
+});

@@ -1,10 +1,11 @@
 'use strict';
 // Traversal budget is for DOM visits, not just novel tokens. Attribute mutations
 // queue only their target. New subtrees are traversed lazily, never querySelectorAll.
-function createQueue(doc){
+function createQueue(doc,accept=n=>n.id||n.classList?.length||n.getAttribute('href')){
  const dirty=new Set(),roots=new Set();let walk=null,root=null,visits=0;
  const attached=n=>n&&n.nodeType===1&&n.isConnected;
  function seed(n){if(attached(n))roots.add(n);}
+ function mark(n){if(attached(n))dirty.add(n);}
  function mutate(records){for(const r of records){
    if(r.type==='attributes'){if(attached(r.target))dirty.add(r.target);}
    else if(r.type==='childList')for(const n of r.addedNodes)seed(n);
@@ -21,9 +22,9 @@ function createQueue(doc){
    const n=dirty.size&&(work%2===0||!walk&&!roots.size)?pop(dirty):nextTree()||pop(dirty);
    if(!n)break;work++;visits++;
    if(!attached(n)||unique.has(n))continue;unique.add(n);
-   if(n.id||n.classList?.length||n.getAttribute('href'))out.push(n);
+   if(accept(n))out.push(n);
   }return out;
  }
- return {seed,mutate,take,pending:()=>!!(dirty.size||roots.size||walk),visits:()=>visits,clear(){dirty.clear();roots.clear();walk=null;root=null;}};
+ return {seed,mark,mutate,take,pending:()=>!!(dirty.size||roots.size||walk),visits:()=>visits,clear(){dirty.clear();roots.clear();walk=null;root=null;}};
 }
 module.exports={createQueue};

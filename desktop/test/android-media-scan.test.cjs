@@ -98,3 +98,13 @@ test('pending media scans stop on pagehide, resume on pageshow, and end on disco
   advance(1000);
   assert.equal(scans.length, 1);
 });
+
+test('incremental media discovery does not query all links after unrelated image insertion; changed links and removals are reflected',async t=>{
+ const {w,advance,scans,manual}=page(t);advance(20);const doc=w.document;
+ const root=doc.createElement('div');for(let i=0;i<10000;i++){const a=doc.createElement('a');a.href='/ordinary/'+i;root.append(a);}doc.body.append(root);await Promise.resolve();advance(20000);
+ let full=0;const query=doc.querySelectorAll.bind(doc);doc.querySelectorAll=s=>{if(s.includes('a[href]'))full++;return query(s);};
+ const a=doc.querySelector('a');a.href='/changed.mp4';doc.body.append(doc.createElement('img'));await Promise.resolve();advance(1500);
+ assert.equal(full,0);assert.ok(scans.at(-1).includes('https://example.test/changed.mp4'));
+ a.remove();await Promise.resolve();advance(1500);assert.ok(!scans.at(-1).includes('https://example.test/changed.mp4'));
+ const late=doc.createElement('a');late.href='/manual.mp4';doc.body.append(late);manual();assert.equal(full,1);assert.ok(scans.at(-1).includes('https://example.test/manual.mp4'));
+});

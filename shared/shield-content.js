@@ -1,6 +1,7 @@
 // Android (GeckoView) protection add-on, page part. Bundled to android/app/src/main/assets/shield/content.js.
 import AutoConsent, { evalSnippets } from '@duckduckgo/autoconsent';
 import { startContent } from './content-core.cjs';
+import { configureBackground } from './calm.cjs';
 import { pageGuardSource } from './main-world.cjs';
 import { startImageGestures } from './image-gestures.cjs';
 
@@ -27,6 +28,7 @@ function inPage(code) {
 }
 
 if (/^https?:$/.test(location.protocol)) {
+  configureBackground(window);
   try {
     if (/^image\//.test(document.contentType || '')) {
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startImageGestures(document), { once: true });

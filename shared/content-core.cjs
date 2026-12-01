@@ -51,7 +51,7 @@ function startContent(host) {
   async function apply(result) {
     if (!result) return;
     if (result.styles && host.insertCSS) await host.insertCSS(result.styles);
-    if (result.extended?.length) (extended ||= createExtended(document)).add(result.extended);
+    if (result.extended?.length) (extended ||= createExtended(document,host.scrollFriendly===true)).add(result.extended);
   }
 
   async function scanDom() {

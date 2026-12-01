@@ -1,7 +1,8 @@
 // Android media add-on, page part. Bundled to android/app/src/main/assets/media-bridge/media.js.
 // Native messages to MainActivity stay as before: save-player, capture, media.
 import { installPlayer } from './player.js';
-import { later } from './calm.cjs';
+import { later,configureBackground } from './calm.cjs';
+import { createMediaIndex } from './media-index.cjs';
 import { startReader } from './reader.cjs';
 import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
 import { tr, setLang } from './i18n.cjs';
@@ -87,10 +88,12 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
   });
 
   let reader = null;
+  configureBackground(window);
+  const mediaIndex=createMediaIndex(document);
   let pendingScan = null;
   let scanDue = 0;
   let active = false;
-  function scan() {
+  function scan(manual=false) {
     if (!active) return;
     const rows = [];
     const seen = new Set();
@@ -99,12 +102,10 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       seen.add(url);
       rows.push({ url, type, tag });
     }
-    for (const element of document.querySelectorAll('video,audio,video source,audio source,a[href]')) {
-      const url = element.currentSrc || element.src || element.href || '';
-      if (element.tagName === 'A' && !/\.(?:mp4|webm|mp3|m4a|aac|flac|ogg|opus|wav|m3u8|mpd)(?:[?#]|$)/i.test(url)) continue;
-      add(url, element.type || '', element.tagName);
-    }
+    if(manual)mediaIndex.full();
+    mediaIndex.rows(add);
     for (const resource of performance.getEntriesByType('resource').slice(-400)) {
+      if(!/\.(?:mp4|webm|mp3|m4a|aac|m3u8|mpd)(?:[?#]|$)|[?&]mime=/i.test(resource.name))continue;
       let type = '';
       try {
         type = new URL(resource.name).searchParams.get('mime') || '';
@@ -132,13 +133,15 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
         later(window, run, remaining, controller.signal);
         return;
       }
+      mediaIndex.take();
+      if(mediaIndex.pending()){later(window,run,16,controller.signal);return;}
       pendingScan = null;
       scan();
     }
     later(window, run, delay, controller.signal);
   }
 
-  const mediaChanged = () => scheduleScan(650);
+  const mediaChanged = e => {if(e?.target?.nodeType===1)mediaIndex.mark(e.target);else if(e?.target===document)mediaIndex.seed();scheduleScan(650);};
   const tabSync = startTabSync({ send: (m) => port.postMessage({ type: 'sync-state', ...m }) });
   port.onMessage.addListener((message) => {
     if(message?.type==='ui-language'&&['pl','en'].includes(message.lang)){setLang(message.lang);return;}
@@ -153,7 +156,7 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
     }
     if (message?.type === 'scan') {
       cancelScan();
-      scan();
+      scan(true);
     }
     if (message?.type === 'fullscreen-layout') fullscreenControls.refresh();
     if (message?.type === 'reader' && window.top === window) {
@@ -162,19 +165,19 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
       if (text) port.postMessage({ type: 'toast', text });
     }
   });
-  const observer = new MutationObserver(mediaChanged);
+  const observer = new MutationObserver(records=>{mediaIndex.mutate(records);scheduleScan(650);});
   function resume() {
     if (active) return;
     active = true;
-    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src','href','type'] });
     document.addEventListener('loadedmetadata', mediaChanged, true);
     document.addEventListener('play', mediaChanged, true);
-    scheduleScan(0);
+    mediaIndex.seed();scheduleScan(0);
   }
   function suspend() {
     active = false;
     cancelScan();
-    observer.disconnect();
+    observer.disconnect();mediaIndex.clear();
     document.removeEventListener('loadedmetadata', mediaChanged, true);
     document.removeEventListener('play', mediaChanged, true);
   }

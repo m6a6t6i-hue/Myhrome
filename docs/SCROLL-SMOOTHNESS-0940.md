@@ -1,0 +1,5 @@
+# Android scroll pass 0.9.40
+Incremental automatic media discovery: bounded DOM traversal, only changed nodes/subtrees, direct manual scans remain synchronous. Resources still checked on publish; matching media nodes retained in a per-document index. Initial results may arrive later on large pages.
+Heuristic consent scans run no more frequently than 1.8 s, including late banners; autoconsent rules and network blocking unchanged. Heuristic cleanup coalesces pending subtree roots, uses a 4 ms target, rechecks individual mutation targets and rate-limits repeated root traversal without dropping it. Ancestor CSS changes still trigger subtree inspection. Extended procedural rules yield between rules.
+Admission gate spaces background jobs in each Android isolated JS realm; it cannot preempt one costly DOM call and is not a global budget across extensions/frames. No GeckoView preference or gesture changes.
+Benchmark on a separate QA branch compares 0.9.38 and 0.9.40, not a physical 120Hz device.

@@ -73,7 +73,7 @@ function startCleanup(doc = document, options = {}) {
   // Weak ownership lets discarded DOM nodes be collected, even after long infinite-scroll sessions.
   const hidden = new WeakMap(),
     slots = new Set(),
-    pending = new Set(),
+    pending = new Set(),dirty=new Set(),
     blockedUrls = new Map(),
     labels = new Map();
   let timer,
@@ -84,7 +84,8 @@ function startCleanup(doc = document, options = {}) {
     nagTimer,
     started = Date.now(),
     adTimer = null,
-    lastRecheck = 0,blockedTimer=null;
+    lastRecheck = 0,blockedTimer=null,lastConsent=0,lastSlotSearch=0,lastInterstitial=0;
+  const nextRootScan=new WeakMap();
   const timers = [];
 
   function textOf(n) {
@@ -317,6 +318,7 @@ function startCleanup(doc = document, options = {}) {
     slotTries = 0;
   function findSlotClass() {
     if (slotClass || slotTries > 60) return;
+    if(scrollFriendly&&Date.now()-lastSlotSearch<1500)return;lastSlotSearch=Date.now();
     slotTries++;
     for (const sc of doc.querySelectorAll('script:not([src])')) {
       const t = sc.textContent;
@@ -370,13 +372,18 @@ function startCleanup(doc = document, options = {}) {
     for(const n of labels.keys())if(!n.isConnected)labels.delete(n);
     // Include pending roots in the time budget, not only their descendants.
     // The classification/collapse logic remains unchanged.
-    const clock=()=>w.performance?.now?.()??Date.now(),limit=clock()+(scrollFriendly?6:12);
+    const clock=()=>w.performance?.now?.()??Date.now(),limit=clock()+(scrollFriendly?4:12);
     let work=0;
-    while(pending.size||walkers.length){
+    while(pending.size||dirty.size||walkers.length){
       if(work++>0&&clock()>=limit)break;
-      if(pending.size&&(work%2===1||!walkers.length)){
+      if(dirty.size&&(work%3===1||!pending.size&&!walkers.length)){const n=dirty.values().next().value;dirty.delete(n);if(n.isConnected)inspect(n);}
+      else if(pending.size&&(work%2===1||!walkers.length)){
         const n=pending.values().next().value;pending.delete(n);
-        if(n.isConnected){inspect(n);walkers.push({root:n,walker:doc.createTreeWalker(n,1)});}
+        if(n.isConnected){
+          const wait=(nextRootScan.get(n)||0)-Date.now();
+          if(scrollFriendly&&wait>0){pending.add(n);if(!walkers.length&&!dirty.size)break;}
+          else {inspect(n);walkers.push({root:n,walker:doc.createTreeWalker(n,1)});if(scrollFriendly)nextRootScan.set(n,Date.now()+750);}
+        }
       }else{
         const entry=walkers[0];if(!entry.root.isConnected){walkers.shift();continue;}
         const n=entry.walker.nextNode();if(n)inspect(n);else walkers.shift();
@@ -384,11 +391,15 @@ function startCleanup(doc = document, options = {}) {
     }
     if(scrollFriendly)scheduleBlocked();else retryBlocked();
     if (labels.size) scheduleAd();
-    if (walkers.length||pending.size) timer = later(w, scan, scrollFriendly?32:16);
+    if (walkers.length||pending.size||dirty.size) timer = later(w, scan, scrollFriendly?(walkers.length||dirty.size?32:150):16);
   }
-  function enqueue(n) {
+  function enqueue(n,subtree=true) {
     if (!ads || stopped || !n?.matches) return;
-    pending.add(n);
+    if(!scrollFriendly||subtree){
+      // Coalesce overlapping queued roots; active traversals are not restarted.
+      if(scrollFriendly){for(let p=n.parentElement;p;p=p.parentElement)if(pending.has(p)){dirty.add(n);if(!timer)timer=later(w,scan,90);return;}}
+      pending.add(n);
+    }else dirty.add(n);
     if (!timer) timer = later(w, scan, 90);
   }
 
@@ -485,6 +496,7 @@ function startCleanup(doc = document, options = {}) {
   function consentPass() {
     consentTimer = null;
     if (!cookies || stopped || clicks >= 4 || Date.now() - started > 60000) return;
+    lastConsent=Date.now();
     const want = mode === 'reject' ? REJECT_BUTTON : ACCEPT_BUTTON;
     for (const box of candidates()) {
       if (!visible(box)) continue;
@@ -510,6 +522,8 @@ function startCleanup(doc = document, options = {}) {
   }
   function scheduleConsent(delay = 400) {
     if (!cookies || stopped || consentTimer || clicks>=4 || Date.now()-started>60000) return;
+    // Mutations on a feed must not run a full banner search every 400 ms.
+    if(scrollFriendly)delay=Math.max(delay,1800-(Date.now()-lastConsent));
     consentTimer = scrollFriendly?later(w,consentPass,delay):w.setTimeout(consentPass, delay);
   }
 
@@ -518,6 +532,7 @@ function startCleanup(doc = document, options = {}) {
     interstitialTimer = null;
   function skipInterstitial() {
     if (skipped || !ads || stopped || jsdom || w.top !== w || !doc.body || Date.now() - started > 30000) return;
+    if(scrollFriendly&&Date.now()-lastInterstitial<1800)return;lastInterstitial=Date.now();
     const text = (doc.body.innerText || '').slice(0, 5000);
     if (!INTERSTITIAL.test(text) || !/reklam|advert|anzeige|werbung|sponsor/i.test(text)) return;
     for (const b of doc.querySelectorAll('a[href],button,[role=button],[role=link]')) {
@@ -587,7 +602,7 @@ function startCleanup(doc = document, options = {}) {
 
   let observer;
   const delayedRecheck=()=>{if(scrollFriendly)later(w,recheck,0);else recheck();};
-  const onLoad=()=>{enqueue(doc.body);delayedRecheck();},onShow=()=>enqueue(doc.body),onResourceLoad=e=>e.target?.matches?.('img,iframe')&&labels.size&&scheduleAd();
+  const onLoad=()=>{if(!scrollFriendly)enqueue(doc.body);delayedRecheck();},onShow=()=>enqueue(doc.body),onResourceLoad=e=>e.target?.matches?.('img,iframe')&&labels.size&&scheduleAd();
   function start() {
     if (stopped) return;
     if (ads) {
@@ -606,8 +621,8 @@ function startCleanup(doc = document, options = {}) {
           }
           continue;
         }
-        if (r.addedNodes.length) for (const n of r.addedNodes) enqueue(n.nodeType === 1 ? n : n.parentElement);
-        else enqueue(r.target.nodeType === 1 ? r.target : r.target.parentElement);
+        if (r.addedNodes.length) {for (const n of r.addedNodes) enqueue(n.nodeType === 1 ? n : n.parentElement,n.nodeType===1);if(scrollFriendly)enqueue(r.target,false);}
+        else {const n=r.target.nodeType===1?r.target:r.target.parentElement;enqueue(n,!scrollFriendly||r.type==='attributes'&&['class','id','style','hidden','open'].includes(r.attributeName));if(scrollFriendly&&r.type==='attributes')enqueue(n,false);}
       }
       if (Date.now() - started > 1200) scheduleConsent();
       scheduleNag();
@@ -640,7 +655,7 @@ function startCleanup(doc = document, options = {}) {
     w.clearTimeout(interstitialTimer);
     timers.forEach((t) => w.clearTimeout(t));
     w.removeEventListener('load',onLoad);w.removeEventListener('pageshow',onShow);doc.removeEventListener('load',onResourceLoad,true);doc.removeEventListener('DOMContentLoaded',start);
-    slots.clear();pending.clear();labels.clear();blockedUrls.clear();walkers=[];
+    slots.clear();pending.clear();dirty.clear();labels.clear();blockedUrls.clear();walkers=[];
   };
   stop.collapse = collapse;
   stop.consent = () => scheduleConsent(0);
