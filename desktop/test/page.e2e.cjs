@@ -548,6 +548,15 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await noHorizontalOverflow();
       const toolStyle=await panel.locator('.tools').evaluate(e=>({bg:getComputedStyle(e).backgroundColor,color:getComputedStyle(e).color,active:getComputedStyle(e.querySelector('.loop-tab')).color}));
       assert.match(toolStyle.bg,/^rgba\(15, 17, 20, 0\.82\)$/);assert.equal(toolStyle.color,'rgb(255, 255, 255)');assert.equal(toolStyle.active,'rgb(157, 193, 212)');
+      assert.equal(await panel.locator('.clip-download').isDisabled(),true);
+      assert.equal(await panel.locator('.full-download').isEnabled(),true);
+      assert.equal(await panel.locator('.full-download svg').count(),1);
+      assert.equal(await panel.locator('.clip-download svg').count(),1);
+      const fullBefore=await page.evaluate(()=>window.__saved.length);
+      await panel.locator('.full-download').click();
+      await page.waitForFunction(n=>window.__saved.length===n+1,fullBefore);
+      const full=await page.evaluate(()=>window.__saved.at(-1));assert.ok(full.url&&!full.only&&!full.audio&&!('startMs' in full)&&!('endMs' in full));
+      assert.equal(await page.evaluate(()=>window.__savedClips.length),0);
       await panel.locator('.loop-all').click();
       assert.equal(await page.evaluate(()=>document.getElementById('v').loop),true);
       await panel.locator('.loop-off').click();
@@ -558,6 +567,8 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       assert.equal(await panel.locator('.segment').isVisible(),true);
       await panel.locator('.clip-download').click();
       const clip=await page.evaluate(()=>window.__savedClips[0]);assert.ok(clip&&Math.abs(clip.a-4)<.25&&Math.abs(clip.b-7)<.25&&clip.src);
+      await panel.locator('.full-download').click();await page.waitForFunction(n=>window.__saved.length===n+2,fullBefore);
+      assert.equal(await page.evaluate(()=>window.__savedClips.length),1);assert.equal(await panel.locator('.segment').isVisible(),true);
       await page.evaluate(async()=>{const v=document.getElementById('v');v.currentTime=8;await v.play();});
       await page.waitForFunction(()=>{const v=document.getElementById('v');return v.currentTime>=4&&v.currentTime<7;});
       await panel.locator('.loop-off').click();await page.evaluate(()=>document.getElementById('v').pause());

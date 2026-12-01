@@ -103,7 +103,7 @@ if (web) {
   });
   ipcRenderer.on('myhrome:toast', (_e, text) => player.toast(String(text)));
   // seek bar, speed and the rest over every fullscreen video
-  const fullscreenControls=startFullscreenControls({accent:playerAccent,saveClip:async(v,a,b)=>ipcRenderer.invoke('myhrome:save-clip',await require('./clip-range.cjs').clipRequest(v,a,b,()=>ipcRenderer.invoke('myhrome:manifests'))).catch(unwrap)});
+  const fullscreenControls=startFullscreenControls({accent:playerAccent,saveFull:(v,x,y)=>player.downloadFull(v,x,y),saveClip:async(v,a,b)=>ipcRenderer.invoke('myhrome:save-clip',await require('./clip-range.cjs').clipRequest(v,a,b,()=>ipcRenderer.invoke('myhrome:manifests'))).catch(unwrap)});
   ipcRenderer.on('myhrome:player-theme',(_e,accent)=>fullscreenControls.setAccent(accent));
   // reader view, top document only
   if (window.top === window) {

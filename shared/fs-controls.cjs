@@ -16,6 +16,7 @@ const { createColorControls, validSegment } = require('./fullscreen-adjustments.
 // a click plays or pauses, keys: space or K, arrows 5 s, J and L 10 s, < and > speed, F exits.
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const ICON = {
+  download: 'M11 3h2v10l3.8-3.8 1.4 1.4L12 17l-6.2-6.4 1.4-1.4L11 13V3zM4 17h2v3h12v-3h2v5H4z',
   play: 'M8 5.5v13l11-6.5z',
   pause: 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',
   back: 'M11.5 7V3.5L6 8l5.5 4.5V9a5.5 5.5 0 1 1-5.5 5.5H4A7.5 7.5 0 1 0 11.5 7z',
@@ -76,8 +77,8 @@ svg{width:26px;height:26px;fill:currentColor;filter:drop-shadow(0 1px 2px rgba(0
 .tools{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:var(--panel-bottom,108px);width:min(360px,calc(100% - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right))));max-height:var(--panel-room,0px);display:flex;flex-direction:column;overflow:hidden;padding:0;border:1px solid rgba(255,255,255,.12);border-radius:16px;background:rgba(15,17,20,.82);color:#fff;font:500 13px/1.3 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;box-shadow:0 8px 30px #0005;z-index:2}
 .tools[hidden],.tools [hidden]{display:none!important}.tools .tool-head{display:flex;align-items:center;gap:4px;padding:6px;background:transparent;border-bottom:1px solid rgba(255,255,255,.10);flex:none}.tools .tool-tab{flex:1;min-width:0}.tools .tool-close{width:36px;flex:none}
 .tools .tool-scroll{flex:1 1 auto;min-height:0;min-width:0;max-width:100%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;padding:8px 12px 10px}.tools .loop-body,.tools .picture-body,.tools .color-grid{min-width:0;max-width:100%}.tools .actions{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
-.tools button{box-sizing:border-box;background:transparent;color:#fff;border-radius:18px;min-width:0;max-width:100%;height:auto;min-height:36px;padding:5px 9px;font-size:13px;text-align:center;overflow-wrap:anywhere;white-space:normal}.tools button:hover{background:rgba(255,255,255,.14)}.tools button.on{background:color-mix(in srgb,var(--player-accent,#9dc1d4) 16%,transparent);color:var(--player-accent,#9dc1d4)}.tools button.on:hover{background:color-mix(in srgb,var(--player-accent,#9dc1d4) 24%,transparent)}.tools button:focus-visible,.tools input:focus-visible{outline:2px solid var(--player-accent,#9dc1d4);outline-offset:-2px}.tools button:disabled{opacity:.35;cursor:default;background:transparent}.tools .tool-close{font-size:22px;font-weight:400}.tools .clip-download:not(:disabled){color:var(--player-accent,#9dc1d4);background:color-mix(in srgb,var(--player-accent,#9dc1d4) 12%,transparent)}
-.tools .slider{display:grid;grid-template-columns:minmax(64px,85px) minmax(0,1fr) 42px;align-items:center;gap:6px;min-height:36px}.tools input{box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:0;appearance:none;-webkit-appearance:none;height:24px;background:transparent;accent-color:var(--player-accent,#9dc1d4);cursor:pointer;touch-action:none}.tools input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--player-accent,#9dc1d4) 0%,var(--player-accent,#9dc1d4) var(--range-fill,50%),rgba(255,255,255,.28) var(--range-fill,50%),rgba(255,255,255,.28) 100%)}.tools input::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border:0;border-radius:50%;background:#fff;margin-top:-5px;box-shadow:0 1px 5px #0006}.tools input::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.28)}.tools input::-moz-range-progress{height:4px;border-radius:2px;background:var(--player-accent,#9dc1d4)}.tools input::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#fff;box-shadow:0 1px 5px #0006}.tools output{min-width:0;text-align:right;font-variant-numeric:tabular-nums}.tools .marks{font-variant-numeric:tabular-nums;color:rgba(255,255,255,.72);overflow-wrap:anywhere}.tools .reset,.tools .clip-download{box-sizing:border-box;display:grid;width:100%;max-width:100%;margin-top:8px}
+.tools button{box-sizing:border-box;background:transparent;color:#fff;border-radius:18px;min-width:0;max-width:100%;height:auto;min-height:36px;padding:5px 9px;font-size:13px;text-align:center;overflow-wrap:anywhere;white-space:normal}.tools button:hover{background:rgba(255,255,255,.14)}.tools button.on{background:color-mix(in srgb,var(--player-accent,#9dc1d4) 16%,transparent);color:var(--player-accent,#9dc1d4)}.tools button.on:hover{background:color-mix(in srgb,var(--player-accent,#9dc1d4) 24%,transparent)}.tools button:focus-visible,.tools input:focus-visible{outline:2px solid var(--player-accent,#9dc1d4);outline-offset:-2px}.tools button:disabled{opacity:.35;cursor:default;background:transparent}.tools .tool-close{font-size:22px;font-weight:400}.tools .download-actions button:not(:disabled){color:var(--player-accent,#9dc1d4);background:color-mix(in srgb,var(--player-accent,#9dc1d4) 12%,transparent)}
+.tools .slider{display:grid;grid-template-columns:minmax(64px,85px) minmax(0,1fr) 42px;align-items:center;gap:6px;min-height:36px}.tools input{box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:0;appearance:none;-webkit-appearance:none;height:24px;background:transparent;accent-color:var(--player-accent,#9dc1d4);cursor:pointer;touch-action:none}.tools input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--player-accent,#9dc1d4) 0%,var(--player-accent,#9dc1d4) var(--range-fill,50%),rgba(255,255,255,.28) var(--range-fill,50%),rgba(255,255,255,.28) 100%)}.tools input::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border:0;border-radius:50%;background:#fff;margin-top:-5px;box-shadow:0 1px 5px #0006}.tools input::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.28)}.tools input::-moz-range-progress{height:4px;border-radius:2px;background:var(--player-accent,#9dc1d4)}.tools input::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#fff;box-shadow:0 1px 5px #0006}.tools output{min-width:0;text-align:right;font-variant-numeric:tabular-nums}.tools .marks{font-variant-numeric:tabular-nums;color:rgba(255,255,255,.72);overflow-wrap:anywhere}.tools .reset{box-sizing:border-box;display:grid;width:100%;max-width:100%;margin-top:8px}.tools .download-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:8px;min-width:0}.tools .download-actions button{flex:0 1 76px;min-height:40px;padding:4px 10px}.tools .download-actions button[hidden]{display:none!important}.tools .download-glyph{display:flex;gap:6px;align-items:center;justify-content:center;white-space:nowrap;font-size:10px;font-weight:650;letter-spacing:.25px}.tools .download-glyph svg{width:20px;height:20px;flex:none}
 .root.tools-open .mid{opacity:0;pointer-events:none}
 .speeds{max-height:var(--panel-room,0px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
 @media (orientation:landscape) and (min-width:600px){.tools{width:min(560px,calc(100% - 24px))}.tools .color-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.tools .slider{grid-template-columns:minmax(56px,72px) minmax(0,1fr) 38px;min-height:34px}.tools .reset{margin-top:4px}.tools .actions{margin-bottom:4px}.tools .tool-scroll{padding:6px 10px}.tools .tool-head{padding:4px}}
@@ -338,14 +339,22 @@ function startFullscreenControls(opts = {}) {
     const markB=btn(tr('Ustaw B'),tr('Ustaw punkt B'),()=>{if(validSegment(pointA,video.currentTime,video.duration)){pointB=video.currentTime;setLoop('ab');video.currentTime=pointA;}},'mark-b');
     const marks=el('div','marks');
     const clipStatus=el('div','marks');clipStatus.setAttribute('aria-live','polite');clipStatus.hidden=true;
-    let clipBusy=false;
-    const saveClip=btn(tr('Pobierz fragment A–B'),tr('Pobierz fragment A–B'),async()=>{
-      if(clipBusy||!opts.saveClip||!validSegment(pointA,pointB,video.duration)||video.mediaKeys)return;
+    let clipBusy=false,fullBusy=false;
+    const downloadGlyph=label=>el('span','download-glyph',svg('download'),el('span','',label));
+    const saveClip=btn(downloadGlyph('A–B'),tr('Pobierz fragment A–B'),async()=>{
+      if(clipBusy||fullBusy||!opts.saveClip||!validSegment(pointA,pointB,video.duration)||video.mediaKeys)return;
       const a=pointA,b=pointB;clipBusy=true;clipStatus.hidden=false;clipStatus.textContent=tr('Przygotowanie');updateTools();
       try{const msg=await opts.saveClip(video,a,b);clipStatus.textContent=msg||tr('Wybierz materiał');}
       catch(e){clipStatus.textContent=tr('Nie udało się przygotować fragmentu A–B.');}
       finally{clipBusy=false;updateTools();}
     },'clip-download');saveClip.hidden=!opts.saveClip;
+    const saveFull=btn(downloadGlyph('FULL'),tr('Pobierz cały film'),async()=>{
+      if(fullBusy||clipBusy||!opts.saveFull||video.mediaKeys)return;
+      const r=saveFull.getBoundingClientRect();fullBusy=true;clipStatus.hidden=false;clipStatus.textContent=tr('Przygotowanie');updateTools();
+      try{const msg=await opts.saveFull(video,r.left,r.top);clipStatus.textContent=typeof msg==='string'?msg:'';clipStatus.hidden=!clipStatus.textContent;}
+      catch(e){clipStatus.textContent=e?.message||tr('Nie udało się pobrać pliku');}
+      finally{fullBusy=false;updateTools();}
+    },'full-download');saveFull.hidden=!opts.saveFull;
     const flipBtn=btn(tr('Odbicie poziome'),tr('Odbicie poziome'),()=>{flipped=!flipped;geometry();},'flip');
     const sliders=[];
     for(const [key,label,min,max,def,unit] of [['brightness','Jasność',0,200,100,'%'],['contrast','Kontrast',0,200,100,'%'],['saturate','Nasycenie',0,200,100,'%'],['hue','Odcień',-180,180,0,'°']]){
@@ -355,7 +364,7 @@ function startFullscreenControls(opts = {}) {
       sliders.push({input,out,def,unit,rangeFill});
     }
     const reset=btn(tr('Reset obrazu'),tr('Reset obrazu'),()=>{angle=0;flipped=false;geometry();colors.reset();for(const x of sliders){x.input.value=x.def;x.rangeFill();x.out.textContent=x.def+x.unit;}updateTools();},'reset');
-    loopBody.append(el('div','actions',loopOff,loopAll,markA,markB),marks,saveClip,clipStatus);
+    loopBody.append(el('div','actions',loopOff,loopAll,markA,markB),marks,el('div','download-actions',saveClip,saveFull),clipStatus);
     const colorGrid=el('div','color-grid');
     for(let i=0;i<sliders.length;i++){const x=sliders[i];colorGrid.append(el('label','slider',tr(['Jasność','Kontrast','Nasycenie','Odcień'][i]),x.input,x.out));}
     pictureBody.append(el('div','actions',flipBtn),colorGrid,reset);
@@ -375,7 +384,7 @@ function startFullscreenControls(opts = {}) {
     }
     function updateTools(){
       const finite=Number.isFinite(video.duration)&&video.duration>0;
-      saveClip.disabled=clipBusy||!!video.mediaKeys||!validSegment(pointA,pointB,video.duration);loopAll.disabled=!finite;markA.disabled=!finite;markB.disabled=!finite||!validSegment(pointA,video.currentTime,video.duration);
+      saveClip.disabled=clipBusy||fullBusy||!!video.mediaKeys||!validSegment(pointA,pointB,video.duration);saveFull.disabled=clipBusy||fullBusy||!!video.mediaKeys;loopAll.disabled=!finite;markA.disabled=!finite;markB.disabled=!finite||!validSegment(pointA,video.currentTime,video.duration);
       loopOff.classList.toggle('on',loopMode==='off');loopAll.classList.toggle('on',loopMode==='all');markA.classList.toggle('on',pointA!==null);markB.classList.toggle('on',loopMode==='ab');
       marks.textContent='A '+(pointA===null?'—':clock(pointA))+' · B '+(pointB===null?'—':clock(pointB));
       segment.hidden=loopMode!=='ab'||!validSegment(pointA,pointB,video.duration);

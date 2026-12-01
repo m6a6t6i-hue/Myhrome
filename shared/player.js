@@ -317,7 +317,7 @@ function installPlayer(host) {
   });
   addEventListener('blur', close);
   document.addEventListener('fullscreenchange', close);
-  return { toast };
+  return { toast, downloadFull:(v,x,y)=>download(v,false,x,y) };
 }
 
 if (typeof module !== 'undefined') module.exports = { installPlayer };

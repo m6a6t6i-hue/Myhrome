@@ -6,7 +6,7 @@ import { startReader } from '../../../shared/reader.cjs';
 import { startLogins } from '../../../shared/logins.cjs';
 import { startFullscreenControls } from '../../../shared/fs-controls.cjs';
 window.__savedClips=[];
-startFullscreenControls({ openShadow: true, fitVideo: window.__fitFullscreenVideo === true,saveClip:async(v,a,b)=>{window.__savedClips.push({a,b,src:v.currentSrc});return 'ok';} });
+startFullscreenControls({ openShadow: true, fitVideo: window.__fitFullscreenVideo === true,saveFull:(v,x,y)=>window.__player.downloadFull(v,x,y),saveClip:async(v,a,b)=>{window.__savedClips.push({a,b,src:v.currentSrc});return 'ok';} });
 const blocked = [];
 window.__myhromeBlocked = (urls) => blocked.forEach((fn) => fn(urls));
 window.__saved = [];
