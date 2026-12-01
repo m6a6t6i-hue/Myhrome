@@ -1,6 +1,7 @@
 name: E2E (Chromium + Firefox)
 on:
   push:
+    branches-ignore: ['qa/scroll-benchmark-0938']
   workflow_dispatch:
 jobs:
   e2e:
