@@ -1,0 +1,2 @@
+# Android scroll A/B
+Exact 0.9.38 and 0.9.40 source builds, same emulator, default protection enabled. 18 runs (three repeats per browser and scenario), alternating browser order, fresh profiles, same local feed plus a root class-change stress scenario. Page rAF intervals are JS scheduling proxies, not actual rendered frame timing; prior Perfetto recording failed. gfxinfo and raw samples retained. No production changes on QA branch.
