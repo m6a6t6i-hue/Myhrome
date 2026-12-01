@@ -6,6 +6,7 @@ const { startConsent } = require('./consent.cjs');
 const { startVideoGuard } = require('./video-guard.cjs');
 const { startVeil } = require('./page-veil.cjs');
 const { later } = require('./calm.cjs');
+const {collectBatch,commitBatch}=require('./cosmetic-batch.cjs');
 
 // host: {
 //   status() -> Promise<{ads, cookies, consentMode} | null>
@@ -26,7 +27,7 @@ function startContent(host) {
     initial = true,
     observer = null,
     scanning = false,
-    rescan = false;
+    rescan = false,failures=0;
   const early = [];
   const seen = { classes: new Set(), ids: new Set(), hrefs: new Set() };
 
@@ -43,7 +44,7 @@ function startContent(host) {
   host.onBlocked?.((urls) => {
     if(stopped)return;
     if (cleanup) cleanup.collapse(urls);
-    else early.push(...urls);
+    else {for(const u of urls){if(early.length>=2000)break;early.push(u);}}
   });
 
   async function apply(result) {
@@ -58,30 +59,14 @@ function startContent(host) {
     if(scanning){rescan=true;return;}
     scanning=true;
     try {
-    const lists = { classes: [], ids: [], hrefs: [] };
-    let budget = 900;
-    for (const e of document.querySelectorAll('[class],[id],a[href]')) {
-      if (budget <= 0) break;
-      const pairs = [
-        ['classes', e.classList ? [...e.classList] : []],
-        ['ids', [e.id]],
-        ['hrefs', [e.getAttribute('href')]],
-      ];
-      for (const [key, values] of pairs)
-        for (const value of values)
-          if (value && value.length < 256 && !seen[key].has(value)) {
-            seen[key].add(value);
-            lists[key].push(value);
-            budget--;
-          }
-    }
+    const {lists,more}=collectBatch(document.querySelectorAll('[class],[id],a[href]'),seen);
     if (!initial && !lists.classes.length && !lists.ids.length && !lists.hrefs.length) {if(document.body){firstCosmetics=true;prepared();}return;}
     try {
       const result=await host.cosmetics({initial,...lists});
-      if(!stopped)await apply(result);
-    } catch {}
-    initial = false;
-    if(document.body){firstCosmetics=true;prepared();}
+      if(!result)throw Error('No cosmetic response');
+      if(!stopped){await apply(result);commitBatch(seen,lists);initial=false;failures=0;if(more)rescan=true;}
+      if(document.body){firstCosmetics=true;prepared();}
+    } catch {if(++failures<3&&!stopped)rescan=true;}
     }finally{scanning=false;if(rescan&&!stopped){rescan=false;schedule();}}
   }
   const schedule = () => {
@@ -102,7 +87,7 @@ function startContent(host) {
     if (!status.ads && !status.cookies) return;
     scanDom();
     observer = new MutationObserver(schedule);
-    observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
+    observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id', 'href'] });
     const begin = () => {
       if (stopped) return;
       cleanup = startCleanup(document, { ...status, onActivity: veil.poke });

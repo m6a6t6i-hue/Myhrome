@@ -51,7 +51,7 @@ public final class DownloadService extends Service {
     static boolean enqueueOwned(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant,Runnable finished,boolean keepFailure,boolean retryable){
         return enqueueOwned(context,url,referer,name,kind,mode,response,variant,finished,keepFailure,retryable,-1,-1);
     }
-    static boolean validClip(long a,long b){return a>=0&&b<=86400000&&b-a>=250;}
+    static boolean validClip(long a,long b){return a>=0&&b>=a&&b<=86400000&&b-a>=250;}
     static boolean enqueueOwned(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant,Runnable finished,boolean keepFailure,boolean retryable,long clipStart,long clipEnd){
         if((clipStart!=-1||clipEnd!=-1)&&!validClip(clipStart,clipEnd)){close(response);if(finished!=null)finished.run();return false;}
         if(!MediaRules.http(url)){close(response);if(finished!=null)finished.run();return false;}
@@ -211,7 +211,7 @@ public final class DownloadService extends Service {
             if((audioOnly?!audio:!video)||expectedAudio&&!audio||e.getSampleTrackIndex()<0)throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
         }finally{e.release();}
         if(duration<=0){MediaMetadataRetriever r=new MediaMetadataRetriever();try{r.setDataSource(out.getPath());String ms=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(ms!=null)duration=Long.parseLong(ms)*1000;}finally{r.release();}}
-        if(!MediaTimeline.durationMatches(expectedDuration,duration))throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
+        if(validClip(task.clipStart,task.clipEnd)?duration<=0||Math.abs(expectedDuration-duration)>Math.max(200000L,expectedDuration/50):!MediaTimeline.durationMatches(expectedDuration,duration))throw new IOException(L.t("Nieprawidłowa długość lub liczba klatek w pliku."));
     }
     private void fetchAll(Task task,LinkedHashMap<String,String> files,File dir)throws Exception{
         startTransfer(task,true,-1,files.size());update(task,L.t("Pobieranie strumienia · ")+"0%");

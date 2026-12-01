@@ -10,13 +10,13 @@ function pageGuard(playerRoots = PLAYER_ROOTS) {
   Object.defineProperty(window, '__myhromeGuard', { value: true });
   const clickable = 'a[href],button,[role=button],[role=link],[role=menuitem],[role=tab],input,select,label,summary,area';
   let last = null,
-    lastTime = 0;
+    lastTime = 0, openedForGesture=false;
   addEventListener(
     'pointerdown',
     (e) => {
       if (!e.isTrusted) return;
       last = e.composedPath()[0];
-      lastTime = Date.now();
+      lastTime = Date.now();openedForGesture=false;
     },
     true,
   );
@@ -25,15 +25,15 @@ function pageGuard(playerRoots = PLAYER_ROOTS) {
     (e) => {
       if (!e.isTrusted || (e.key !== 'Enter' && e.key !== ' ')) return;
       last = document.activeElement;
-      lastTime = Date.now();
+      lastTime = Date.now();openedForGesture=false;
     },
     true,
   );
   function sameSite(url) {
     try {
-      const a = new URL(url, location.href).hostname.split('.').slice(-2).join('.');
-      const b = location.hostname.split('.').slice(-2).join('.');
-      return a === b;
+      const a = new URL(url, location.href).hostname;
+      const b = location.hostname;
+      return a === b || a.endsWith('.'+b) || b.endsWith('.'+a);
     } catch {
       return false;
     }
@@ -45,7 +45,7 @@ function pageGuard(playerRoots = PLAYER_ROOTS) {
     const hit = el.closest(clickable);
     if (!hit) return false;
     const s = getComputedStyle(hit);
-    return s.visibility !== 'hidden' && Number(s.opacity) > 0.05;
+    return s.visibility !== 'hidden' && Number(s.opacity) > 0.05 ? hit : null;
   }
   // A tap on a video (reported by the isolated world, video-guard.cjs) arms a short window in which the page
   // may not open windows or follow off-site links it clicks itself. Click-jacking layers on players do exactly that.
@@ -92,7 +92,15 @@ function pageGuard(playerRoots = PLAYER_ROOTS) {
       const active = navigator.userActivation ? navigator.userActivation.isActive : true;
       const url = args[0] == null ? '' : String(args[0]);
       if (!active) return null;
-      if (url && !sameSite(url) && !realTarget()) return null;
+      if (!url || !sameSite(url)) {
+        const hit=realTarget();
+        if(!hit||openedForGesture){refused();return null;}
+        // An external URL opened by a clicked link must be that link's destination.
+        // Genuine buttons can still start a sign-in or payment window.
+        const link=hit.closest('a[href],area[href]');
+        if(link&&url){try{const expected=new URL(link.href,location.href),requested=new URL(url,location.href);if(expected.origin!==requested.origin||expected.pathname!==requested.pathname){refused();return null;}}catch{refused();return null;}}
+        openedForGesture=true;
+      }
       return Reflect.apply(target, self, args);
     },
   });
