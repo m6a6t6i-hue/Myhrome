@@ -1,7 +1,7 @@
 // Android media add-on, page part. Bundled to android/app/src/main/assets/media-bridge/media.js.
 // Native messages to MainActivity stay as before: save-player, capture, media.
 import { installPlayer } from './player.js';
-import { later,configureBackground,setExternalTouch,interactionDelay } from './calm.cjs';
+import { later,configureBackground,setExternalTouch,interactionDelay } from './media-calm.cjs';
 import { createMediaIndex } from './media-index.cjs';
 import { startReader } from './reader.cjs';
 import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';

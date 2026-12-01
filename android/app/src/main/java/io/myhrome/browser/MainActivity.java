@@ -94,7 +94,26 @@ public class MainActivity extends Activity {
     boolean batterySaver(){return prefs!=null&&prefs.getBoolean("batterySaver",false);}
     boolean reduceEffects(){return lowMotion||batterySaver();}
     // Leave display mode selection to Android, including video frame-rate matching.
-    void systemRefresh(){try{WindowManager.LayoutParams lp=getWindow().getAttributes();if(lp.preferredDisplayModeId!=0||lp.preferredRefreshRate!=0){lp.preferredDisplayModeId=0;lp.preferredRefreshRate=0;getWindow().setAttributes(lp);}}catch(Exception ignored){}}
+    Display refreshDisplay(){return Build.VERSION.SDK_INT>=30?getDisplay():getWindowManager().getDefaultDisplay();}
+    int[] refreshRates(){
+        try{Display d=refreshDisplay();if(d!=null){Display.Mode current=d.getMode();TreeSet<Integer> rates=new TreeSet<>();
+            for(Display.Mode m:d.getSupportedModes())if(m.getPhysicalWidth()==current.getPhysicalWidth()&&m.getPhysicalHeight()==current.getPhysicalHeight()&&m.getRefreshRate()>0)rates.add(Math.round(m.getRefreshRate()));
+            int[] result=new int[rates.size()+1];int i=1;for(int rate:rates)result[i++]=rate;return result;
+        }}catch(Exception ignored){}return new int[]{0};
+    }
+    void systemRefresh(){try{
+        WindowManager.LayoutParams lp=getWindow().getAttributes();int mode=0;
+        int wanted=prefs==null?0:prefs.getInt("displayRefreshHz",0);
+        Display d=refreshDisplay();
+        if(wanted>0&&d!=null){Display.Mode current=d.getMode();float best=Float.MAX_VALUE;
+            for(Display.Mode m:d.getSupportedModes()){
+                if(m.getPhysicalWidth()!=current.getPhysicalWidth()||m.getPhysicalHeight()!=current.getPhysicalHeight()||Math.round(m.getRefreshRate())!=wanted)continue;
+                float error=Math.abs(m.getRefreshRate()-wanted);
+                if(error<best||(error==best&&m.getModeId()==current.getModeId())){best=error;mode=m.getModeId();}
+            }
+        }
+        if(lp.preferredDisplayModeId!=mode||lp.preferredRefreshRate!=0){lp.preferredDisplayModeId=mode;lp.preferredRefreshRate=0;getWindow().setAttributes(lp);}
+    }catch(Exception ignored){}}
     void scheduleAutoSync(){main.removeCallbacks(autoTick);if(updateResumed&&!isDestroyed())main.postDelayed(autoTick,120000);}
 
     // --- app lock: fingerprint, face or the screen lock PIN; passwords always, the whole browser when chosen ---
@@ -375,6 +394,10 @@ public class MainActivity extends Activity {
         switchRow(look,L.t("Animacje"),null,!lowMotion,on->{if(on==lowMotion)toggleEffects();});
         switchRow(look,L.t("Wibracje przy dotknięciu"),null,prefs.getBoolean("haptics",true),on->prefs.edit().putBoolean("haptics",on).apply());
         LinearLayout perf=section(list,L.t("Wydajność"));switchRow(perf,L.t("Oszczędzanie pamięci"),L.t("Usuwa nieużywane podglądy, nie zamyka stron"),prefs.getBoolean("memorySaver",true),on->{prefs.edit().putBoolean("memorySaver",on).apply();trimPreviews(false);});switchRow(perf,L.t("Oszczędzanie energii"),L.t("Ogranicza efekty interfejsu, nie odtwarzanie stron"),batterySaver(),on->{prefs.edit().putBoolean("batterySaver",on).apply();systemRefresh();if(home instanceof FrameLayout&&((FrameLayout)home).getChildCount()>0)((FrameLayout)home).getChildAt(0).invalidate();});
+        int[] refreshOptions=refreshRates();String[] refreshLabels=new String[refreshOptions.length];int refreshSelected=0;
+        int requestedRefresh=prefs.getInt("displayRefreshHz",0);
+        for(int i=0;i<refreshOptions.length;i++){refreshLabels[i]=refreshOptions[i]==0?L.t("Jak w systemie"):refreshOptions[i]+" Hz";if(refreshOptions[i]==requestedRefresh)refreshSelected=i;}
+        choiceRow(perf,L.t("Częstotliwość odświeżania"),refreshLabels,refreshSelected,i->{prefs.edit().putInt("displayRefreshHz",refreshOptions[i]).apply();systemRefresh();again.run();});
         LinearLayout downloads=section(list,L.t("Pobieranie"));valueRow(downloads,L.t("Katalogi pobierania"),L.t("Reguły zapisu plików"),"›",this::showDownloadRules);
         LinearLayout search=section(list,L.t("Wyszukiwanie"));
         choiceRow(search,L.t("Wyszukiwarka"),ENGINES,engine(),i->{prefs.edit().putInt("searchEngine",i).apply();applyBrowsingPrefs();again.run();});
@@ -1149,7 +1172,7 @@ public class MainActivity extends Activity {
         new Thread(()->{long size=dirSize(new File(getApplicationInfo().dataDir));main.post(()->diskV.setText(mb(size)));}).start();
         Runnable[] tick=new Runnable[1];tick[0]=()->{if(!dialog.isShowing())return;
             int priv=0;for(Tab t:tabs)if(t.priv)priv++;tabsV.setText(tabs.size()+(priv>0?" (prywatne: "+priv+")":""));
-            long wall=SystemClock.elapsedRealtime(),cpu=android.os.Process.getElapsedCpuTime(),dt=wall-lastWall[0];double cpuPercent=dt>=500?100.0*Math.max(0,cpu-lastCpu[0])/dt:-1;if(dt>=500){lastWall[0]=wall;lastCpu[0]=cpu;}cpuV.setText(cpuPercent<0?"—":String.format(Locale.US,"%.1f%%",cpuPercent));uiV.setText(perfTime(perfUi));shieldV.setText(perfTime(perfShield));pageV.setText(perfTime(perfPage));int deferredCount=0;for(Tab t:tabs)if(t.deferredRestore)deferredCount++;final int tabCount=tabs.size(),privateCount=priv,deferred=deferredCount;final long previews=previewBytes(),released=previewReleasedBytes;final boolean saver=prefs.getBoolean("memorySaver",true),energy=batterySaver();final float refresh=getDisplay()==null?0:getDisplay().getRefreshRate();final long ui=perfUi,shield=perfShield,page=perfPage;if(!memorySampleRunning){memorySampleRunning=true;new Thread(()->{long[] sample;try{sample=appMemory();}catch(Exception e){sample=new long[]{0,0,1};}final long[] app=sample;main.post(()->{memorySampleRunning=false;if(!dialog.isShowing()||isDestroyed())return;String method=app[2]==1?"PSS (UI)":"RSS";memV.setText(app[0]>0?mb(app[0])+" · "+method+" · "+app[1]:L.t("niedostępne"));try{report[0]=new JSONObject().put("version",installedVersion()).put("platform","android").put("tabs",tabCount).put("privateTabs",privateCount).put("deferredTabs",deferred).put("previewBytes",previews).put("previewReleasedBytes",released).put("memorySaver",saver).put("batterySaver",energy).put("displayRefreshHz",refresh>0?refresh:JSONObject.NULL).put("memoryBytes",app[0]).put("memoryMethod",method).put("visibleProcesses",app[1]).put("uiProcessCpuPercent",cpuPercent<0?JSONObject.NULL:cpuPercent).put("uiReadyMs",ui<0?JSONObject.NULL:ui).put("shieldReadyMs",shield<0?JSONObject.NULL:shield).put("firstPagePaintMs",page<0?JSONObject.NULL:page);}catch(Exception ignored){}});}).start();}
+            long wall=SystemClock.elapsedRealtime(),cpu=android.os.Process.getElapsedCpuTime(),dt=wall-lastWall[0];double cpuPercent=dt>=500?100.0*Math.max(0,cpu-lastCpu[0])/dt:-1;if(dt>=500){lastWall[0]=wall;lastCpu[0]=cpu;}cpuV.setText(cpuPercent<0?"—":String.format(Locale.US,"%.1f%%",cpuPercent));uiV.setText(perfTime(perfUi));shieldV.setText(perfTime(perfShield));pageV.setText(perfTime(perfPage));int deferredCount=0;for(Tab t:tabs)if(t.deferredRestore)deferredCount++;final int tabCount=tabs.size(),privateCount=priv,deferred=deferredCount;final long previews=previewBytes(),released=previewReleasedBytes;final boolean saver=prefs.getBoolean("memorySaver",true),energy=batterySaver();final float refresh=getDisplay()==null?0:getDisplay().getRefreshRate();final long ui=perfUi,shield=perfShield,page=perfPage;if(!memorySampleRunning){memorySampleRunning=true;new Thread(()->{long[] sample;try{sample=appMemory();}catch(Exception e){sample=new long[]{0,0,1};}final long[] app=sample;main.post(()->{memorySampleRunning=false;if(!dialog.isShowing()||isDestroyed())return;String method=app[2]==1?"PSS (UI)":"RSS";memV.setText(app[0]>0?mb(app[0])+" · "+method+" · "+app[1]:L.t("niedostępne"));try{report[0]=new JSONObject().put("version",installedVersion()).put("platform","android").put("tabs",tabCount).put("privateTabs",privateCount).put("deferredTabs",deferred).put("previewBytes",previews).put("previewReleasedBytes",released).put("memorySaver",saver).put("batterySaver",energy).put("displayRefreshHz",refresh>0?refresh:JSONObject.NULL).put("requestedRefreshHz",prefs.getInt("displayRefreshHz",0)).put("memoryBytes",app[0]).put("memoryMethod",method).put("visibleProcesses",app[1]).put("uiProcessCpuPercent",cpuPercent<0?JSONObject.NULL:cpuPercent).put("uiReadyMs",ui<0?JSONObject.NULL:ui).put("shieldReadyMs",shield<0?JSONObject.NULL:shield).put("firstPagePaintMs",page<0?JSONObject.NULL:page);}catch(Exception ignored){}});}).start();}
             Runtime rt=Runtime.getRuntime();heapV.setText(mb(rt.totalMemory()-rt.freeMemory())+L.t(" z ")+mb(rt.maxMemory()));
             ActivityManager.MemoryInfo mi=new ActivityManager.MemoryInfo();((ActivityManager)getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);devV.setText("wolne "+mb(mi.availMem)+L.t(" z ")+mb(mi.totalMem));
             long up=(SystemClock.elapsedRealtime()-android.os.Process.getStartElapsedRealtime())/1000;upV.setText(up>=3600?(up/3600)+" h "+(up%3600/60)+" min":up>=60?(up/60)+" min "+(up%60)+" s":up+" s");

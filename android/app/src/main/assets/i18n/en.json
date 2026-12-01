@@ -743,4 +743,6 @@
   "Nieudane": "Failed"
 ,
   "Oczekiwanie na zapis strumienia": "Waiting to save stream"
+,
+  "Częstotliwość odświeżania": "Refresh rate"
 }

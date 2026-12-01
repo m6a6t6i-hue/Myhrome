@@ -87,8 +87,6 @@ function startCleanup(doc = document, options = {}) {
     lastRecheck = 0,blockedTimer=null,lastConsent=0,lastSlotSearch=0,lastInterstitial=0;
   const nextRootScan=new WeakMap();
   const timers = [];
-  const consentWindow=scrollFriendly?6500:60000;
-  let lastPrune=0;
 
   function textOf(n) {
     return (n.textContent || '').replace(/\s+/g, ' ').trim();
@@ -370,21 +368,21 @@ function startCleanup(doc = document, options = {}) {
     timer = null;
     if (stopped) return;
     if (ads) findSlotClass();
-    if(!scrollFriendly||Date.now()-lastPrune>=1000){lastPrune=Date.now();for(const n of slots)if(!n.isConnected)slots.delete(n);for(const n of labels.keys())if(!n.isConnected)labels.delete(n);}
+    for(const n of slots)if(!n.isConnected)slots.delete(n);
+    for(const n of labels.keys())if(!n.isConnected)labels.delete(n);
     // Include pending roots in the time budget, not only their descendants.
     // The classification/collapse logic remains unchanged.
-    const clock=()=>w.performance?.now?.()??Date.now(),limit=clock()+(scrollFriendly?2:12);
+    const clock=()=>w.performance?.now?.()??Date.now(),limit=clock()+(scrollFriendly?4:12);
     let work=0;
     while(pending.size||dirty.size||walkers.length){
-      if(work++>0&&(clock()>=limit||scrollFriendly&&work>48))break;
+      if(work++>0&&clock()>=limit)break;
       if(dirty.size&&(work%3===1||!pending.size&&!walkers.length)){const n=dirty.values().next().value;dirty.delete(n);if(n.isConnected)inspect(n);}
       else if(pending.size&&(work%2===1||!walkers.length)){
         const n=pending.values().next().value;pending.delete(n);
         if(n.isConnected){
-          if(scrollFriendly){let covered=false;for(let p=n.parentElement;p;p=p.parentElement)if(pending.has(p)){covered=true;break;}if(covered){dirty.add(n);continue;}}
           const wait=(nextRootScan.get(n)||0)-Date.now();
           if(scrollFriendly&&(wait>0||walkers.some(entry=>entry.root===n))){pending.add(n);if(!walkers.length&&!dirty.size)break;}
-          else {inspect(n);walkers.push({root:n,walker:doc.createTreeWalker(n,1)});if(scrollFriendly)nextRootScan.set(n,Date.now()+1500);}
+          else {inspect(n);walkers.push({root:n,walker:doc.createTreeWalker(n,1)});if(scrollFriendly)nextRootScan.set(n,Date.now()+750);}
         }
       }else{
         const entry=walkers[0];if(!entry.root.isConnected){walkers.shift();continue;}
@@ -400,7 +398,7 @@ function startCleanup(doc = document, options = {}) {
     if(!scrollFriendly||subtree){
       // Coalesce overlapping queued roots; active traversals are not restarted.
       if(scrollFriendly){for(let p=n.parentElement;p;p=p.parentElement)if(pending.has(p)){dirty.add(n);if(!timer)timer=later(w,scan,90);return;}
-        /* Descendant roots are coalesced when consumed, not in every mutation callback. */}
+        for(const root of pending)if(root!==n&&n.contains(root))pending.delete(root);}
       pending.add(n);
     }else dirty.add(n);
     if (!timer) timer = later(w, scan, 90);
@@ -498,7 +496,7 @@ function startCleanup(doc = document, options = {}) {
   }
   function consentPass() {
     consentTimer = null;
-    if (!cookies || stopped || clicks >= 4 || Date.now() - started > consentWindow) return;
+    if (!cookies || stopped || clicks >= 4 || Date.now() - started > 60000) return;
     lastConsent=Date.now();
     const want = mode === 'reject' ? REJECT_BUTTON : ACCEPT_BUTTON;
     for (const box of candidates()) {
@@ -524,10 +522,9 @@ function startCleanup(doc = document, options = {}) {
     }
   }
   function scheduleConsent(delay = 400) {
-    if (!cookies || stopped || consentTimer || clicks>=4 || Date.now()-started>consentWindow) return;
+    if (!cookies || stopped || consentTimer || clicks>=4 || Date.now()-started>60000) return;
     // Mutations on a feed must not run a full banner search every 400 ms.
-    if(scrollFriendly)delay=Math.max(delay,1500-(Date.now()-lastConsent));
-    if(scrollFriendly&&Date.now()-started+delay>consentWindow)return;
+    if(scrollFriendly)delay=Math.max(delay,1800-(Date.now()-lastConsent));
     consentTimer = scrollFriendly?later(w,consentPass,delay):w.setTimeout(consentPass, delay);
   }
 
@@ -611,9 +608,9 @@ function startCleanup(doc = document, options = {}) {
     if (stopped) return;
     if (ads) {
       pending.add(doc.body);
-      if(scrollFriendly)timer=later(w,scan,0);else scan();
+      scan();
     }
-    if(scrollFriendly){for(const t of [0,1800,4000])timers.push(w.setTimeout(()=>scheduleConsent(0),t));}else scheduleConsent(cookies ? 1500 : 0);
+    scheduleConsent(cookies ? 1500 : 0);
     observer = new w.MutationObserver((rs) => {
       for (const r of rs) {
         if (r.type === 'attributes' && (r.attributeName === HIDDEN_ATTR || (r.attributeName === 'style' && hidden.has(r.target)))) {
@@ -628,7 +625,7 @@ function startCleanup(doc = document, options = {}) {
         if (r.addedNodes.length) {for (const n of r.addedNodes) enqueue(n.nodeType === 1 ? n : n.parentElement,n.nodeType===1);if(scrollFriendly)enqueue(r.target,false);}
         else {const n=r.target.nodeType===1?r.target:r.target.parentElement;enqueue(n,!scrollFriendly||r.type==='attributes'&&['class','id','style','hidden','open'].includes(r.attributeName));if(scrollFriendly&&r.type==='attributes')enqueue(n,false);}
       }
-      if (!scrollFriendly && Date.now() - started > 1200) scheduleConsent();
+      if (Date.now() - started > 1200) scheduleConsent();
       scheduleNag();
       if (!skipped && Date.now() - started < 30000 && !interstitialTimer) interstitialTimer = later(w, () => ((interstitialTimer = null), skipInterstitial()), 0);
     });

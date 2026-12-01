@@ -60,8 +60,8 @@ function startContent(host) {
     if(scanning){rescan=true;return;}
     scanning=true;
     try {
-    if(!chunk.length)chunk=host.scrollFriendly===true?queue.take(80,()=>performance.now(),2):queue.take();
-    const {lists,more}=collectBatch(chunk.filter(e=>e.isConnected),seen,host.scrollFriendly===true?180:900);
+    if(!chunk.length)chunk=queue.take();
+    const {lists,more}=collectBatch(chunk.filter(e=>e.isConnected),seen);
     if (!initial && !lists.classes.length && !lists.ids.length && !lists.hrefs.length) {chunk=[];if(queue.pending())rescan=true;if(document.body){firstCosmetics=true;prepared();}return;}
     try {
       const result=await host.cosmetics({initial,...lists});
@@ -85,11 +85,11 @@ function startContent(host) {
       videoGuard = () => {};
     }
     if (!status || stopped) return;
-    if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: async (url,mainFrame)=>{const response=await host.consentInit(url,mainFrame);if(response&&host.scrollFriendly===true)response.config={...response.config,enablePopupMutationObserver:false,detectRetries:5};return response;}, evaluate: (code, id) => (veil.poke(), host.evaluate(code, id)) });
+    if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: (code, id) => (veil.poke(), host.evaluate(code, id)) });
     if (!status.ads && !status.cookies) return;
     observer=new MutationObserver(records=>{queue.mutate(records);if(queue.pending())schedule();});
     observer.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['class','id','href']});
-    queue.seed(document.documentElement);if(host.scrollFriendly===true)schedule();else scanDom();
+    queue.seed(document.documentElement);scanDom();
     const begin = () => {
       if (stopped) return;
       cleanup = startCleanup(document, { ...status, scrollFriendly:host.scrollFriendly===true, onActivity: veil.poke });
