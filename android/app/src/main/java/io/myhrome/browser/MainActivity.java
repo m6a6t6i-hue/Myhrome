@@ -972,7 +972,7 @@ public class MainActivity extends Activity {
             if(!fids.equals(failedIds)){failedIds.clear();failedIds.addAll(fids);failed.removeAllViews();
                 if(!failures.isEmpty()){TextView heading=label(L.t("Nieudane"),13,MUTED);heading.setPadding(dp(4),dp(12),0,dp(4));failed.addView(heading);}
                 for(DownloadService.FailedDownload f:failures){LinearLayout item=vertical();item.setPadding(dp(4),dp(10),dp(4),dp(8));TextView name=label(f.name,15,TEXT);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);item.addView(name);
-                    item.addView(label(L.t("Nie udało się pobrać pliku"),12,MUTED));LinearLayout actions=horizontal();
+                    item.addView(label(f.error==null?L.t("Nie udało się pobrać pliku"):f.error,12,MUTED));LinearLayout actions=horizontal();
                     if(f.retryable()){TextView retry=action(L.t("Ponów"),L.t("Ponów"),()->DownloadService.retry(MainActivity.this,f.id));retry.setTextColor(ACCENT);actions.addView(retry);}
                     TextView forget=action(L.t("Usuń z listy"),L.t("Usuń z listy"),()->DownloadService.forgetFailed(f.id));actions.addView(forget);item.addView(actions);failed.addView(item);}
             }

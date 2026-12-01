@@ -9,22 +9,24 @@ import androidx.media3.transformer.*;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
+import org.mozilla.geckoview.GeckoWebExecutor;
 final class StreamExport {
  interface Status {boolean cancelled();void progress(int p);default void bytesTransferred(int count){}}
  static void run(Context ctx,String url,String ref,String mime,File out,boolean audio,Status status)throws Exception{
   run(ctx,url,ref,mime,out,audio,status,-1,-1);
  }
  static void run(Context ctx,String url,String ref,String mime,File out,boolean audio,Status status,long startMs,long endMs)throws Exception{
+  GeckoWebExecutor network=new GeckoWebExecutor(BrowserRuntime.get(ctx));
   HandlerThread thread=new HandlerThread("Myhrome media export");thread.start();Handler h=new Handler(thread.getLooper());CountDownLatch done=new CountDownLatch(1);Transformer[] t={null};Exception[] error={null};
-  h.post(()->{try{DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setConnectTimeoutMs(18000).setReadTimeoutMs(25000);
-   http.setTransferListener(new TransferListener(){
+  h.post(()->{try{DataSource.Factory http=()->new GeckoDownloadDataSource(network,ref);
+   DefaultDataSource.Factory sources=new DefaultDataSource.Factory(ctx,http);
+   sources.setTransferListener(new TransferListener(){
     public void onTransferInitializing(DataSource source,DataSpec spec,boolean network){}
     public void onTransferStart(DataSource source,DataSpec spec,boolean network){}
     public void onBytesTransferred(DataSource source,DataSpec spec,boolean network,int count){if(network)status.bytesTransferred(count);}
     public void onTransferEnd(DataSource source,DataSpec spec,boolean network){}
    });
-   if(MediaRules.http(ref))http.setDefaultRequestProperties(Collections.singletonMap("Referer",ref));
-   DefaultAssetLoaderFactory loader=new DefaultAssetLoaderFactory(ctx,new DefaultDecoderFactory.Builder(ctx).build(),Clock.DEFAULT,new DefaultMediaSourceFactory(new DefaultDataSource.Factory(ctx,http)),new DataSourceBitmapLoader.Builder(ctx).build());
+   DefaultAssetLoaderFactory loader=new DefaultAssetLoaderFactory(ctx,new DefaultDecoderFactory.Builder(ctx).build(),Clock.DEFAULT,new DefaultMediaSourceFactory(sources),new DataSourceBitmapLoader.Builder(ctx).build());
    t[0]=new Transformer.Builder(ctx).setLooper(thread.getLooper()).setMaxDelayBetweenMuxerSamplesMs(C.TIME_UNSET).setAssetLoaderFactory(loader).addListener(new Transformer.Listener(){
     @Override public void onCompleted(Composition c,ExportResult r){done.countDown();}
     @Override public void onError(Composition c,ExportResult r,ExportException e){error[0]=new IOException(L.t("Nie udało się zapisać strumienia (")+e.getErrorCodeName()+").",e);done.countDown();}

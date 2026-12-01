@@ -1,0 +1,2 @@
+# 0.9.46
+Android: independent Gecko runtime HTTP transport also for Media3, local staging of direct media before clipping and publication, correct retry loop and per-job error stage. Does not guarantee continued server authorization after navigation, nor recovery after process termination. This is a source-level fix, not a confirmed reproduction on a physical device. Prior 0.9.45 Windows integration test passed; latest Android release publication failed after successful compilation.
