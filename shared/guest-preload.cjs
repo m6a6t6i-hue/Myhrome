@@ -101,7 +101,7 @@ if (web) {
   });
   ipcRenderer.on('myhrome:toast', (_e, text) => player.toast(String(text)));
   // seek bar, speed and the rest over every fullscreen video
-  startFullscreenControls();
+  startFullscreenControls({saveClip:async(v,a,b)=>ipcRenderer.invoke('myhrome:save-clip',await require('./clip-range.cjs').clipRequest(v,a,b,()=>ipcRenderer.invoke('myhrome:manifests'))).catch(unwrap)});
   // reader view, top document only
   if (window.top === window) {
     let reader = null;

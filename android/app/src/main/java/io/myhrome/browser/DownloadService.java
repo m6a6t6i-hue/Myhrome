@@ -22,15 +22,15 @@ public final class DownloadService extends Service {
     private static final ConcurrentHashMap<Integer,Task> TASKS=new ConcurrentHashMap<>();
     private static final LinkedHashMap<Integer,FailedDownload> FAILED=new LinkedHashMap<>();
     static final class FailedDownload {
-        final int id; final String name,url,referer,kind,mode,variant;
-        FailedDownload(Task t){id=t.id;name=t.name;url=t.retryable?t.url:null;referer=t.retryable?t.referer:null;kind=t.kind;mode=t.mode;variant=t.retryable?t.variant:null;}
+        final int id; final String name,url,referer,kind,mode,variant;final long clipStart,clipEnd;
+        FailedDownload(Task t){id=t.id;name=t.name;url=t.retryable?t.url:null;referer=t.retryable?t.referer:null;kind=t.kind;mode=t.mode;variant=t.retryable?t.variant:null;clipStart=t.clipStart;clipEnd=t.clipEnd;}
         boolean retryable(){return url!=null;}
     }
     static synchronized List<FailedDownload> failedDownloads(){return new ArrayList<>(FAILED.values());}
     static synchronized void forgetFailed(int id){FAILED.remove(id);}
     static synchronized boolean retry(Context c,int id){
         FailedDownload f=FAILED.get(id);if(f==null||!f.retryable())return false;
-        if(!enqueueOwned(c,f.url,f.referer,f.name,f.kind,f.mode,null,f.variant,null,true,true))return false;
+        if(!enqueueOwned(c,f.url,f.referer,f.name,f.kind,f.mode,null,f.variant,null,true,true,f.clipStart,f.clipEnd))return false;
         FAILED.remove(id);return true;
     }
     private static synchronized void recordFailure(Task t){if(!t.keepFailure)return;FAILED.put(t.id,new FailedDownload(t));while(FAILED.size()>32)FAILED.remove(FAILED.keySet().iterator().next());}
@@ -41,7 +41,7 @@ public final class DownloadService extends Service {
     private final Handler speedHandler=new Handler(Looper.getMainLooper());
     private final Runnable speedTick=new Runnable(){public void run(){Task t=foregroundTask;if(t!=null&&!t.cancelled)notifyProgress(t);speedHandler.postDelayed(this,1000);}};
     private static final class Task {
-        int id;String url,referer,kind,mode,variant;long expectedDurationUs=-1;boolean expectedAudio,keepFailure,retryable;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;Runnable onFinished;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
+        int id;String url,referer,kind,mode,variant;long expectedDurationUs=-1,clipStart=-1,clipEnd=-1;boolean expectedAudio,keepFailure,retryable;volatile String name,status;volatile boolean cancelled,finalCopy;volatile InputStream input;WebResponse response;Runnable onFinished;volatile long received,total;long notified;volatile int percent=-1;volatile long etaTotal=-1,etaReceived,etaStart;volatile int etaSegments,etaDone;volatile boolean etaStage;final TransferRate rate=new TransferRate();
     }
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response){enqueue(context,url,referer,name,kind,mode,response,null);}
     public static void enqueue(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant){enqueueOwned(context,url,referer,name,kind,mode,response,variant,null);}
@@ -49,13 +49,19 @@ public final class DownloadService extends Service {
         return enqueueOwned(context,url,referer,name,kind,mode,response,variant,finished,false,false);
     }
     static boolean enqueueOwned(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant,Runnable finished,boolean keepFailure,boolean retryable){
+        return enqueueOwned(context,url,referer,name,kind,mode,response,variant,finished,keepFailure,retryable,-1,-1);
+    }
+    static boolean validClip(long a,long b){return a>=0&&b<=86400000&&b-a>=250;}
+    static boolean enqueueOwned(Context context,String url,String referer,String name,String kind,String mode,WebResponse response,String variant,Runnable finished,boolean keepFailure,boolean retryable,long clipStart,long clipEnd){
+        if((clipStart!=-1||clipEnd!=-1)&&!validClip(clipStart,clipEnd)){close(response);if(finished!=null)finished.run();return false;}
         if(!MediaRules.http(url)){close(response);if(finished!=null)finished.run();return false;}
         if(TASKS.size()>=8){close(response);android.widget.Toast.makeText(context,L.t("Kolejka pobierania jest pełna"),android.widget.Toast.LENGTH_SHORT).show();if(finished!=null)finished.run();return false;}
-        Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;task.variant=variant;task.onFinished=finished;task.keepFailure=keepFailure;task.retryable=retryable&&response==null;
+        Task task=new Task();task.id=IDS.incrementAndGet();task.url=url;task.referer=referer;task.kind=kind;task.mode=mode;task.response=response;task.variant=variant;task.onFinished=finished;task.keepFailure=keepFailure;task.retryable=retryable&&response==null;task.clipStart=clipStart;task.clipEnd=clipEnd;
         if(!"original".equals(mode)||"stream".equals(kind)||"extract".equals(kind))name=MediaRules.filename("https://download.invalid/"+Uri.encode(name));
         else name=DownloadFilename.resolve(url,response==null?null:response.headers,name);
         if("audio".equals(mode))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".m4a";
         else if("stream".equals(kind))name=name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".mp4";
+        if(validClip(clipStart,clipEnd)){name=MediaRules.filename("https://download.invalid/"+Uri.encode(name)).replaceAll("\\.[A-Za-z0-9]{2,6}$","");if(!name.endsWith(" - A-B"))name+=" - A-B";name+=".mp4";}
         task.name=name;task.status=L.t("W kolejce");TASKS.put(task.id,task);
         try{context.startForegroundService(new Intent(context,DownloadService.class).putExtra("id",task.id));}catch(Exception e){TASKS.remove(task.id);close(response);android.widget.Toast.makeText(context,L.t("Nie można uruchomić pobierania"),android.widget.Toast.LENGTH_SHORT).show();if(finished!=null)finished.run();return false;}return true;
     }
@@ -282,7 +288,19 @@ public final class DownloadService extends Service {
     private void download(Task task){Uri destination=null;File temporary=null,workspace=null;boolean published=false;String mime="application/octet-stream";
         foregroundTask=task;
         try{if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));DownloadCleanup.ensure(this);workspace=DownloadWorkspace.create(getCacheDir());
-            if("extract".equals(task.kind)){
+            if(validClip(task.clipStart,task.clipEnd)){
+                String source=task.url,format=null;
+                if("stream".equals(task.kind)){LoadedManifest root=readManifest(task,source);source=root.url;String manifest=root.text.trim();boolean hls=manifest.startsWith("#EXTM3U");
+                    if(!hls&&!manifest.contains("<MPD"))throw new IOException(L.t("Nie rozpoznano manifestu."));
+                    if(manifest.contains("ContentProtection")||manifest.contains("METHOD=SAMPLE-AES"))throw new IOException(L.t("Materiał chroniony."));
+                    if(hls&&!manifest.contains("#EXT-X-ENDLIST")&&!manifest.contains("#EXT-X-STREAM-INF")||!hls&&manifest.matches("(?is).*type\\s*=\\s*['\"]dynamic['\"].*"))throw new IOException(L.t("Transmisję na żywo można nagrać."));
+                    format=hls?"application/x-mpegURL":"application/dash+xml";
+                }
+                temporary=new File(workspace,"clip.mp4");startTransfer(task,true,-1,0);
+                try{StreamExport.run(this,source,task.referer,format,temporary,false,new StreamExport.Status(){public boolean cancelled(){return task.cancelled;}public void progress(int p){update(task,L.t("Zapis strumienia · ")+p+"%");}public void bytesTransferred(int count){networkBytes(task,count);}},task.clipStart,task.clipEnd);}finally{task.rate.stop();}
+                validateExport(task,temporary,false,false,(task.clipEnd-task.clipStart)*1000);
+                mime="video/mp4";task.total=temporary.length();task.received=0;task.finalCopy=true;update(task,L.t("Zapisywanie pliku…")+" 99%");destination=createOutput(task,mime);try(OutputStream out=getContentResolver().openOutputStream(destination)){if(out==null)throw new IOException(L.t("Brak dostępu do pliku."));copy(task,new FileInputStream(temporary),out);}
+            }else if("extract".equals(task.kind)){
                 // a page player without a file (YouTube and similar): find the streams, fetch them, join into MP4
                 boolean audio="audio".equals(task.mode);update(task,L.t("Szukam pliku wideo…"));
                 Extract.Choice c=Extract.resolve(task.url,audio);

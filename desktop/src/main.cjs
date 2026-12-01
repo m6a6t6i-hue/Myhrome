@@ -2016,6 +2016,19 @@ app.whenReady().then(async () => {
     return shared.initResponse(filterCompactRules, consentRules, { url: c.url, mainFrame: c.top, mode: store.consentMode });
   });
   ipcMain.handle("myhrome:manifests", (e) => streamsOf(guest(e), e.senderFrame.frameTreeNodeId));
+  ipcMain.handle("myhrome:save-clip",async(e,m)=>{
+    const t=guest(e);if(!t||!m||!Number.isSafeInteger(m.startMs)||!Number.isSafeInteger(m.endMs)||m.startMs<0||m.endMs-m.startMs<250||m.endMs>86400000)throw Error(tr("Nieprawidłowy fragment A–B."));
+    const frameUrl=e.senderFrame.url,sourceSession=t.wc.session;
+    let url=httpURL(m.url),stream=false;
+    if(!url){const candidates=[...new Set((Array.isArray(m.urls)?m.urls:[]).slice(0,8).map(httpURL).filter(Boolean))];if(!candidates.length)throw Error(tr("Nie udało się przygotować fragmentu A–B."));
+      const choices=candidates.map((u,i)=>{const x=new URL(u);return (i+1)+". "+x.hostname+" / "+nameFor(u);});
+      const pick=await dialog.showMessageBox(win,{type:"question",message:tr("Wybierz materiał"),detail:tr("Wybierz strumień odpowiadający odtwarzanemu filmowi."),buttons:[...choices,tr("Anuluj")],defaultId:0,cancelId:choices.length});
+      if(pick.response>=choices.length)return;url=candidates[pick.response];stream=true;
+      if(t.wc.isDestroyed()||e.senderFrame.url!==frameUrl)return;
+    }
+    const job=await converter.add({url,kind:stream?"stream":mediaKind(url)||"video",clip:{startMs:m.startMs,endMs:m.endMs}},"original",frameUrl,undefined,sourceSession);
+    if(!job)return;panel="downloads";layout();push();return tr("Zapisuję. Postęp w panelu Pobieranie.");
+  });
   // The video context menu: "Pobierz wideo" / "Pobierz sam dźwięk".
   ipcMain.handle("myhrome:save-player", async (e, m) => {
     const t = guest(e);

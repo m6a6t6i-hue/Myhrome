@@ -906,5 +906,10 @@
   "Diagnostyka": "Diagnostics",
   "Twój internet. Bez zbędnych reklam, z większą kontrolą.": "Your web. Fewer distractions, more control.",
   "Ponów": "Retry",
-  "Nieudane": "Failed"
+  "Nieudane": "Failed",
+  "Pobierz fragment A–B": "Download A–B clip",
+  "Nie udało się przygotować fragmentu A–B.": "Could not prepare the A–B clip.",
+  "Nieprawidłowy fragment A–B.": "Invalid A–B clip.",
+  "Wybierz strumień odpowiadający odtwarzanemu filmowi.": "Choose the stream for the video you are watching.",
+  "Sprawdź listę pobrań": "Check your downloads"
 }

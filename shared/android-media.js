@@ -4,6 +4,7 @@ import { installPlayer } from './player.js';
 import { startReader } from './reader.cjs';
 import { startFullscreenControls, enterFullscreen } from './fs-controls.cjs';
 import { tr, setLang } from './i18n.cjs';
+import { clipRequest } from './clip-range.cjs';
 import { startTabSync } from './tab-sync.cjs';
 import { fillForm } from '../desktop/src/form-fill.cjs';
 
@@ -28,6 +29,7 @@ import { fillForm } from '../desktop/src/form-fill.cjs';
   let levelWait = null;
   const fullscreenControls=startFullscreenControls({
     fitVideo: true,
+    saveClip:async(v,a,b)=>{const m=await clipRequest(v,a,b,streams);port.postMessage({type:'save-clip',...m});return tr('Sprawdź listę pobrań');},
     levels: {
       get: () =>
         new Promise((resolve, reject) => {

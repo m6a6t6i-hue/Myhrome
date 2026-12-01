@@ -336,6 +336,15 @@ function startFullscreenControls(opts = {}) {
     const markA=btn(tr('Ustaw A'),tr('Ustaw punkt A'),()=>{pointA=video.currentTime;pointB=null;setLoop('off');},'mark-a');
     const markB=btn(tr('Ustaw B'),tr('Ustaw punkt B'),()=>{if(validSegment(pointA,video.currentTime,video.duration)){pointB=video.currentTime;setLoop('ab');video.currentTime=pointA;}},'mark-b');
     const marks=el('div','marks');
+    const clipStatus=el('div','marks');clipStatus.setAttribute('aria-live','polite');clipStatus.hidden=true;
+    let clipBusy=false;
+    const saveClip=btn(tr('Pobierz fragment A–B'),tr('Pobierz fragment A–B'),async()=>{
+      if(clipBusy||!opts.saveClip||!validSegment(pointA,pointB,video.duration)||video.mediaKeys)return;
+      const a=pointA,b=pointB;clipBusy=true;clipStatus.hidden=false;clipStatus.textContent=tr('Przygotowanie');updateTools();
+      try{const msg=await opts.saveClip(video,a,b);clipStatus.textContent=msg||tr('Wybierz materiał');}
+      catch(e){clipStatus.textContent=tr('Nie udało się przygotować fragmentu A–B.');}
+      finally{clipBusy=false;updateTools();}
+    },'reset clip-download');saveClip.hidden=!opts.saveClip;
     const flipBtn=btn(tr('Odbicie poziome'),tr('Odbicie poziome'),()=>{flipped=!flipped;geometry();},'flip');
     const sliders=[];
     for(const [key,label,min,max,def,unit] of [['brightness','Jasność',0,200,100,'%'],['contrast','Kontrast',0,200,100,'%'],['saturate','Nasycenie',0,200,100,'%'],['hue','Odcień',-180,180,0,'°']]){
@@ -345,7 +354,7 @@ function startFullscreenControls(opts = {}) {
       sliders.push({input,out,def,unit});
     }
     const reset=btn(tr('Reset obrazu'),tr('Reset obrazu'),()=>{angle=0;flipped=false;geometry();colors.reset();for(const x of sliders){x.input.value=x.def;x.out.textContent=x.def+x.unit;}updateTools();},'reset');
-    loopBody.append(el('div','actions',loopOff,loopAll,markA,markB),marks);
+    loopBody.append(el('div','actions',loopOff,loopAll,markA,markB),marks,saveClip,clipStatus);
     const colorGrid=el('div','color-grid');
     for(let i=0;i<sliders.length;i++){const x=sliders[i];colorGrid.append(el('label','slider',tr(['Jasność','Kontrast','Nasycenie','Odcień'][i]),x.input,x.out));}
     pictureBody.append(el('div','actions',flipBtn),colorGrid,reset);
@@ -365,7 +374,7 @@ function startFullscreenControls(opts = {}) {
     }
     function updateTools(){
       const finite=Number.isFinite(video.duration)&&video.duration>0;
-      loopAll.disabled=!finite;markA.disabled=!finite;markB.disabled=!finite||!validSegment(pointA,video.currentTime,video.duration);
+      saveClip.disabled=clipBusy||!!video.mediaKeys||!validSegment(pointA,pointB,video.duration);loopAll.disabled=!finite;markA.disabled=!finite;markB.disabled=!finite||!validSegment(pointA,video.currentTime,video.duration);
       loopOff.classList.toggle('on',loopMode==='off');loopAll.classList.toggle('on',loopMode==='all');markA.classList.toggle('on',pointA!==null);markB.classList.toggle('on',loopMode==='ab');
       marks.textContent='A '+(pointA===null?'—':clock(pointA))+' · B '+(pointB===null?'—':clock(pointB));
       segment.hidden=loopMode!=='ab'||!validSegment(pointA,pointB,video.duration);
