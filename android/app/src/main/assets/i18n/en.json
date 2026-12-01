@@ -741,4 +741,6 @@
   "Strumień": "Stream",
   "Ponów": "Retry",
   "Nieudane": "Failed"
+,
+  "Oczekiwanie na zapis strumienia": "Waiting to save stream"
 }
