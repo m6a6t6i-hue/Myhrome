@@ -18,6 +18,8 @@ import org.mozilla.geckoview.*;
 
 public final class DownloadService extends Service {
     private static final String CHANNEL="myhrome-downloads";
+    private static final String DOWNLOAD_GROUP="myhrome.downloads";
+    private static final int SUMMARY_ID=100;
     private static final AtomicInteger IDS=new AtomicInteger(100);
     private static final ConcurrentHashMap<Integer,Task> TASKS=new ConcurrentHashMap<>();
     private static final LinkedHashMap<Integer,FailedDownload> FAILED=new LinkedHashMap<>();
@@ -39,6 +41,7 @@ public final class DownloadService extends Service {
     private NotificationManager notifications;
     private GeckoWebExecutor network;
     private volatile int latestStartId;
+    private boolean hasResult; // main-thread summary lifecycle
     private final Handler speedHandler=new Handler(Looper.getMainLooper());
     private final Runnable speedTick=new Runnable(){public void run(){for(Integer id:running){Task t=TASKS.get(id);if(t!=null&&!t.cancelled)notifyProgress(t);}refreshForeground();speedHandler.postDelayed(this,1000);}};
     private static final class Task {
@@ -92,18 +95,21 @@ public final class DownloadService extends Service {
         if("cancel".equals(intent.getAction())){cancelDownload(id);return START_NOT_STICKY;}
         if(task==null){if(TASKS.isEmpty())stopSelf();return START_NOT_STICKY;}
         Notification initial=foregroundNotification();
-        if(Build.VERSION.SDK_INT>=34)startForeground(100,initial,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);else startForeground(100,initial);
+        if(Build.VERSION.SDK_INT>=34)startForeground(SUMMARY_ID,initial,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);else startForeground(SUMMARY_ID,initial);
         if(task.submitted.compareAndSet(false,true))worker.execute(()->download(task));return START_NOT_STICKY;
     }
     private Notification foregroundNotification(){
         int active=running.size(),queued=Math.max(0,TASKS.size()-active);
         PendingIntent open=PendingIntent.getActivity(this,100,new Intent(this,MainActivity.class).putExtra("downloads",true),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(L.t("Pobieranie Myhrome")).setContentText(L.t("Aktywne")+": "+active+" · "+L.t("W kolejce")+": "+queued).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true).build();
+        boolean ongoing=!TASKS.isEmpty();
+        String status=ongoing?L.t("Aktywne")+": "+active+" · "+L.t("W kolejce")+": "+queued:L.t("Pobrane");
+        return new Notification.Builder(this,CHANNEL).setSmallIcon(ongoing?android.R.drawable.stat_sys_download:android.R.drawable.stat_sys_download_done).setContentTitle(L.t("Pobieranie Myhrome")).setContentText(status).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(ongoing).setAutoCancel(!ongoing).setGroup(DOWNLOAD_GROUP).setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY).build();
     }
-    private void refreshForeground(){if(!TASKS.isEmpty())notifications.notify(100,foregroundNotification());}
+    private void refreshForeground(){if(!TASKS.isEmpty())notifications.notify(SUMMARY_ID,foregroundNotification());}
+    private boolean hasResultNotifications(){for(android.service.notification.StatusBarNotification entry:notifications.getActiveNotifications()){Notification n=entry.getNotification();if(DOWNLOAD_GROUP.equals(n.getGroup())&&(n.flags&Notification.FLAG_GROUP_SUMMARY)==0&&(n.flags&Notification.FLAG_ONGOING_EVENT)==0)return true;}return false;}
     private void finished(Task task){
         running.remove(task.id);TASKS.remove(task.id,task);
-        speedHandler.post(()->{if(TASKS.isEmpty()){stopForeground(STOP_FOREGROUND_REMOVE);stopSelfResult(latestStartId);}else refreshForeground();});
+        speedHandler.post(()->{if(!task.cancelled)hasResult=true;if(TASKS.isEmpty()){if(hasResult||hasResultNotifications()){stopForeground(STOP_FOREGROUND_DETACH);notifications.notify(SUMMARY_ID,foregroundNotification());}else stopForeground(STOP_FOREGROUND_REMOVE);stopSelfResult(latestStartId);}else refreshForeground();});
     }
     private Notification.Builder notification(Task task,String text,boolean ongoing){
         Intent cancel=new Intent(this,DownloadService.class).setAction("cancel").putExtra("id",task.id);
@@ -112,7 +118,7 @@ public final class DownloadService extends Service {
         long now=SystemClock.elapsedRealtime();double speed=ongoing&&!task.cancelled?task.rate.value(now):-1;
         if(speed>=0)text+=" · "+TransferRate.label(speed);
         long eta=remaining(task,now,speed);if(eta>=0)text+=" · "+etaLabel(eta,task.etaStage);
-        Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(task.name).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(ongoing);
+        Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(task.name).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(ongoing).setGroup(DOWNLOAD_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
         if(ongoing){builder.addAction(new Notification.Action.Builder(null,L.t("Anuluj"),cancelIntent).build());if(task.percent>=0)builder.setProgress(100,task.percent,false);else builder.setProgress(0,0,true);}return builder;
     }
     private void update(Task task,String label){
@@ -132,6 +138,7 @@ public final class DownloadService extends Service {
     }
     private void networkBytes(Task task,int count){task.rate.add(count,SystemClock.elapsedRealtime());notifyProgress(task);
     }
+    private static final class SourceHttpException extends IOException {final int code;SourceHttpException(int code){super(L.t("Źródło odrzuciło pobieranie (")+code+")");this.code=code;}boolean permanent(){return code>=400&&code<500&&code!=408&&code!=429;}}
     private WebResponse fetch(Task task,String url)throws Exception {
         if(task.cancelled)throw new InterruptedIOException(L.t("Anulowano"));if(!MediaRules.http(url))throw new IOException(L.t("Nieobsługiwany adres pliku"));
         WebRequest.Builder request=new WebRequest.Builder(url);if(MediaRules.http(task.referer))request.header("Referer",task.referer);
@@ -139,7 +146,7 @@ public final class DownloadService extends Service {
         try{response=network.fetch(request.build()).poll(30000);}catch(Throwable failure){if(failure instanceof Error)throw (Error)failure;throw new IOException(L.t("Nie udało się połączyć ze źródłem"),failure);}
         if(response==null)throw new IOException(L.t("Źródło nie odpowiedziało"));
         response.setReadTimeoutMillis(30000);
-        if(response.statusCode<200||response.statusCode>=300||response.body==null){close(response);throw new IOException(L.t("Źródło odrzuciło pobieranie (")+response.statusCode+")");}return response;
+        if(response.statusCode<200||response.statusCode>=300||response.body==null){close(response);throw new SourceHttpException(response.statusCode);}return response;
     }
     // --- HLS to disk ------------------------------------------------------------------------
     static String attr(String line,String name){java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:^|[:,])"+name+"=(\"([^\"]*)\"|([^,]*))").matcher(line);if(!m.find())return null;return m.group(2)!=null?m.group(2):m.group(3);}
@@ -239,8 +246,8 @@ public final class DownloadService extends Service {
         Exception last=null;
         for(int attempt=0;attempt<5;attempt++){if(task.cancelled||Thread.currentThread().isInterrupted())throw new InterruptedIOException(L.t("Anulowano"));
             try{WebResponse r=fetch(task,url);try(InputStream in=r.body;OutputStream out=new FileOutputStream(target)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(task.cancelled||Thread.currentThread().isInterrupted())throw new InterruptedIOException(L.t("Anulowano"));out.write(b,0,n);networkBytes(task,n);}}return;}
-            catch(InterruptedIOException e){throw e;}catch(Exception e){if(task.cancelled||Thread.currentThread().isInterrupted())throw new InterruptedIOException(L.t("Anulowano"));last=e;Thread.sleep(700L*(attempt+1));}}
-        throw new IOException(L.t("Segment nie dał się pobrać po 5 próbach"),last);
+            catch(Exception e){if(task.cancelled||Thread.currentThread().isInterrupted()||e instanceof InterruptedException)throw new InterruptedIOException(L.t("Anulowano"));if(e instanceof SourceHttpException&&((SourceHttpException)e).permanent())throw e;last=e;if(attempt<4)Thread.sleep(700L*(attempt+1));}}
+        throw new IOException(L.t("Segment nie dał się pobrać po 5 próbach")+(last==null?"":" · "+safeError(last)),last);
     }
     // A dropped connection resumes from the byte it stopped at (HTTP Range), up to 6 times with growing pauses.
     // Streaming servers send big files in parts: 8 MB ranges one after another, each retried a few times.
@@ -359,7 +366,7 @@ public final class DownloadService extends Service {
                     // HLS: fetch every segment to disk first (parallel, with retries), then build the MP4 from disk.
                     // Assembling straight from the network stalls on slow or separate audio tracks (MUXING_TIMEOUT).
                     parts=new File(workspace,"hls");if(!parts.mkdirs())throw new IOException(L.t("Nie można utworzyć pliku"));
-                    try{local=localHls(task,root.url,manifestText,parts);}catch(InterruptedIOException e){deleteTree(parts);throw e;}catch(IOException e){if(task.variant!=null||e.getMessage()!=null&&(e.getMessage().contains(L.t("chroniony"))||e.getMessage().contains(L.t("żywo"))))throw e;android.util.Log.w("MyhromeDownload","local HLS failed, streaming directly",e);deleteTree(parts);parts=null;local=null;}
+                    try{local=localHls(task,root.url,manifestText,parts);}catch(InterruptedIOException e){deleteTree(parts);throw e;}catch(IOException e){if(task.variant!=null||e instanceof SourceHttpException&&((SourceHttpException)e).permanent()||e.getMessage()!=null&&(e.getMessage().contains(L.t("chroniony"))||e.getMessage().contains(L.t("żywo"))))throw e;android.util.Log.w("MyhromeDownload","local HLS failed, streaming directly",e);deleteTree(parts);parts=null;local=null;}
                 }
                 final boolean fromDisk=local!=null;boolean built=false;task.stage=L.t("Zapis strumienia");
                 try{
@@ -387,7 +394,7 @@ public final class DownloadService extends Service {
             Notification.Builder completed=notification(task,(task.noAudio?L.t("Zapisano wideo bez ścieżki dźwiękowej.")+" · ":"")+L.t("Zapis do:")+" "+DownloadRuleStore.display(task.outputPath),false)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentIntent(fileIntent).setAutoCancel(true);
             synchronized(task){running.remove(task.id);notifications.cancel(task.id);notifications.notify("completed:"+destination.toString(),task.id,completed.build());}
-        }catch(Exception error){task.error=task.stage+": "+safeError(error);if(!published&&!task.cancelled)recordFailure(task);if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}synchronized(task){running.remove(task.id);notifications.notify(task.id,notification(task,task.cancelled?L.t("Anulowano"):task.error,false).setAutoCancel(true).build());}}
+        }catch(Exception error){task.error=task.stage+": "+safeError(error);if(!published&&!task.cancelled)recordFailure(task);if(!published&&destination!=null)try{getContentResolver().delete(destination,null,null);}catch(Exception ignored){}synchronized(task){running.remove(task.id);if(task.cancelled)notifications.cancel(task.id);else notifications.notify(task.id,notification(task,task.error,false).setAutoCancel(true).build());}}
         finally{task.rate.stop();close(task.response);deleteTree(workspace);try{if(task.onFinished!=null)task.onFinished.run();}finally{finished(task);}}
     }
     private static String safeError(Exception e){String m=e.getMessage();if(m==null||m.isEmpty())m=e.getClass().getSimpleName();m=m.replaceAll("(?i)https?://\\S+","[URL]").replaceAll("[\\p{Cntrl}]"," ");return m.substring(0,Math.min(240,m.length()));}
