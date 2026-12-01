@@ -546,6 +546,8 @@ test('page pipeline in ' + (process.env.E2E_BROWSER || 'chromium'), { skip: !pla
       await panel.locator('.adjust').click();
       const noHorizontalOverflow=async()=>{const measure=await panel.locator('.tool-scroll').evaluate(e=>({scroll:e.scrollWidth,client:e.clientWidth,overflow:getComputedStyle(e).overflowX,children:[...e.querySelectorAll('button,input,output')].filter(n=>n.getClientRects().length).every(n=>{const a=n.getBoundingClientRect(),b=e.getBoundingClientRect();return a.left>=b.left-1&&a.right<=b.left+e.clientWidth+1;})}));assert.ok(measure.scroll<=measure.client+1&&measure.overflow==='hidden'&&measure.children,JSON.stringify(measure));};
       await noHorizontalOverflow();
+      const toolStyle=await panel.locator('.tools').evaluate(e=>({bg:getComputedStyle(e).backgroundColor,color:getComputedStyle(e).color,active:getComputedStyle(e.querySelector('.loop-tab')).color}));
+      assert.match(toolStyle.bg,/^rgba\(15, 17, 20, 0\.82\)$/);assert.equal(toolStyle.color,'rgb(255, 255, 255)');assert.equal(toolStyle.active,'rgb(157, 193, 212)');
       await panel.locator('.loop-all').click();
       assert.equal(await page.evaluate(()=>document.getElementById('v').loop),true);
       await panel.locator('.loop-off').click();
