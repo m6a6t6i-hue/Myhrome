@@ -7,7 +7,7 @@ def patch(name, funcs, extra=None):
     p=root/'shared'/name
     s=p.read_text()
     # ES module android-media uses static import; rest is CommonJS.
-    prefix="import { timed as qaTime } from './qa-scroll-profiler.cjs';\n" if name.endswith('.js') else "'use strict';\nconst {timed:qaTime}=require('./qa-scroll-profiler.cjs');\n"
+    prefix="import { timed as qaTime } from './qa-scroll-profiler.cjs';\n" if name=='android-media.js' else "'use strict';\nconst {timed:qaTime}=require('./qa-scroll-profiler.cjs');\n"
     for fn,label in funcs:
         needle='function '+fn+'('
         assert s.count(needle)==1,(name,fn)
