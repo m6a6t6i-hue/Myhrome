@@ -1,0 +1,50 @@
+name: Stable browser engine updates
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/engine-updates.yml'
+      - 'tools/update-engines.py'
+concurrency:
+  group: stable-engine-updates
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: write
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - name: Check official stable releases
+        run: |
+          set -euo pipefail
+          python tools/update-engines.py --self-test
+          python tools/update-engines.py --report
+          python tools/update-engines.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Commit and trigger normal tested release build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git add desktop/package.json desktop/package-lock.json android/app/build.gradle
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update stable browser engines"
+          # No forced push: a concurrent developer change must win.
+          git push origin HEAD:main
+          # GITHUB_TOKEN pushes do not trigger ordinary push workflows.
+          gh workflow run build.yml --ref main
+          echo "Release build dispatched; only successful platform builds are published." >> "$GITHUB_STEP_SUMMARY"

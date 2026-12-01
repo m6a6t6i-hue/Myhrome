@@ -24,6 +24,8 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
+      - name: Verify pinned engines and updater tests
+        run: python3 tools/update-engines.py --self-test && python3 tools/update-engines.py --report
       - name: Validate release scripts and signer selection
         run: |
           bash -n tools/publish-build.sh && bash -n tools/verify-android-signature.sh && bash -n tools/sign-android-apk.sh
@@ -157,7 +159,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/dl
-          key: windows-vendor-v3-${{ hashFiles('tools/build-inputs.json') }}-${{ steps.vendor-week.outputs.week }}
+          key: windows-vendor-v4-${{ hashFiles('tools/build-inputs.json', 'desktop/package-lock.json') }}-${{ steps.vendor-week.outputs.week }}
       - name: Install dependencies
         timeout-minutes: 5
         run: cd desktop && npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=90000

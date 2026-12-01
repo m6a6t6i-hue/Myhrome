@@ -21,7 +21,7 @@ def obtain(url,name):
             partial.unlink(missing_ok=True)
     return destination
 
-runtime=obtain(f'https://github.com/electron/electron/releases/download/v{electron}/electron-v{electron}-win32-x64.zip','electron-win.zip')
+runtime=obtain(f'https://github.com/electron/electron/releases/download/v{electron}/electron-v{electron}-win32-x64.zip',f'electron-{electron}-win-x64.zip')
 # FFmpeg: BtbN LGPL shared build (release branch), verified against the checksums.sha256 published with it.
 # The 'latest' asset is rebuilt daily, so it is verified per download instead of pinned.
 ffbase='https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/'
