@@ -8,6 +8,8 @@ public class DownloadRulesTest {
  if(!DownloadRules.folder(rules,"photo.NEF","application/octet-stream").equals("xxx/obrazki"))throw new AssertionError("extension");
  if(!DownloadRules.folder(rules,"app.apk","").equals("Myhrome"))throw new AssertionError("default");
  for(String p:new String[]{"../x","/x","x/../y","x//y","x\\y","x:y",".hidden"})if(DownloadRules.validFolder(p))throw new AssertionError(p);
+ if(!DownloadRules.folder(rules,"download","application/pdf").equals("dokumenty"))throw new AssertionError("document MIME");
+ if(!DownloadRules.folder(rules,"jpg","application/octet-stream").equals("Myhrome"))throw new AssertionError("bare filename");
  if(!DownloadRules.glob("file?.txt","file1.txt")||DownloadRules.glob("file?.txt","file12.txt"))throw new AssertionError("glob");
  }
 }

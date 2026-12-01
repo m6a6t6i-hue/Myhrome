@@ -660,7 +660,7 @@ function renderDownloadRules(body){
  const card=group(root,tr("Reguły zapisu plików"));if(!rows.length)card.append(node("p",tr("Brak reguł. Pobieranie działa jak dotychczas."),"muted"));
  rows.forEach((r,i)=>{const e=entry(tr(names[r.type])+(r.type==="pattern"?" · "+r.pattern:""),r.folder);const a=node("div",null,"actions");
  const up=button("↑",()=>move(i,-1)),down=button("↓",()=>move(i,1));up.title=tr("Przenieś wyżej");down.title=tr("Przenieś niżej");up.disabled=i===0;down.disabled=i===rows.length-1;a.append(up,down,button(tr("Edytuj"),()=>form(i)),button(tr("Usuń"),()=>persist(rows.filter((_,k)=>k!==i))));e.append(a);card.append(e);});
- root.append(button("+ "+tr("Dodaj regułę"),()=>form(-1),"primary"));}
+ const add=button("+ "+tr("Dodaj regułę"),()=>form(-1),"primary");add.disabled=rows.length>=64;root.append(add);}
  function move(i,d){const next=rows.slice();[next[i],next[i+d]]=[next[i+d],next[i]];void persist(next);}
  function form(i){root.replaceChildren();const r=rows[i]||{type:"image",pattern:"",folder:""};let folder=r.folder;
  const card=group(root,tr(i<0?"Dodaj regułę":"Edytuj regułę"));const sel=node("select");for(const [v,l] of Object.entries(names)){const o=node("option",tr(l));o.value=v;sel.append(o);}sel.value=r.type;row(card,tr("Typ pliku"),null,sel);

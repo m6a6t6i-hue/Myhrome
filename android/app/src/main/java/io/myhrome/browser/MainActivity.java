@@ -852,7 +852,9 @@ public class MainActivity extends Activity {
         boolean apk=DownloadOpenPolicy.isApk(name,mime),risky=ThreatRules.risky(name,mime);
         final String referer=response!=null&&MediaRules.http(t.documentUrl)?t.documentUrl:t.url;LinearLayout body=vertical();
         TextView file=label(name,16,TEXT);file.setTextIsSelectable(true);body.addView(file);
-        TextView destination=label(L.t("Zapis do:")+" "+DownloadRuleStore.display(DownloadRuleStore.path(DownloadRuleStore.load(this),name,response==null?kind:response.headers.get("Content-Type"))),13,MUTED);destination.setPadding(0,dp(8),0,0);body.addView(destination);
+        String outputName="stream".equals(kind)?name.replaceAll("\\.[A-Za-z0-9]{2,6}$","")+".mp4":name;
+        String outputMime="stream".equals(kind)?"video/mp4":mime!=null?mime:kind==null?null:kind+"/unknown";
+        TextView destination=label(L.t("Zapis do:")+" "+DownloadRuleStore.display(DownloadRuleStore.path(DownloadRuleStore.load(this),outputName,outputMime)),13,MUTED);destination.setPadding(0,dp(8),0,0);body.addView(destination);
         if(risky){TextView warning=label(apk?L.t("Instaluj tylko aplikacje z zaufanych źródeł."):L.t("Pobieraj takie pliki tylko z zaufanych źródeł."),14,TEXT);warning.setPadding(0,dp(12),0,0);body.addView(warning);}
         if("stream".equals(kind)){TextView format=label(L.t("Format zapisu: MP4"),13,MUTED);format.setPadding(0,dp(8),0,0);body.addView(format);}
         boolean audioOption=!risky&&("video".equals(kind)||"stream".equals(kind));
