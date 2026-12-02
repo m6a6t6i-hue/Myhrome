@@ -565,6 +565,23 @@ function toggleGroup(name){const members=[...tabs.values()].filter(t=>!t.priv&&!
 function openGroupEditor(t,rename=""){if(!canGroup(t))return;groupRename=rename;groupTarget=t.id;panel="tab-group";layout();push();win?.webContents.focus();}
 function togglePinned(t){if(!t||tabs.get(t.id)!==t||t.priv||!tabURL(t.url)||t.groupName)return;t.pinned=!t.pinned;sortPinnedTabs();save();push();}
 function showTabSearch(){if(!tab())return;panel="tab-search";layout();push();win?.webContents.focus();}
+function zoomPage(wc, direction) {
+  if (!wc || wc.isDestroyed()) return;
+  wc.setZoomLevel(direction === "reset" ? 0 : Math.max(-4, Math.min(5, wc.getZoomLevel() + (direction === "out" ? -0.5 : 0.5))));
+}
+function viewPageSource(t) {
+  if (!t || t.wc.isDestroyed() || !httpURL(t.wc.getURL())) return;
+  const source = new BrowserWindow({parent:win,width:1000,height:760,autoHideMenuBar:true,webPreferences:{...prefs,session:t.wc.session,javascript:false}});
+  if(t.priv)source.setContentProtection(true);
+  source.webContents.setWindowOpenHandler(()=>({action:"deny"}));
+  source.webContents.on("will-navigate",e=>e.preventDefault());
+  source.webContents.on("will-redirect",(e,url)=>{if(!httpURL(url))e.preventDefault();});
+  t.wc.once("destroyed",()=>{if(!source.isDestroyed())source.destroy();});
+  source.loadURL("view-source:"+t.wc.getURL()).catch(()=>{if(!source.isDestroyed())source.destroy();status(tr("Nie udało się otworzyć źródła strony."));});
+}
+function openPageDevTools(t) {
+  if(t && !t.wc.isDestroyed() && httpURL(t.wc.getURL()))t.wc.openDevTools({mode:"detach"});
+}
 function shortcut(wc, event, input) {
   if (input.type !== "keyDown") return;
   const key = input.key.toLowerCase(),
@@ -572,7 +589,9 @@ function shortcut(wc, event, input) {
   if(htmlFullscreen&&(key==="escape"||key==="f11")){event.preventDefault();leaveHtmlFullscreen(htmlFullscreen.tab,true);return;}
   // Any browser-level navigation or chrome shortcut must first reveal the chrome.
   if(htmlFullscreen&&((ctrl&&(["l","t","p","w","tab","r","d",",","f"].includes(key)||input.shift&&["a","n","m"].includes(key)))||input.alt&&["arrowleft","arrowright"].includes(key)))leaveHtmlFullscreen(htmlFullscreen.tab,true);
-  if (ctrl && input.shift && key === "a") {event.preventDefault();showTabSearch();}
+  if (ctrl && !input.shift && key === "u") {event.preventDefault();viewPageSource(wcTab(wc.id)||tab());}
+  else if (key === "f12" || (ctrl && input.shift && key === "i")) {event.preventDefault();const t=wcTab(wc.id)||tab();if(t?.wc.isDevToolsOpened())t.wc.closeDevTools();else openPageDevTools(t);}
+  else if (ctrl && input.shift && key === "a") {event.preventDefault();showTabSearch();}
   else if (ctrl && key === "l") {
     event.preventDefault();
     win.webContents.send("focus-address");
@@ -619,8 +638,7 @@ function shortcut(wc, event, input) {
     push();
   } else if (ctrl && ["+", "=", "-", "0"].includes(key)) {
     event.preventDefault();
-    const content = tab()?.wc;
-    if (content) content.setZoomLevel(key === "0" ? 0 : Math.max(-4, Math.min(5, content.getZoomLevel() + (key === "-" ? -0.5 : 0.5))));
+    zoomPage((wcTab(wc.id)||tab())?.wc, key === "0" ? "reset" : key === "-" ? "out" : "in");
   } else if (key === "f11") {
     event.preventDefault();
     win.setFullScreen(!win.isFullScreen());
@@ -646,6 +664,8 @@ function newTab(url, opts = {}) {
     wc = view.webContents;
   const t = { id, view, wc, url: "", title: opts.priv ? tr("Karta prywatna") : tr("Nowa karta"), loading: false, media: new Map(), allowed: false, count: 0, error: "", priv: !!opts.priv };
   tabs.set(id,t);tabsByContents.set(wc.id,t);
+  wc.setZoomMode("manual");
+  wc.on("zoom-changed",(_e,direction)=>{if(direction==="in"||direction==="out")zoomPage(wc,direction);});
   const contentId=wc.id;wc.once("destroyed",()=>{leaveHtmlFullscreen(t);clearBlockedBatch(t);t.iconRequest=null;if(tabsByContents.get(contentId)===t)tabsByContents.delete(contentId);});
   // WebRTC only uses the default route: no local addresses, no address behind a VPN
   try {
@@ -800,6 +820,9 @@ function newTab(url, opts = {}) {
     else if (httpURL(p.srcURL)) items.push({ label: tr("Zapisz plik…"), click: () => wc.downloadURL(p.srcURL) });
     if (httpURL(p.linkURL)) items.push({ label: tr("Zapisz link jako…"), click: () => wc.downloadURL(p.linkURL) });
     items.push({ label: tr("Kopiuj"), role: "copy" }, { label: tr("Wklej"), role: "paste" }, { label: tr("Odśwież"), click: () => wc.reload() });
+    if(httpURL(wc.getURL()))items.push({type:"separator"},
+      {label:tr("Wyświetl źródło strony"),accelerator:"CmdOrCtrl+U",click:()=>viewPageSource(t)},
+      {label:tr("Zbadaj element"),click:()=>{openPageDevTools(t);wc.inspectElement(p.x,p.y);}});
     Menu.buildFromTemplate(items).popup({ window: win });
   });
   wc.on("focus",()=>{if(suggestionState)closeSuggestions();focusSplit(t);});

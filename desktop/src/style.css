@@ -18,10 +18,12 @@ svg{width:18px;height:18px;flex:none}
 #tabs{display:flex;align-items:flex-end;min-width:0;flex:0 1 auto;height:32px;overflow:hidden}
 .tab{position:relative;display:flex;align-items:center;flex:0 1 220px;width:220px;max-width:220px;min-width:44px;height:32px;padding:0 6px 0 11px;border-radius:9px 9px 0 0;color:var(--muted);transition:max-width .2s cubic-bezier(.2,.8,.2,1),opacity .16s,background .14s,color .14s}
 .tab:not(.active):hover{background:var(--hover);color:var(--text)}
-.tab.active{background:var(--toolbar);color:var(--text);z-index:1}
+.tab.active{background:color-mix(in srgb,var(--toolbar) 88%,var(--text));color:var(--text);z-index:1;box-shadow:inset 0 1px color-mix(in srgb,var(--text) 32%,transparent)}
+.tab.active .ttl{font-weight:600;mask-image:none;-webkit-mask-image:none}
+.tab:not(.active):not(:hover){color:var(--muted)}
 .tab.active:before,.tab.active:after{content:'';position:absolute;bottom:0;width:9px;height:9px;pointer-events:none}
-.tab.active:before{left:-9px;background:radial-gradient(circle at 0 0,transparent 8.5px,var(--toolbar) 9px)}
-.tab.active:after{right:-9px;background:radial-gradient(circle at 100% 0,transparent 8.5px,var(--toolbar) 9px)}
+.tab.active:before{left:-9px;background:radial-gradient(circle at 0 0,transparent 8.5px,color-mix(in srgb,var(--toolbar) 88%,var(--text)) 9px)}
+.tab.active:after{right:-9px;background:radial-gradient(circle at 100% 0,transparent 8.5px,color-mix(in srgb,var(--toolbar) 88%,var(--text)) 9px)}
 .tab:not(.active)+.tab:not(.active) .tab-main:before{content:'';position:absolute;left:-1px;top:9px;height:15px;width:1px;background:var(--line)}
 .tab.enter{max-width:0;opacity:0}
 .tab.leave{max-width:0;min-width:0;opacity:0;padding:0;pointer-events:none}
@@ -164,7 +166,7 @@ a.link:hover{text-decoration:underline}
 .site .stat{font-size:26px}
 .site .t{flex:1;min-width:0;display:grid}.site .t b{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis}.site .t small{color:var(--muted);font-size:11.5px}
 
-.tab[hidden]{display:none!important}.tab.grouped{box-shadow:inset 0 2px var(--accent)}.tab-group-chip{flex:0 1 auto;min-width:32px;max-width:128px;height:26px;margin:0 3px 3px;padding:3px 7px;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);background:var(--raised);font-size:11px;border-bottom:2px solid var(--accent)}
+.tab[hidden]{display:none!important}.tab-group-chip{flex:0 1 auto;min-width:32px;max-width:128px;height:26px;margin:0 3px 3px;padding:3px 7px;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);background:var(--raised);font-size:11px;border-bottom:2px solid var(--accent)}
 .tab-group-editor{display:grid;gap:8px}
 
 .tab.split-member .tab-main .ttl{color:var(--accent)}
