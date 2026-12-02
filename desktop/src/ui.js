@@ -203,7 +203,7 @@ function renderTabs(s) {
     seen = new Set(),seenGroups=new Set();
   let position=0;
   function place(el){const live=[...strip.children].filter(c=>!c.classList.contains("leave"));if(live[position]!==el)strip.insertBefore(el,live[position]||null);position++;}
-  s.tabs.forEach((a) => {
+  s.tabs.forEach((a, index) => {
     if(a.groupName&&!seenGroups.has(a.groupName)){
       const name=a.groupName,members=s.tabs.filter(t=>t.groupName===name);
       let header=groupEls.get(name);
@@ -238,6 +238,7 @@ function renderTabs(s) {
     el.lastChild.setAttribute("aria-label", tr("Zamknij kartę ") + title);
     el.hidden=!!a.groupName&&a.groupCollapsed&&a.id!==s.active;
     el.classList.toggle("grouped",!!a.groupName);
+    el.classList.toggle("group-end",!!a.groupName&&(a.groupCollapsed||s.tabs[index+1]?.groupName!==a.groupName));
     place(el);
   });
   for(const [name,el] of groupEls)if(!seenGroups.has(name)){el.remove();groupEls.delete(name);}

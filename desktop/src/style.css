@@ -209,3 +209,9 @@ button{transition:background .15s,transform .13s cubic-bezier(.2,.8,.2,1),opacit
 .tab-main.can-drag{cursor:grab;touch-action:none}.dragging-tabs,.dragging-tabs *{cursor:grabbing!important}.tab-main{-webkit-user-drag:none}.dragging-tabs .tab{transition:none}
 
 .sidehead-actions{display:flex;align-items:center;gap:4px;flex:none}.sidehead-actions [hidden]{display:none!important}.sidehead h2{min-width:0}.sidehead-actions .icon-button{flex:none}
+
+/* Group membership is a bottom rail, independent of the active-tab surface. */
+.tab.grouped{border-bottom:2px solid color-mix(in srgb,var(--accent) 72%,var(--chrome));padding-top:2px}
+.tab.grouped.group-end{border-bottom-right-radius:4px;margin-right:6px}
+.tab.grouped.active{border-bottom-color:var(--accent)}
+.tab-group-chip[aria-expanded="true"]{margin-right:0;margin-bottom:0;height:28px;border-bottom-color:color-mix(in srgb,var(--accent) 72%,var(--chrome));border-bottom-right-radius:0}
