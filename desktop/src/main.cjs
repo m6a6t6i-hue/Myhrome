@@ -620,9 +620,16 @@ function shortcut(wc, event, input) {
     const ids = [...tabs.keys()],
       i = ids.indexOf(active);
     select(ids[(i + (input.shift ? -1 : 1) + ids.length) % ids.length]);
-  } else if (ctrl && key === "r") {
+  } else if (key === "f5" || (ctrl && key === "r")) {
     event.preventDefault();
-    tab()?.wc.reload();
+    const t=wcTab(wc.id)||tab();
+    if(!t?.url||t.wc.isDestroyed())return;
+    if(htmlFullscreen)leaveHtmlFullscreen(htmlFullscreen.tab,true);
+    if(t.pendingRestore){const url=lazyRestore.take(t,restoreProtectionSettled);if(url)navigate(t,url);return;}
+    if(t.rendererCrashed){navigate(t,t.url);return;}
+    t.error="";layout();
+    if((key==="f5"&&ctrl)||input.shift)t.wc.reloadIgnoringCache();
+    else t.wc.reload();
   } else if (ctrl && key === "d") {
     event.preventDefault();
     bookmark();
