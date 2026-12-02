@@ -6,7 +6,7 @@
 //  - closes cookie banners nobody wrote a rule for (accept or reject, per user setting),
 //  - removes full-screen nag overlays (newsletter, notifications, "turn off adblock") and unlocks page scrolling.
 // Runs in an isolated world (content script / Electron preload). No page globals are touched.
-const { later } = require('./calm.cjs');
+const { later, watch } = require('./calm.cjs');
 
 const SLOT_SELECTORS = [
   '.ods-ads__ad-space',
@@ -69,6 +69,7 @@ function startCleanup(doc = document, options = {}) {
     cookies = options.cookies !== false,
     mode = options.consentMode === 'reject' ? 'reject' : 'accept',scrollFriendly=options.scrollFriendly===true;
   const w = doc.defaultView;
+  if(scrollFriendly)watch(w);
   const jsdom = /jsdom/.test(w.navigator.userAgent);
   // Weak ownership lets discarded DOM nodes be collected, even after long infinite-scroll sessions.
   const hidden = new WeakMap(),

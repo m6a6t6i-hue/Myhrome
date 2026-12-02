@@ -758,10 +758,22 @@ test('mobile cleanup defers blocked-resource collapse during scroll, then catche
  await p.setContent('<main><article id="keep"><h1>News</h1><p>Real article.</p></article><div style="height:3000px"></div></main>');
  await p.addScriptTag({content:source});
  await p.evaluate(()=>{window.cleanup=startCleanup(document,{ads:true,cookies:false,scrollFriendly:true});});
- // start the resource collapse without sending a real network request
- await p.evaluate(()=>{const box=document.createElement('div');box.id='blocked-test';box.style.minHeight='130px';const frame=document.createElement('iframe');frame.setAttribute('src','https://blocked.test/frame');box.append(frame);document.body.append(box);window.dispatchEvent(new Event('scroll'));window.cleanup.collapse(['https://blocked.test/frame']);});
- await p.waitForTimeout(100);
- assert.equal(await p.locator('#blocked-test').evaluate(el=>el.getBoundingClientRect().height>0),true);
+ // Prevent DNS/navigation latency from delaying the Firefox protocol response.
+ await p.route('https://blocked.test/**',route=>route.fulfill({status:200,contentType:'text/html',body:'<!doctype html>'}));
+ // Measure during an active scroll gesture inside the page, not after a
+ // round trip through the browser driver (which may outlast the idle gate).
+ const visibleDuringScroll=await p.evaluate(async()=>{
+  const box=document.createElement('div');box.id='blocked-test';box.style.minHeight='130px';
+  const frame=document.createElement('iframe');frame.setAttribute('src','https://blocked.test/frame');box.append(frame);document.body.append(box);
+  const mark=()=>window.dispatchEvent(new Event('scroll'));
+  mark();const scrolling=setInterval(mark,40);
+  try{
+   window.cleanup.collapse(['https://blocked.test/frame']);
+   await new Promise(resolve=>setTimeout(resolve,150));
+   return box.getBoundingClientRect().height>0;
+  }finally{clearInterval(scrolling);}
+ });
+ assert.equal(visibleDuringScroll,true);
  await p.waitForFunction(()=>document.querySelector('#blocked-test').getBoundingClientRect().height===0,null,{timeout:5000});
  assert.ok(await p.locator('#keep').isVisible());
  await p.evaluate(()=>window.cleanup());
