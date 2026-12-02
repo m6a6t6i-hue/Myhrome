@@ -234,6 +234,7 @@ function renderTabs(s) {
       main.replaceChildren(faviconOf(a), node("span", title, "ttl"));
     } else if (main.lastChild.textContent !== title) main.lastChild.textContent = title;
     main.title = title;
+    main.setAttribute("aria-label", title);
     main.setAttribute("aria-selected", String(a.id === s.active));
     el.lastChild.setAttribute("aria-label", tr("Zamknij kartę ") + title);
     el.hidden=!!a.groupName&&a.groupCollapsed&&a.id!==s.active;
