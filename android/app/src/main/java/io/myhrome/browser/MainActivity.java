@@ -718,8 +718,11 @@ public class MainActivity extends Activity {
         if(t.thumb==null){TextView name=label(t.title,11,MUTED);name.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setPadding(dp(4),0,dp(4),dp(6));cell.addView(name,new FrameLayout.LayoutParams(-1,-1));}
         cell.setContentDescription(t.title);return cell;
     }
+    // A restrained, continuous outline. The content is inset so it cannot cover the top/sides of the stroke.
+    int tabOutline(boolean selected,boolean priv){int accent=priv?0xff8e7cc3:ACCENT;float mix=selected?.58f:priv?.28f:.0f;return Color.rgb(Math.round(Color.red(LINE)*(1-mix)+Color.red(accent)*mix),Math.round(Color.green(LINE)*(1-mix)+Color.green(accent)*mix),Math.round(Color.blue(LINE)*(1-mix)+Color.blue(accent)*mix));}
+    GradientDrawable tabCardBackground(boolean selected,boolean priv){GradientDrawable bg=background(PANEL,18);bg.setStroke(dp(1),tabOutline(selected,priv));return bg;}
     View groupCard(String group,ArrayList<Tab> members,Dialog overview){
-        LinearLayout card=vertical();GradientDrawable bg=background(PANEL,18);bg.setStroke(dp(members.contains(current)?3:1),ACCENT);card.setBackground(bg);card.setClipToOutline(true);card.setPadding(dp(9),dp(9),dp(9),dp(9));card.setElevation(dp(members.contains(current)?6:2));
+        LinearLayout card=vertical();boolean selected=members.contains(current);card.setBackground(tabCardBackground(selected,false));card.setClipToOutline(true);card.setPadding(dp(9),dp(9),dp(9),dp(9));card.setElevation(dp(selected?5:2));
         int columns=TabGroups.previewColumns(members.size()),capacity=columns*columns;
         for(int r=0;r<columns;r++){LinearLayout row=horizontal();card.addView(row,new LinearLayout.LayoutParams(-1,0,1));
             for(int c=0;c<columns;c++){
@@ -776,7 +779,7 @@ public class MainActivity extends Activity {
         }
         if(row!=null)for(int i=members.size()%columns;i>0&&i<columns;i++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
     }
-    void tabGrid(){if(isDestroyed()||isFinishing()||lockCover!=null||authenticating)return;if(tabGridDialog!=null&&tabGridDialog.isShowing())tabGridDialog.dismiss();Dialog dialog=new Dialog(this,dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);tabGridDialog=dialog;tabGridImages.clear();dialog.setOnDismissListener(d->{if(tabGridDialog==dialog){tabGridDialog=null;tabGridImages.clear();}});LinearLayout page=vertical();page.setBackgroundColor(dark?0xff111213:0xfff1f3f4);
+    void tabGrid(){if(isDestroyed()||isFinishing()||lockCover!=null||authenticating)return;if(tabGridDialog!=null&&tabGridDialog.isShowing())tabGridDialog.dismiss();Dialog dialog=new Dialog(this,dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);tabGridDialog=dialog;tabGridImages.clear();dialog.setOnDismissListener(d->{if(tabGridDialog==dialog){tabGridDialog=null;tabGridImages.clear();}});FrameLayout themedPage=new FrameLayout(this);themedPage.setBackgroundColor(BG);if(!"classic".equals(appliedBrowserTheme))themedPage.addView(new ThemeAmbientView(this,BrowserThemes.palette(appliedBrowserTheme,dark),false),new FrameLayout.LayoutParams(-1,-1));LinearLayout page=vertical();themedPage.addView(page,new FrameLayout.LayoutParams(-1,-1));
         // a real toolbar like the browser's own: panel colour, full width, a shadow line under it
         LinearLayout head=horizontal();head.setGravity(Gravity.CENTER_VERTICAL);head.setBackgroundColor(PANEL);head.setPadding(dp(4),0,dp(6),0);head.setElevation(dp(3));
         head.addView(barIcon("close",L.t("Wróć do strony"),dialog::dismiss),new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -818,8 +821,8 @@ public class MainActivity extends Activity {
                         float fraction=(x-item.getLeft())/Math.max(1f,item.getWidth());
                         String zone=TabGroups.zone(fraction);if(item instanceof LinearLayout&&dragSource[0]!=null&&Objects.equals(t.groupName,dragSource[0].groupName)){if("center".equals(zone))return true;zone="end";}
                         marked[0]=item;targetTab[0]=t;dropZone[0]=zone;
-                        GradientDrawable border=background(0x22426681,14);
-                        if("center".equals(zone)||"end".equals(zone))border.setStroke(dp(3),ACCENT);
+                        GradientDrawable border=background((ACCENT&0x00ffffff)|0x18000000,14);
+                        if("center".equals(zone)||"end".equals(zone))border.setStroke(dp(1),ACCENT);
                         else {android.graphics.drawable.ColorDrawable line=new android.graphics.drawable.ColorDrawable(ACCENT);item.setForeground(new android.graphics.drawable.InsetDrawable(line,"after".equals(zone)?Math.max(0,item.getWidth()-dp(4)):0,0,"before".equals(zone)?Math.max(0,item.getWidth()-dp(4)):0,0));return true;}
                         item.setForeground(border);return true;
                     }
@@ -827,7 +830,7 @@ public class MainActivity extends Activity {
                     for(Map.Entry<View,Tab> entry:dropTargets.entrySet()){
                         View item=entry.getKey();Tab t=entry.getValue();
                         if(x<item.getLeft()&&item.getLeft()-x<dp(28)&&t!=dragSource[0]&&canGroup(t)){
-                            marked[0]=item;targetTab[0]=t;dropZone[0]="before";GradientDrawable border=background(0x22426681,14);border.setStroke(dp(1),ACCENT);item.setForeground(border);return true;
+                            marked[0]=item;targetTab[0]=t;dropZone[0]="before";GradientDrawable border=background((ACCENT&0x00ffffff)|0x18000000,14);border.setStroke(dp(1),ACCENT);item.setForeground(border);return true;
                         }
                     }
                     if(x>grid.getWidth()-grid.getPaddingRight()&&y>=0&&y<=scroll.getHeight())dropZone[0]="end";
@@ -850,7 +853,7 @@ public class MainActivity extends Activity {
                 }
                 continue;
             }
-            FrameLayout card=new FrameLayout(this);GradientDrawable bg=background(PANEL,18);if(t==current)bg.setStroke(dp(3),ACCENT);else if(!t.groupName.isEmpty())bg.setStroke(dp(2),ACCENT);else if(t.priv)bg.setStroke(dp(2),0xff8e7cc3);card.setBackground(bg);card.setClipToOutline(true);card.setElevation(dp(t==current?6:2));
+            FrameLayout card=new FrameLayout(this);GradientDrawable bg=tabCardBackground(t==current,t.priv);card.setBackground(bg);card.setClipToOutline(true);card.setPadding(dp(1),dp(1),dp(1),dp(1));card.setElevation(dp(t==current?5:2));
             LinearLayout col=vertical();ImageView shot=new ImageView(this);shot.setBackgroundColor(t.priv?(dark?0xff2a2440:0xffece6fb):(dark?0xff222326:0xffffffff));
             if(!t.priv&&t.thumb==null&&previewPage(t)!=null){t.thumb=previewStore.read(t.previewId,previewPage(t));if(t.thumb!=null){t.thumbUrl=t.url;t.previewAt=SystemClock.elapsedRealtime();}}
             tabGridImages.put(t,shot);renderTabPreview(t,shot);
@@ -860,7 +863,7 @@ public class MainActivity extends Activity {
             TextView x=label("×",20,MUTED);x.setGravity(Gravity.CENTER);x.setContentDescription(L.t("Zamknij kartę ")+t.title);ripple(x);bar.addView(x,new LinearLayout.LayoutParams(dp(36),dp(32)));col.addView(bar);card.addView(col,new FrameLayout.LayoutParams(-1,-1));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(cardW,cardH);lp.setMargins(dp(8),0,dp(8),0);grid.addView(card,lp);dropTargets.put(card,t);
             card.setOnClickListener(v->{UiMotion.tick(card);dialog.dismiss();select(t);});card.setOnLongClickListener(v->{if(!canGroup(t))return tabContext(t,dialog);card.setPressed(false);return card.startDragAndDrop(ClipData.newPlainText("Myhrome","tab"),new View.DragShadowBuilder(card),t,0);});
-            name.setOnClickListener(v->{dialog.dismiss();select(t);});name.setOnLongClickListener(v->tabContext(t,dialog));ripple(card);card.setBackground(bg);card.setContentDescription((t==current?L.t("Bieżąca karta: "):L.t("Karta: "))+t.title+(host!=null?", "+host:""));
+            name.setOnClickListener(v->{dialog.dismiss();select(t);});name.setOnLongClickListener(v->tabContext(t,dialog));ripple(card);card.setBackground(bg);card.setPadding(dp(1),dp(1),dp(1),dp(1));card.setContentDescription((t==current?L.t("Bieżąca karta: "):L.t("Karta: "))+t.title+(host!=null?", "+host:""));
             Runnable gone=()->{if(!reduceEffects())android.transition.TransitionManager.beginDelayedTransition(grid);grid.removeView(card);close(t);int n=tabs.size();title.setText(n==1?L.t("1 karta"):n+(n<5?L.t(" karty"):L.t(" kart")));if(!shownGroups.isEmpty()){dialog.dismiss();if(!tabs.isEmpty())tabGrid();}else if(grid.getChildCount()==0)dialog.dismiss();};
             x.setOnClickListener(v->card.animate().alpha(0).scaleX(.8f).scaleY(.8f).setDuration(reduceEffects()?60:170).withEndAction(gone).start());
             // swipe a card up to close its tab; sideways moves scroll the row
@@ -875,7 +878,7 @@ public class MainActivity extends Activity {
                     else card.animate().translationY(0).alpha(1).setDuration(reduceEffects()?60:200).start();return true;}
                 default:return false;}});
             if(!reduceEffects()){card.setAlpha(0);card.setScaleX(.92f);card.setScaleY(.92f);card.animate().alpha(1).scaleX(1).scaleY(1).setStartDelay(delay).setDuration(200).start();delay+=25;}if(t==current)focus=card;}
-        dialog.setContentView(page);Window win=dialog.getWindow();if(win!=null){win.setStatusBarColor(PANEL);win.setNavigationBarColor(dark?0xff111213:0xfff1f3f4);if(!dark)win.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);UiMotion.window(this,win,false);}
+        dialog.setContentView(themedPage);Window win=dialog.getWindow();if(win!=null){win.setStatusBarColor(PANEL);win.setNavigationBarColor(BG);if(!dark)win.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);UiMotion.window(this,win,false);}
         dialog.show();final View f=focus;if(f!=null)scroll.post(()->scroll.scrollTo(Math.max(0,f.getLeft()-(screenW-cardW)/2),0));}
     void showShield(){String host=current!=null&&MediaRules.http(current.url)?Uri.parse(current.url).getHost():null;boolean allowed=host!=null&&allowedHosts.contains(host);AlertDialog.Builder dialog=new AppAlert.Builder(this,dialogTheme()).setTitle(L.t("Ochrona witryny")).setMessage(!blockerReady?(blockerError.isEmpty()?L.t("Przygotowuję filtry…"):blockerError):L.t("Ochrona ")+(allowed?L.t("wyłączona dla tej strony"):L.t("aktywna"))+L.t("\nReklamy, trackery, cookies, powiadomienia i nakładki\nZablokowane żądania w tej sesji: ")+blockedTotal).setPositiveButton(L.t("Zamknij"),null);if(blockerReady&&host!=null)dialog.setNeutralButton(allowed?L.t("Włącz dla strony"):L.t("Wyłącz dla strony"),(d,which)->{if(shieldPort==null){toast(L.t("Ochrona ponownie nawiązuje połączenie"));return;}try{JSONObject message=new JSONObject();message.put("type","toggle");message.put("host",host);shieldPort.postMessage(message);}catch(JSONException ignored){}});if(host!=null&&blockerReady)dialog.setNegativeButton(manualHosts.contains(host)?L.t("Cookies: automatycznie"):L.t("Cookies: ręcznie"),(v,w)->{if(shieldPort!=null)try{shieldPort.postMessage(new JSONObject().put("type","consent").put("host",host));}catch(Exception ignored){}});dialog.show();}
     void showMedia(){Tab t=current;if(t==null||!MediaRules.http(t.url)){toast(L.t("Najpierw otwórz stronę"));return;}for(WebExtension.Port port:new ArrayList<>(t.ports))try{JSONObject request=new JSONObject();request.put("type","scan");port.postMessage(request);}catch(Exception ignored){}main.postDelayed(()->{if(!isDestroyed()&&current==t)mediaDialog(t);},350);}
