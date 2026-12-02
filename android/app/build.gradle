@@ -7,8 +7,8 @@ android {
         applicationId 'io.myhrome.browser'
         minSdk 29
         targetSdk 35
-        versionCode 149
-        versionName '0.9.57'
+        versionCode 150
+        versionName '0.9.58'
         ndk { abiFilters (project.findProperty('myhromeAbi') ?: 'arm64-v8a') }
     }
     compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
@@ -37,7 +37,7 @@ android {
         resources { excludes += ['META-INF/DEPENDENCIES','META-INF/LICENSE','META-INF/LICENSE.txt','META-INF/NOTICE','META-INF/NOTICE.txt','META-INF/versions/9/OSGI-INF/MANIFEST.MF','META-INF/*.kotlin_module'] }
     }
 }
-dependencies { implementation 'org.mozilla.geckoview:geckoview:161.0.20261118180411' }
+dependencies { implementation 'org.mozilla.geckoview:geckoview:161.0.20261130185826' }
 dependencies {
     def media3 = '1.11.1'
     implementation "androidx.media3:media3-transformer:$media3"
