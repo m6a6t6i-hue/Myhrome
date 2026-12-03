@@ -11,7 +11,9 @@ function consentConfig(mode) {
     enablePrehide: true,
     enableCosmeticRules: true,
     enableGeneratedRules: true,
-    enableHeuristicDetection: true,
+    // Only feeds autoconsent's own telemetry report (heuristicPatterns), which Myhrome never reads, and costs a
+    // full-document innerText (forced layout) on every detection retry while the page is being scrolled.
+    enableHeuristicDetection: false,
     enablePopupMutationObserver: true,
     detectRetries: 20,
     isMainWorld: false,
@@ -59,7 +61,22 @@ function startConsent(AutoConsent, host) {
   } catch {
     return null;
   }
+  calmWaits(instance, host.busy);
   return instance;
 }
 
-module.exports = { consentConfig, initResponse, startConsent };
+// Detection retries and rule waits keep their count; a wait that ends while the user scrolls is extended until
+// the page is still (at most 2 s more), so CMP detection does not run full rule sets in the middle of a fling.
+function calmWaits(instance, busy) {
+  const actions = instance?.domActions;
+  if (!busy || !actions || typeof actions.wait !== 'function') return;
+  const wait = actions.wait.bind(actions);
+  actions.wait = async (ms) => {
+    const result = await wait(ms);
+    const until = Date.now() + 2000;
+    for (let d = busy(); d > 0 && Date.now() < until; d = busy()) await new Promise((r) => setTimeout(r, Math.min(d + 40, until - Date.now())));
+    return result;
+  };
+}
+
+module.exports = { consentConfig, initResponse, startConsent, calmWaits };

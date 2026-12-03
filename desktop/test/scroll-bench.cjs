@@ -31,7 +31,18 @@ function bundleFor(root) {
   const { initResponse } = req('shared/consent.cjs');
   const bin = (k) => FiltersEngine.deserialize(fs.readFileSync(path.join(here, 'assets/engine-' + k + '.bin')));
   const shield = createShield({ Request, parse, ads: bin('ads'), annoyances: bin('annoyances') });
-  return { code: code + '\n//# sourceURL=myhrome-pipeline.js', shield, scriptletBundle, pageGuardSource, initResponse };
+  // bundle line -> source module, from esbuild's "// path" markers
+  const marks = [];
+  code.split('\n').forEach((line, i) => {
+    const m = /^  \/\/ (\S+\.(?:c?js|json))$/.exec(line);
+    if (m) marks.push([i, m[1].replace(/^.*?(shared|node_modules)\//, '$1/')]);
+  });
+  const moduleAt = (line) => {
+    let r = 'entry';
+    for (const [i, name] of marks) if (i <= line) r = name;
+    return r;
+  };
+  return { moduleAt, code: code + '\n//# sourceURL=myhrome-pipeline.js', shield, scriptletBundle, pageGuardSource, initResponse };
 }
 
 // deterministic "random" class names, like portals with generated CSS
@@ -77,7 +88,7 @@ let s=0;setInterval(()=>{const l=document.querySelectorAll('.slide');l[s].classL
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
 
 const STUB = `window.__bench={css:0,cosmetics:0,media:0,blocked:[],frames:[],recording:false};
-window.browser={runtime:{connectNative(){return {postMessage(m){if(m&&m.type==='media')window.__bench.media=Math.max(window.__bench.media,(m.items||[]).length);},onMessage:{addListener(){}}};},sendMessage:async()=>[]}};
+window.browser={runtime:{connectNative(){return {postMessage(m){if(m&&m.type==='media')window.__bench.media=Math.max(window.__bench.media,(m.items||[]).length);},onMessage:{addListener(){}},onDisconnect:{addListener(){}}};},onMessage:{addListener(){}},sendMessage:async()=>[]}};
 window.__myhromeBlocked=(u)=>window.__bench.blocked.forEach(f=>f(u));
 (function loop(t){if(window.__bench.recording)window.__bench.frames.push(t);requestAnimationFrame(loop);})(0);`;
 
@@ -85,7 +96,8 @@ async function run(browserType, browser, name, b) {
   const context = await browser.newContext({ locale: 'pl-PL', viewport: { width: 412, height: 860 }, deviceScaleFactor: 1 });
   let page;
   if (b) {
-    await context.addInitScript({ content: STUB + '\n' + b.pageGuardSource + '\n' + b.scriptletBundle(b.shield.scripts(SITE, SITE)) + '\n' + b.code });
+    await context.addInitScript({ content: STUB + '\n' + b.pageGuardSource + '\n' + b.scriptletBundle(b.shield.scripts(SITE, SITE)) });
+    await context.addInitScript({ content: b.code });
     await context.exposeFunction('__myh_status', (u) => b.shield.status(u));
     await context.exposeFunction('__myh_cosmetics', (u, m) => b.shield.cosmetics({ url: u, pageUrl: u, ...m }));
     await context.exposeFunction('__myh_consent', (u, top) => b.initResponse(filterCompactRules, require('@duckduckgo/autoconsent/rules/compact-rules.json'), { url: u, mainFrame: top, mode: 'accept' }));
@@ -145,25 +157,30 @@ async function run(browserType, browser, name, b) {
   });
   let pipelineMs = null,
     busyMs = null,
+    modules = null,
     top = null;
   if (cdp) {
     const { profile } = await cdp.send('Profiler.stop');
     const dt = new Map();
     profile.samples.forEach((id, i) => dt.set(id, (dt.get(id) || 0) + (profile.timeDeltas[i] || 0)));
-    const fn = new Map();
+    const fn = new Map(),
+      mods = new Map();
     let total = 0;
     for (const n of profile.nodes) {
       if (n.callFrame.url !== 'myhrome-pipeline.js') continue;
       const us = dt.get(n.id) || 0;
       total += us;
-      const k = (n.callFrame.functionName || '(anonymous)') + ':' + n.callFrame.lineNumber;
+      const mod = b.moduleAt(n.callFrame.lineNumber);
+      mods.set(mod, (mods.get(mod) || 0) + us);
+      const k = mod + ' ' + (n.callFrame.functionName || '(anonymous)') + ':' + n.callFrame.lineNumber;
       fn.set(k, (fn.get(k) || 0) + us);
     }
     pipelineMs = total / 1000;
     let busy = 0;
     for (const n of profile.nodes) if (!['(idle)', '(program)', '(garbage collector)'].includes(n.callFrame.functionName)) busy += dt.get(n.id) || 0;
     busyMs = busy / 1000;
-    top = [...fn].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => [k, Math.round(v / 100) / 10]);
+    top = [...fn].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, v]) => [k, Math.round(v / 100) / 10]);
+    modules = Object.fromEntries([...mods].sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, Math.round(v / 100) / 10]));
   }
   const state = await page.evaluate(() => {
     const vis = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
@@ -199,6 +216,7 @@ async function run(browserType, browser, name, b) {
     over50: d.filter((x) => x > 50).length,
     pipelineMs,
     busyMs,
+    modules,
     top,
     ...state,
   };
@@ -216,7 +234,7 @@ async function run(browserType, browser, name, b) {
           const res = await run(browserType, browser, name, b);
           res.run = r;
           results.push(res);
-          console.log(JSON.stringify({ ...res, top: undefined }));
+          console.log(JSON.stringify({ ...res, top: undefined, modules: undefined }));
         }
     } finally {
       await browser.close();
@@ -234,11 +252,17 @@ async function run(browserType, browser, name, b) {
       for (const k of ['fps', 'p50', 'p95', 'p99', 'max', 'over33', 'over50', 'pipelineMs', 'busyMs', 'adsVisible', 'adsTotal', 'articlesHidden', 'css', 'cosmetics', 'media', 'chunks']) row[k] = med(rs.map((x) => x[k]));
       row.cookieBanner = rs.map((x) => x.cookieBanner);
       row.top = rs.find((x) => x.top)?.top;
+      const ms = rs.filter((x) => x.modules);
+      if (ms.length) {
+        row.modules = {};
+        for (const k of new Set(ms.flatMap((x) => Object.keys(x.modules)))) row.modules[k] = med(ms.map((x) => x.modules[k] || 0));
+      }
       summary.push(row);
     }
   console.log('\nSUMMARY');
-  for (const r of summary) console.log(JSON.stringify({ ...r, top: undefined }));
+  for (const r of summary) console.log(JSON.stringify({ ...r, top: undefined, modules: undefined }));
   for (const r of summary) if (r.top) console.log('TOP ' + r.browser + ' ' + r.config + ': ' + JSON.stringify(r.top));
+  for (const r of summary) if (r.modules) console.log('MODULES ' + r.browser + ' ' + r.config + ': ' + JSON.stringify(r.modules));
   fs.writeFileSync(process.env.BENCH_OUT || 'scroll-bench.json', JSON.stringify({ summary, results }, null, 1));
 })().catch((e) => {
   console.error(e);

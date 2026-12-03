@@ -5,7 +5,7 @@ const { createExtended } = require('./extended.cjs');
 const { startConsent } = require('./consent.cjs');
 const { startVideoGuard } = require('./video-guard.cjs');
 const { startVeil } = require('./page-veil.cjs');
-const { later } = require('./calm.cjs');
+const { later, interactionDelay } = require('./calm.cjs');
 const {collectBatch,commitBatch}=require('./cosmetic-batch.cjs');
 const {createQueue}=require('./cosmetic-queue.cjs');
 
@@ -85,7 +85,7 @@ function startContent(host) {
       videoGuard = () => {};
     }
     if (!status || stopped) return;
-    if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: (code, id) => (veil.poke(), host.evaluate(code, id)) });
+    if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: (code, id) => (veil.poke(), host.evaluate(code, id)), busy: () => interactionDelay(window) });
     if (!status.ads && !status.cookies) return;
     observer=new MutationObserver(records=>{queue.mutate(records);if(queue.pending())schedule();});
     observer.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['class','id','href']});

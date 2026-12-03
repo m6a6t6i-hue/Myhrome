@@ -16,6 +16,8 @@ function watch(w) {
 }
 // Android bundles opt into one admission gate per isolated JS realm. Separate extension realms do not share state.
 function configureBackground(w){watch(w).background=true;}
+// ms until the page counts as still (0 when it is); the same gate later() uses
+function interactionDelay(w){const s=watch(w),now=Date.now();return Math.max(0,s.until-now,s.background?s.next-now:0,s.background&&s.touching?100:0);}
 // like setTimeout(fn, delay), but waits out scrolling and prefers idle time
 function later(w, fn, delay = 0, signal) {
   const s = watch(w);
@@ -37,4 +39,4 @@ function later(w, fn, delay = 0, signal) {
   };
   return w.setTimeout(run, delay);
 }
-module.exports = { later, watch, configureBackground };
+module.exports = { later, watch, configureBackground, interactionDelay };
