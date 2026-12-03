@@ -31,8 +31,10 @@ if (/^https?:$/.test(location.protocol)) {
   configureBackground(window);
   try {
     if (/^image\//.test(document.contentType || '')) {
-      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startImageGestures(document), { once: true });
-      else startImageGestures(document);
+      // the app keeps its own two-finger page turn away from an image that turns itself
+      const start = () => { if (startImageGestures(document)) browser.runtime.sendNativeMessage('myhrome_motion', { type: 'image-doc', url: location.href }).catch(() => {}); };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+      else start();
     }
   } catch {}
 

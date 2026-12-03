@@ -3,9 +3,9 @@
 // On release the angle settles on the nearest quarter turn; a double tap resets. Android content script, top frame.
 function startImageGestures(doc = document) {
   const w = doc.defaultView;
-  if (!w || w.top !== w || !/^image\//.test(doc.contentType || '')) return;
+  if (!w || w.top !== w || !/^image\//.test(doc.contentType || '')) return false;
   const img = doc.querySelector('body > img');
-  if (!img) return;
+  if (!img) return false;
   let angle = 0,
     scale = 1,
     x = 0,
@@ -13,7 +13,10 @@ function startImageGestures(doc = document) {
     start = null,
     lastTap = 0;
   const css = doc.createElement('style');
-  css.textContent = 'html,body{touch-action:none;overflow:hidden;height:100%;margin:0;background:#0e0e0f}body{display:flex;align-items:center;justify-content:center}body>img{max-width:100vw;max-height:100vh;transform-origin:50% 50%;will-change:transform;cursor:default}';
+  // !important: the engine's own image-document styles (shrink-to-fit classes, background) must not win.
+  // No will-change: a permanently promoted layer is rasterized once at its first size, and after a zoom or a turn
+  // parts of it came out black or blank. The image is drawn from its decoded texture at every frame instead.
+  css.textContent = 'html,body{touch-action:none!important;overflow:hidden!important;height:100%!important;margin:0!important;background:#0e0e0f!important}body{display:flex!important;align-items:center;justify-content:center}body>img{max-width:100vw!important;max-height:100vh!important;width:auto!important;height:auto!important;margin:0!important;position:static!important;transform-origin:50% 50%;cursor:default;image-orientation:from-image}';
   (doc.head || doc.documentElement).appendChild(css);
   const apply = (smooth) => {
     img.style.transition = smooth ? 'transform .26s cubic-bezier(.2,.7,.2,1)' : 'none';
@@ -67,8 +70,9 @@ function startImageGestures(doc = document) {
     },
     { passive: false },
   );
-  doc.addEventListener('touchend', (e) => {
-    if (e.touches.length > 0) {
+  // touchcancel too: when the app takes the gesture over, the turn must still settle instead of staying crooked
+  const release = (e) => {
+    if (e.type === 'touchend' && e.touches.length > 0) {
       if (e.touches.length === 1) start = { cx: e.touches[0].clientX, cy: e.touches[0].clientY, x, y, one: true };
       return;
     }
@@ -77,6 +81,9 @@ function startImageGestures(doc = document) {
     if (scale < 1) scale = 1;
     if (scale === 1) x = y = 0;
     apply(true);
-  });
+  };
+  doc.addEventListener('touchend', release);
+  doc.addEventListener('touchcancel', release);
+  return true;
 }
 module.exports = { startImageGestures };

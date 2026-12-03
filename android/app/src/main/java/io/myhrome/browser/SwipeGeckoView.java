@@ -23,6 +23,8 @@ public class SwipeGeckoView extends GeckoView {
     }
 
     Listener listener;
+    // true while the page itself handles two-finger turns (an image opened on its own): fingers go straight to Gecko
+    java.util.function.BooleanSupplier pageTwist;
     java.util.function.Consumer<Boolean> motionListener;
     boolean motionDown;
     void motion(boolean down){if(motionDown==down)return;motionDown=down;if(motionListener!=null)motionListener.accept(down);}
@@ -119,7 +121,7 @@ public class SwipeGeckoView extends GeckoView {
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) swallow = false;
             return true;
         }
-        if (action == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() == 2 && !swiping && !pulling && !zooming && listener != null) {
+        if (action == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() == 2 && !swiping && !pulling && !zooming && listener != null && (pageTwist == null || !pageTwist.getAsBoolean())) {
             twistStart = rawAngle(e);
             twistDistance = Math.max(1, distance(e));
             midX = mid(e, 0);
