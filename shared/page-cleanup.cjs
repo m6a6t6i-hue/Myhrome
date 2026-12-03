@@ -543,10 +543,9 @@ function startCleanup(doc = document, options = {}) {
   function skipInterstitial() {
     if (skipped || !ads || stopped || jsdom || w.top !== w || !doc.body || Date.now() - started > 30000) return;
     if(scrollFriendly&&Date.now()-lastInterstitial<1800)return;lastInterstitial=Date.now();
-    // textContent needs no layout and contains every word innerText shows: when it has no countdown, innerText
-    // (a full layout and text serialization of a long page) cannot have one either
-    const raw = doc.body.textContent || '';
-    if (!INTERSTITIAL.test(raw) || !/reklam|advert|anzeige|werbung|sponsor/i.test(raw)) return;
+    // An interstitial is a one-screen page (countdown, creative, skip link). On a long page the innerText below
+    // would lay out and serialize the whole document every 1.8 s for 30 s while the user scrolls it.
+    if (doc.documentElement.scrollHeight > w.innerHeight * 4) return;
     const text = (doc.body.innerText || '').slice(0, 5000);
     if (!INTERSTITIAL.test(text) || !/reklam|advert|anzeige|werbung|sponsor/i.test(text)) return;
     for (const b of doc.querySelectorAll('a[href],button,[role=button],[role=link]')) {
@@ -615,8 +614,20 @@ function startCleanup(doc = document, options = {}) {
   }
 
   let observer;
+  const STATE_ATTRS = ['class', 'id', 'style', 'hidden', 'open'];
+  let states = new WeakMap();
+  function seenState(n) {
+    if (n.nodeType !== 1) return false;
+    const sig = STATE_ATTRS.map((a) => n.getAttribute(a)).join('\u0001');
+    let set = states.get(n);
+    if (!set) states.set(n, (set = new Set()));
+    if (set.has(sig)) return true;
+    if (set.size < 16) set.add(sig);
+    return false;
+  }
   const delayedRecheck=()=>{if(scrollFriendly)later(w,recheck,0);else recheck();};
-  const onLoad=()=>{if(!scrollFriendly)enqueue(doc.body);delayedRecheck();},onShow=()=>enqueue(doc.body),onResourceLoad=e=>e.target?.matches?.('img,iframe')&&labels.size&&scheduleAd();
+  // stylesheets that arrived late can change how known states look: inspect them again after load
+  const onLoad=()=>{states=new WeakMap();if(!scrollFriendly)enqueue(doc.body);delayedRecheck();},onShow=()=>enqueue(doc.body),onResourceLoad=e=>e.target?.matches?.('img,iframe')&&labels.size&&scheduleAd();
   function start() {
     if (stopped) return;
     if (ads) {
@@ -635,6 +646,9 @@ function startCleanup(doc = document, options = {}) {
           }
           continue;
         }
+        // An element flipping between attribute states it already had (sticky header "scrolled", carousel
+        // "active", tickers) needs no new subtree walk: each state was inspected the first time it appeared.
+        if (r.type === 'attributes' && STATE_ATTRS.includes(r.attributeName) && seenState(r.target)) continue;
         if (r.addedNodes.length) {for (const n of r.addedNodes) enqueue(n.nodeType === 1 ? n : n.parentElement,n.nodeType===1);if(scrollFriendly)enqueue(r.target,false);}
         else {const n=r.target.nodeType===1?r.target:r.target.parentElement;enqueue(n,!scrollFriendly||r.type==='attributes'&&['class','id','style','hidden','open'].includes(r.attributeName));if(scrollFriendly&&r.type==='attributes')enqueue(n,false);}
       }
