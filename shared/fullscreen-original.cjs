@@ -45,21 +45,35 @@ function originalControls(video,parent){
  // every sibling is hidden unless it is or holds picture, captions, alerts or our own controls; a sibling that
  // holds some of those is opened and its other children are hidden instead.
  const SKIP=/^(SCRIPT|STYLE|LINK|TEMPLATE|SOURCE|TRACK|META|NOSCRIPT)$/;
+ // What must stay visible: the picture, our controls, and caption text. A caption is a text box named
+ // caption/subtitle with no controls in it; the player's CC button and the bar holding it are not captions.
+ const PICTURE='video,audio,canvas,myhrome-controls',CAPTION='[class*="caption" i],[class*="subtitle" i]',CONTROL='button,[role="button"],[role="switch"],[role="checkbox"],input,select,a[href]';
+ const captionText=(n)=>n.matches(CAPTION)&&!n.matches(CONTROL)&&!n.querySelector(CONTROL);
+ function keep(n){
+  if(n.matches(PICTURE)||captionText(n))return 'keep';
+  if(n.querySelector(PICTURE))return 'open';
+  for(const c of n.querySelectorAll(CAPTION))if(captionText(c))return 'open';
+  return 'hide';
+ }
  function sweepIn(el,depth){
   for(const c of el.children){
-   if(SKIP.test(c.tagName)||c.matches(CONTENT))continue;
-   if(c.querySelector(CONTENT)){if(depth<6)sweepIn(c,depth+1);continue;}
+   if(SKIP.test(c.tagName))continue;
+   const k=keep(c);
+   if(k==='keep')continue;
+   if(k==='open'){if(depth<8)sweepIn(c,depth+1);continue;}
    swept.add(c);hideForced(c);
   }
  }
  function sweep(){
   if(!active||!parent.contains(video))return;
-  for(const n of swept)if(!n.isConnected||n.matches(CONTENT)||n.querySelector(CONTENT)){swept.delete(n);restoreNode(n);}
+  for(const n of swept)if(!n.isConnected||keep(n)!=='hide'){swept.delete(n);restoreNode(n);}
   for(let node=video;node&&node!==parent;){
    const p=node.parentElement;if(!p)break;
    for(const sib of p.children){
-    if(sib===node||SKIP.test(sib.tagName)||sib.matches(CONTENT))continue;
-    if(sib.querySelector(CONTENT)){sweepIn(sib,0);continue;}
+    if(sib===node||SKIP.test(sib.tagName))continue;
+    const k=keep(sib);
+    if(k==='keep')continue;
+    if(k==='open'){sweepIn(sib,0);continue;}
     swept.add(sib);hideForced(sib);
    }
    node=p;

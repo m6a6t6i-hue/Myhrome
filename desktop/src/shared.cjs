@@ -236,11 +236,21 @@ var require_fullscreen_original = __commonJS({
         hidden.set(n, before);
       }
       const SKIP = /^(SCRIPT|STYLE|LINK|TEMPLATE|SOURCE|TRACK|META|NOSCRIPT)$/;
+      const PICTURE = "video,audio,canvas,myhrome-controls", CAPTION = '[class*="caption" i],[class*="subtitle" i]', CONTROL = 'button,[role="button"],[role="switch"],[role="checkbox"],input,select,a[href]';
+      const captionText = (n) => n.matches(CAPTION) && !n.matches(CONTROL) && !n.querySelector(CONTROL);
+      function keep(n) {
+        if (n.matches(PICTURE) || captionText(n)) return "keep";
+        if (n.querySelector(PICTURE)) return "open";
+        for (const c of n.querySelectorAll(CAPTION)) if (captionText(c)) return "open";
+        return "hide";
+      }
       function sweepIn(el, depth) {
         for (const c of el.children) {
-          if (SKIP.test(c.tagName) || c.matches(CONTENT)) continue;
-          if (c.querySelector(CONTENT)) {
-            if (depth < 6) sweepIn(c, depth + 1);
+          if (SKIP.test(c.tagName)) continue;
+          const k = keep(c);
+          if (k === "keep") continue;
+          if (k === "open") {
+            if (depth < 8) sweepIn(c, depth + 1);
             continue;
           }
           swept.add(c);
@@ -249,7 +259,7 @@ var require_fullscreen_original = __commonJS({
       }
       function sweep() {
         if (!active || !parent.contains(video)) return;
-        for (const n of swept) if (!n.isConnected || n.matches(CONTENT) || n.querySelector(CONTENT)) {
+        for (const n of swept) if (!n.isConnected || keep(n) !== "hide") {
           swept.delete(n);
           restoreNode(n);
         }
@@ -257,8 +267,10 @@ var require_fullscreen_original = __commonJS({
           const p = node.parentElement;
           if (!p) break;
           for (const sib of p.children) {
-            if (sib === node || SKIP.test(sib.tagName) || sib.matches(CONTENT)) continue;
-            if (sib.querySelector(CONTENT)) {
+            if (sib === node || SKIP.test(sib.tagName)) continue;
+            const k = keep(sib);
+            if (k === "keep") continue;
+            if (k === "open") {
               sweepIn(sib, 0);
               continue;
             }

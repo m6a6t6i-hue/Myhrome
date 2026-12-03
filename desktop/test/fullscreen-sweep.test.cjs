@@ -4,7 +4,7 @@ const { JSDOM } = require('jsdom');
 
 test('site controls around the picture are hidden by structure and stay hidden', async () => {
   const dom = new JSDOM(`<div id="fs"><div id="player"><div id="box"><video></video></div>
-    <div id="top"><button>CC</button></div><div id="mid"><button>play</button></div>
+    <div id="top"><div id="autoplay" role="switch"></div><div id="ccwrap" class="captions-button-host"><button class="caption-toggle">CC</button></div><button id="gear">s</button></div><div id="mid"><button>play</button></div>
     <div id="caps" class="caption-window">text</div>
     <div id="overlay"><div id="ctl"><button>like</button></div><div class="subtitle-line" id="sub">s</div></div>
   </div><myhrome-controls id="ours"></myhrome-controls></div>`);
@@ -15,6 +15,7 @@ test('site controls around the picture are hidden by structure and stay hidden',
   const c = originalControls(d.querySelector('video'), $('fs'));
   c.useMyhrome();
   for (const id of ['top', 'mid', 'ctl']) assert.ok(hiddenEl(id), id + ' hidden');
+  // a bar holding the CC button is not a caption: the whole top bar goes
   for (const id of ['caps', 'sub', 'box', 'overlay', 'ours', 'player']) assert.ok(!hiddenEl(id), id + ' visible');
   // the player rewrites the style of its controls, and adds new ones
   $('mid').setAttribute('style', 'opacity:1');
