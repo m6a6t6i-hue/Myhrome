@@ -19,6 +19,9 @@ function page(t) {
   let now = 1000, sequence = 0, message, disconnect;
   const timers = new Map(), scans = [];
   w.Date.now = () => now;
+  // time budgets (media index slices) read performance.now(): on a busy machine the real clock ran out
+  // mid-slice and the scan finished a step later than the fake clock expected
+  w.performance.now = () => now;
   w.setTimeout = (fn, delay = 0) => {
     const id = ++sequence;
     timers.set(id, { fn, at: now + delay });
