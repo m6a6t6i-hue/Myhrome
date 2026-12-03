@@ -680,21 +680,22 @@ var require_consent = __commonJS({
       } catch {
         return null;
       }
-      calmWaits(instance, host.busy);
+      calmDetection(instance, host.busy);
       return instance;
     }
-    function calmWaits(instance, busy) {
-      const actions = instance?.domActions;
-      if (!busy || !actions || typeof actions.wait !== "function") return;
-      const wait = actions.wait.bind(actions);
-      actions.wait = async (ms) => {
-        const result = await wait(ms);
+    function calmDetection(instance, busy) {
+      if (!busy || typeof instance?.findCmp !== "function") return;
+      const find = instance.findCmp.bind(instance);
+      let attempt = 0;
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      instance.findCmp = async (retries) => {
+        if (++attempt > 6) await sleep(1e3);
         const until = Date.now() + 2e3;
-        for (let d = busy(); d > 0 && Date.now() < until; d = busy()) await new Promise((r) => setTimeout(r, Math.min(d + 40, until - Date.now())));
-        return result;
+        for (let d = busy(); d > 0 && Date.now() < until; d = busy()) await sleep(Math.min(d + 40, until - Date.now()));
+        return find(retries);
       };
     }
-    module2.exports = { consentConfig: consentConfig2, initResponse: initResponse2, startConsent, calmWaits };
+    module2.exports = { consentConfig: consentConfig2, initResponse: initResponse2, startConsent, calmDetection };
   }
 });
 

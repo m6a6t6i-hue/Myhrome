@@ -61,22 +61,25 @@ function startConsent(AutoConsent, host) {
   } catch {
     return null;
   }
-  calmWaits(instance, host.busy);
+  calmDetection(instance, host.busy);
   return instance;
 }
 
-// Detection retries and rule waits keep their count; a wait that ends while the user scrolls is extended until
-// the page is still (at most 2 s more), so CMP detection does not run full rule sets in the middle of a fling.
-function calmWaits(instance, busy) {
-  const actions = instance?.domActions;
-  if (!busy || !actions || typeof actions.wait !== 'function') return;
-  const wait = actions.wait.bind(actions);
-  actions.wait = async (ms) => {
-    const result = await wait(ms);
+// CMP detection keeps all its attempts, but they never start in the middle of a fling (wait until the page is
+// still, at most 2 s), and after the first six they are spaced 1 s further apart: the same 21 tries cover ~25 s
+// instead of ~10 s, so late banners are still found while the first scrolls of a page meet far fewer bursts.
+// Rule steps (clicks, waits inside a CMP's own flow) are not touched.
+function calmDetection(instance, busy) {
+  if (!busy || typeof instance?.findCmp !== 'function') return;
+  const find = instance.findCmp.bind(instance);
+  let attempt = 0;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  instance.findCmp = async (retries) => {
+    if (++attempt > 6) await sleep(1000);
     const until = Date.now() + 2000;
-    for (let d = busy(); d > 0 && Date.now() < until; d = busy()) await new Promise((r) => setTimeout(r, Math.min(d + 40, until - Date.now())));
-    return result;
+    for (let d = busy(); d > 0 && Date.now() < until; d = busy()) await sleep(Math.min(d + 40, until - Date.now()));
+    return find(retries);
   };
 }
 
-module.exports = { consentConfig, initResponse, startConsent, calmWaits };
+module.exports = { consentConfig, initResponse, startConsent, calmDetection };

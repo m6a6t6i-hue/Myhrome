@@ -28,4 +28,7 @@ startContent({
   onBlocked: (fn) => window.__bench.blocked.push(fn),
 });
 // Media bridge after the Shield part, as two separate content scripts would be; a failure must not hide the other.
-try { require('../../../shared/android-media.js'); } catch (e) { console.error('bench media', e && e.stack || e); }
+// (manifest: run_at document_idle)
+const media = () => { try { require('../../../shared/android-media.js'); } catch (e) { console.error('bench media', e && e.stack || e); } };
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', media, { once: true });
+else media();

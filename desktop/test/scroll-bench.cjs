@@ -90,7 +90,9 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const STUB = `window.__bench={css:0,cosmetics:0,media:0,blocked:[],frames:[],recording:false};
 window.browser={runtime:{connectNative(){return {postMessage(m){if(m&&m.type==='media')window.__bench.media=Math.max(window.__bench.media,(m.items||[]).length);},onMessage:{addListener(){}},onDisconnect:{addListener(){}}};},onMessage:{addListener(){}},sendMessage:async()=>[]}};
 window.__myhromeBlocked=(u)=>window.__bench.blocked.forEach(f=>f(u));
-(function loop(t){if(window.__bench.recording)window.__bench.frames.push(t);requestAnimationFrame(loop);})(0);`;
+(function loop(t){if(window.__bench.recording)window.__bench.frames.push(t);requestAnimationFrame(loop);})(0);
+window.__bench.loaf=[];window.__bench.flings=[];
+try{new PerformanceObserver(l=>{if(!window.__bench.recording)return;for(const e of l.getEntries()){const ours=(e.scripts||[]).filter(s=>/myhrome-pipeline/.test(s.sourceURL||'')).reduce((a,s)=>a+s.duration,0);window.__bench.loaf.push({start:e.startTime,duration:e.duration,blocking:e.blockingDuration,ours,scripts:(e.scripts||[]).map(s=>({u:(s.sourceURL||'').split('/').pop(),f:s.sourceFunctionName,i:s.invoker,d:Math.round(s.duration)}))});}}).observe({type:'long-animation-frame',buffered:false});}catch(e){}`;
 
 async function run(browserType, browser, name, b) {
   const context = await browser.newContext({ locale: 'pl-PL', viewport: { width: 412, height: 860 }, deviceScaleFactor: 1 });
@@ -144,17 +146,23 @@ async function run(browserType, browser, name, b) {
   const started = Date.now();
   for (let c = 0; c < CYCLES; c++) {
     // fling: ~1.2 s of wheel input, then reading pause
+    const t0 = await page.evaluate(() => performance.now());
     for (let i = 0; i < 40; i++) {
       await page.mouse.wheel(0, 140);
       await page.waitForTimeout(16);
     }
+    await page.evaluate((t0) => window.__bench.flings.push([t0, performance.now() + 150]), t0);
     await page.waitForTimeout(900);
   }
   const elapsed = Date.now() - started;
-  const frames = await page.evaluate(() => {
+  const { frames, flings, loaf } = await page.evaluate(() => {
     window.__bench.recording = false;
-    return window.__bench.frames.slice();
+    return { frames: window.__bench.frames.slice(), flings: window.__bench.flings.slice(), loaf: window.__bench.loaf.slice() };
   });
+  const inFling = (t) => flings.some(([a, b]) => t >= a && t <= b);
+  const fl = [];
+  for (let i = 1; i < frames.length; i++) if (inFling(frames[i])) fl.push(frames[i] - frames[i - 1]);
+  const loaf50 = loaf.filter((e) => e.duration >= 50);
   let pipelineMs = null,
     busyMs = null,
     modules = null,
@@ -214,6 +222,13 @@ async function run(browserType, browser, name, b) {
     max: d.length ? Math.round(d[d.length - 1]) : null,
     over33: d.filter((x) => x > 33.4).length,
     over50: d.filter((x) => x > 50).length,
+    flingFrames: fl.length,
+    flingOver33: fl.filter((x) => x > 33.4).length,
+    flingMax: fl.length ? Math.round(Math.max(...fl)) : null,
+    loaf50: loaf50.length,
+    loaf50Ours: loaf50.filter((e) => e.ours > e.duration / 2).length,
+    loafOursMs: Math.round(loaf.reduce((a, e) => a + e.ours, 0)),
+    loafWorst: loaf50.sort((a, b) => b.duration - a.duration).slice(0, 3).map((e) => ({ d: Math.round(e.duration), ours: Math.round(e.ours), fling: inFling(e.start), s: e.scripts.slice(0, 4) })),
     pipelineMs,
     busyMs,
     modules,
@@ -234,7 +249,7 @@ async function run(browserType, browser, name, b) {
           const res = await run(browserType, browser, name, b);
           res.run = r;
           results.push(res);
-          console.log(JSON.stringify({ ...res, top: undefined, modules: undefined }));
+          console.log(JSON.stringify({ ...res, top: undefined, modules: undefined, loafWorst: undefined }));
         }
     } finally {
       await browser.close();
@@ -249,9 +264,10 @@ async function run(browserType, browser, name, b) {
     for (const [name] of bundles) {
       const rs = results.filter((x) => x.browser === browserType && x.config === name);
       const row = { browser: browserType, config: name };
-      for (const k of ['fps', 'p50', 'p95', 'p99', 'max', 'over33', 'over50', 'pipelineMs', 'busyMs', 'adsVisible', 'adsTotal', 'articlesHidden', 'css', 'cosmetics', 'media', 'chunks']) row[k] = med(rs.map((x) => x[k]));
+      for (const k of ['fps', 'p50', 'p95', 'p99', 'max', 'over33', 'over50', 'flingFrames', 'flingOver33', 'flingMax', 'loaf50', 'loaf50Ours', 'loafOursMs', 'pipelineMs', 'busyMs', 'adsVisible', 'adsTotal', 'articlesHidden', 'css', 'cosmetics', 'media', 'chunks']) row[k] = med(rs.map((x) => x[k]));
       row.cookieBanner = rs.map((x) => x.cookieBanner);
       row.top = rs.find((x) => x.top)?.top;
+      row.loafWorst = rs.flatMap((x) => x.loafWorst || []).sort((a, b) => b.d - a.d).slice(0, 4);
       const ms = rs.filter((x) => x.modules);
       if (ms.length) {
         row.modules = {};
@@ -260,8 +276,9 @@ async function run(browserType, browser, name, b) {
       summary.push(row);
     }
   console.log('\nSUMMARY');
-  for (const r of summary) console.log(JSON.stringify({ ...r, top: undefined, modules: undefined }));
+  for (const r of summary) console.log(JSON.stringify({ ...r, top: undefined, modules: undefined, loafWorst: undefined }));
   for (const r of summary) if (r.top) console.log('TOP ' + r.browser + ' ' + r.config + ': ' + JSON.stringify(r.top));
+  for (const r of summary) if (r.loafWorst?.length) console.log('LOAF ' + r.browser + ' ' + r.config + ': ' + JSON.stringify(r.loafWorst));
   for (const r of summary) if (r.modules) console.log('MODULES ' + r.browser + ' ' + r.config + ': ' + JSON.stringify(r.modules));
   fs.writeFileSync(process.env.BENCH_OUT || 'scroll-bench.json', JSON.stringify({ summary, results }, null, 1));
 })().catch((e) => {
