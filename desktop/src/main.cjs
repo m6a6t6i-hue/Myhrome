@@ -1663,6 +1663,21 @@ async function command(event, cmd, arg) {
       push();
       break;
     }
+    case "open-download": {
+      const d = downloads.get(arg);
+      if (panel !== "downloads" || d?.status !== "completed" || !d.file || d.opening) return;
+      d.opening = true;
+      try {
+        const failure = await shell.openPath(d.file);
+        if (failure) throw Error(failure);
+      } catch {
+        throw Error(tr("Nie udało się otworzyć pliku."));
+      } finally {
+        d.opening = false;
+      }
+      if (panel === "downloads" && win && !win.isDestroyed()) await command(event, "panel", "");
+      break;
+    }
     case "reveal": {
       const d = downloads.get(arg);
       if (d?.status === "completed" && d.file) shell.showItemInFolder(d.file);

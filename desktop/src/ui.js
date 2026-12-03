@@ -60,9 +60,9 @@ function button(text, fn, cls = "secondary") {
   n.onclick = fn;
   return n;
 }
-function entry(title, sub) {
+function entry(title, sub, open) {
   const n = node("div", null, "entry");
-  n.append(node("strong", title), node("small", sub));
+  n.append(open ? button(title, open, "file-name") : node("strong", title), node("small", sub));
   return n;
 }
 function error(message) {
@@ -513,7 +513,8 @@ function renderPanel() {
       let detail=d.detail && !["completed", "cancelled", "interrupted"].includes(d.status) ? d.detail : status + " · " + formatBytes(d.received)+(d.total>0?" / "+formatBytes(d.total):"");
       if(Number.isFinite(d.speed)&&["progress","progressing"].includes(d.status))detail+=" · "+(d.speed/1000000).toLocaleString(document.documentElement.lang||undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+" MB/s";
       if(Number.isFinite(d.eta)&&d.eta>0)detail+=" · "+tr(d.etaStage?"Etap: ok.":"Pozostało ok.")+" "+formatETA(d.eta);
-      const e = entry(d.name,detail);
+      const open = d.status === "completed" ? () => cmd("open-download", d.id) : null;
+      const e = entry(d.name, detail, open);
       const bar = node("progress");
       bar.setAttribute("aria-label", tr("Postęp pobierania"));
       if (d.total > 0) {
