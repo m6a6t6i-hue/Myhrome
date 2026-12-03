@@ -106,6 +106,24 @@ h2{margin:0;font-size:18px;font-weight:600;letter-spacing:-.3px}
 .entry small,.muted{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .actions{display:flex;gap:6px;flex-wrap:wrap}
 .secondary{background:var(--raised);min-height:30px;padding:5px 11px;font-size:12px;border-radius:6px}
+#side.library-panel{background:linear-gradient(180deg,var(--toolbar),var(--bg) 42%)}
+.library-panel .entry{position:relative;background:transparent;border-radius:3px;padding:12px 10px;gap:4px}
+.library-panel .entry:hover,.library-panel .entry:focus-within{background:var(--hover)}
+.library-panel .entry strong,.library-panel .file-name{font-size:14px;font-weight:600}
+.library-panel .entry:has(.remove-entry)>:first-child{max-width:calc(100% - 28px)}
+.library-panel .entry small{font-variant-numeric:tabular-nums}
+.library-panel .entry progress{height:2px;margin-block:5px}
+.library-panel .entry>.actions{justify-content:flex-end;gap:10px}
+.library-panel .entry>.actions:empty{display:none}
+.library-panel .entry>.actions button{min-height:24px;padding:0;background:transparent;color:var(--muted);font-size:11px}
+.library-panel .entry>.actions button:hover{color:var(--text);text-decoration:underline}
+.library-panel .remove-entry{position:absolute;top:6px;right:4px;width:28px;height:28px;padding:5px;display:grid;place-items:center;color:var(--muted);border-radius:4px}
+.library-panel .remove-entry svg{width:14px;height:14px}
+.library-panel .remove-entry:hover,.library-panel .remove-entry:focus-visible{background:var(--raised);color:var(--text)}
+@media(hover:hover){
+  .library-panel .entry:not(:hover):not(:focus-within)>.actions,
+  .library-panel .entry:not(:hover):not(:focus-within)>.remove-entry{opacity:0;pointer-events:none}
+}
 .primary{background:var(--accent);color:var(--on-accent);font-weight:600;min-height:32px;padding:6px 14px;border-radius:6px;display:inline-flex;gap:8px;align-items:center;justify-content:center}
 .primary:hover{background:var(--accent);filter:brightness(1.08)}
 .primary.small{padding:5px 11px;font-size:12px;min-height:30px}

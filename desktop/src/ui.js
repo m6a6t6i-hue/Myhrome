@@ -365,6 +365,7 @@ function renderPanel() {
   const body = $("sidebody"),
     p = state.panel,
     t = active();
+  $("side").classList.toggle("library-panel", p === "downloads" || p === "bookmarks");
   if(p==="tab-group"&&body.querySelector(".tab-group-editor")?.dataset.target===String(state.groupTarget)&&body.querySelector(".tab-group-editor")?.dataset.rename===(state.groupRename||""))return;
   if(p==="tab-search"&&body.querySelector(".tab-search-panel")){body.querySelector(".tab-search-panel").refresh?.();return;}
   if (p === "find" && body.querySelector(".find-input")) return;
@@ -515,23 +516,28 @@ function renderPanel() {
       if(Number.isFinite(d.eta)&&d.eta>0)detail+=" · "+tr(d.etaStage?"Etap: ok.":"Pozostało ok.")+" "+formatETA(d.eta);
       const open = d.status === "completed" ? () => cmd("open-download", d.id) : null;
       const e = entry(d.name, detail, open);
-      const bar = node("progress");
-      bar.setAttribute("aria-label", tr("Postęp pobierania"));
-      if (d.total > 0) {
-        bar.max = d.total;
-        bar.value = d.received;
-      } else if (d.status === "completed") {
-        bar.max = 1;
-        bar.value = 1;
+      const finished = ["completed", "cancelled", "interrupted"].includes(d.status);
+      if (finished) {
+        const remove = button("", () => cmd("forget", d.id), "remove-entry");
+        remove.title = tr("Usuń z listy");
+        remove.setAttribute("aria-label", remove.title + " — " + d.name);
+        remove.append(icon("close"));
+        e.append(remove);
+      } else {
+        const bar = node("progress");
+        bar.setAttribute("aria-label", tr("Postęp pobierania"));
+        if (d.total > 0) {
+          bar.max = d.total;
+          bar.value = d.received;
+        }
+        e.append(bar);
       }
-      e.append(bar);
       if (d.error) e.append(node("p", d.error, "error"));
       const actions = node("div", null, "actions");
       if (d.status === "completed") {
         actions.append(button(tr("Pokaż w folderze"), () => cmd("reveal", d.id)));
         actions.append(button(tr("Usuń plik"), async () => await cmd("app-confirm",tr("Przenieść „") + d.name + tr("” do kosza?")) && cmd("delete-file", d.id)));
-        actions.append(button(tr("Usuń z listy"), () => cmd("forget", d.id)));
-      } else if (["cancelled", "interrupted"].includes(d.status)) {if(d.retryable)actions.append(button(tr("Ponów"), () => cmd("retry-download", d.id)));actions.append(button(tr("Usuń z listy"), () => cmd("forget", d.id)));}
+      } else if (["cancelled", "interrupted"].includes(d.status)) {if(d.retryable)actions.append(button(tr("Ponów"), () => cmd("retry-download", d.id)));}
       else {
         if (d.pausable) actions.append(button(d.status === "paused" ? tr("Wznów") : tr("Wstrzymaj"), () => cmd("pause", d.id)));
         actions.append(button(tr("Anuluj"), () => cmd("cancel", d.id)));
@@ -559,7 +565,7 @@ function renderPanel() {
         if(p==="bookmarks"&&bookmarkFolder&&(r.folder||"")!==bookmarkFolder&&!(r.folder||"").startsWith(bookmarkFolder+"/"))continue;
         if (q && !(r.title || "").toLowerCase().includes(q) && !r.url.toLowerCase().includes(q)) continue;
         if (++n > (p === "bookmarks" ? Number.MAX_SAFE_INTEGER : 300)) break;
-        const e = entry(r.title, r.url+(p==="bookmarks"&&r.folder?" · "+r.folder:""));
+        const e = entry(r.title || r.url, r.url+(p==="bookmarks"&&r.folder?" · "+r.folder:""), p==="bookmarks" ? () => cmd("open", r.url) : null);
         const actions = node("div", null, "actions");
         actions.append(button(tr("Otwórz"), () => cmd("open", r.url)), button(tr("Usuń"), () => cmd(p === "history" ? "forget-history" : "forget-bookmark", r.url)));
         if(p==="bookmarks")actions.append(button(tr("Edytuj"),()=>{if(e.querySelector(".bookmark-edit"))return;const edit=node("div",null,"bookmark-edit");const title=node("input"),folder=node("input");title.value=r.title||r.url;folder.value=r.folder||"";title.placeholder=tr("Nazwa zakładki");folder.placeholder=tr("Folder / Podfolder");title.setAttribute("aria-label",tr("Nazwa zakładki"));folder.setAttribute("aria-label",tr("Folder"));title.className=folder.className="find-input";edit.append(title,folder,button(tr("Zapisz"),()=>{edit.remove();cmd("edit-bookmark",{url:r.url,title:title.value,folder:folder.value});}),button(tr("Anuluj"),()=>edit.remove()));e.append(edit);title.focus();}));
