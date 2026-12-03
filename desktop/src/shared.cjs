@@ -200,7 +200,7 @@ var require_fullscreen_original = __commonJS({
       return root && root !== video && root.querySelectorAll("video").length === 1 ? root : null;
     }
     function originalControls(video, parent) {
-      const hidden = /* @__PURE__ */ new Map();
+      const hidden = /* @__PURE__ */ new Map(), swept = /* @__PURE__ */ new Set();
       let active = false, observer = null, priorNative = video.controls, forcedNative = false;
       const framed = parent.tagName === "MYHROME-FS";
       const safe = (n) => n !== parent && n.matches?.(CONTROL_SELECTORS) && !n.matches(CONTENT) && !n.querySelector(CONTENT);
@@ -216,12 +216,69 @@ var require_fullscreen_original = __commonJS({
         if (!n.getAttribute("style")) n.removeAttribute("style");
       }
       function hideNode(n) {
+        if (swept.has(n)) {
+          hideForced(n);
+          return;
+        }
         if (!safe(n)) {
           restoreNode(n);
           return;
         }
         if (hidden.has(n)) {
-          for (const [key, value] of Object.entries(PROPS)) if (n.style.getPropertyValue(key) !== value || n.style.getPropertyPriority(key) !== "important") n.style.setProperty(key, value, "important");
+          reapply(n);
+          return;
+        }
+        const before = {};
+        for (const [key, value] of Object.entries(PROPS)) {
+          before[key] = [n.style.getPropertyValue(key), n.style.getPropertyPriority(key)];
+          n.style.setProperty(key, value, "important");
+        }
+        hidden.set(n, before);
+      }
+      const SKIP = /^(SCRIPT|STYLE|LINK|TEMPLATE|SOURCE|TRACK|META|NOSCRIPT)$/;
+      function sweepIn(el, depth) {
+        for (const c of el.children) {
+          if (SKIP.test(c.tagName) || c.matches(CONTENT)) continue;
+          if (c.querySelector(CONTENT)) {
+            if (depth < 6) sweepIn(c, depth + 1);
+            continue;
+          }
+          swept.add(c);
+          hideForced(c);
+        }
+      }
+      function sweep() {
+        if (!active || !parent.contains(video)) return;
+        for (const n of swept) if (!n.isConnected || n.matches(CONTENT) || n.querySelector(CONTENT)) {
+          swept.delete(n);
+          restoreNode(n);
+        }
+        for (let node = video; node && node !== parent; ) {
+          const p = node.parentElement;
+          if (!p) break;
+          for (const sib of p.children) {
+            if (sib === node || SKIP.test(sib.tagName) || sib.matches(CONTENT)) continue;
+            if (sib.querySelector(CONTENT)) {
+              sweepIn(sib, 0);
+              continue;
+            }
+            swept.add(sib);
+            hideForced(sib);
+          }
+          node = p;
+        }
+      }
+      const lenient = /* @__PURE__ */ new WeakSet();
+      function reapply(n) {
+        const off = ([key, value]) => n.style.getPropertyValue(key) !== value || !lenient.has(n) && n.style.getPropertyPriority(key) !== "important";
+        const wrong = Object.entries(PROPS).filter(off);
+        if (!wrong.length) return;
+        for (const [key, value] of wrong) n.style.setProperty(key, value, "important");
+        if (Object.entries(PROPS).some(off)) lenient.add(n);
+      }
+      function hideForced(n) {
+        if (hidden.has(n)) {
+          reapply(n);
           return;
         }
         const before = {};
@@ -258,9 +315,14 @@ var require_fullscreen_original = __commonJS({
               if (ancestor) hideNode(ancestor);
             }
           }
-          for (const n of hidden.keys()) if (!parent.contains(n)) restoreNode(n);
+          for (const n of hidden.keys()) if (!parent.contains(n)) {
+            swept.delete(n);
+            restoreNode(n);
+          }
+          sweep();
         });
         observer.observe(parent, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "id", "controls", "style", "hidden"] });
+        sweep();
       }
       function useOriginal() {
         if (active) {
@@ -268,6 +330,7 @@ var require_fullscreen_original = __commonJS({
           observer = null;
           active = false;
           for (const n of hidden.keys()) restoreNode(n);
+          swept.clear();
         }
         video.controls = priorNative || framed;
         forcedNative = framed && !priorNative;
@@ -276,6 +339,7 @@ var require_fullscreen_original = __commonJS({
         observer?.disconnect();
         observer = null;
         for (const n of hidden.keys()) restoreNode(n);
+        swept.clear();
         if (active || forcedNative) video.controls = priorNative;
         active = false;
         forcedNative = false;

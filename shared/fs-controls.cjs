@@ -314,11 +314,22 @@ function startFullscreenControls(opts = {}) {
       try { actions.get(b)(); } finally { poke(); }
     };
     const TAP_EVENTS = ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu'];
+    // The overlay lives in a closed shadow root: seen from the window, an event's path stops at the host, so the
+    // button under the finger is found through the shadow root itself (point, or focus for a keyboard click).
+    const buttonAt = (e) => {
+      if (e.type === 'click' && e.detail === 0) {
+        const f = shadow.activeElement;
+        return f && actions.has(f) ? f : null;
+      }
+      const p = e.changedTouches?.[0] || e;
+      if (!Number.isFinite(p.clientX) || !Number.isFinite(p.clientY)) return null;
+      for (let n = shadow.elementFromPoint(p.clientX, p.clientY); n && n !== shadow; n = n.parentNode) if (actions.has(n)) return n;
+      return null;
+    };
     const onTap = (e) => {
       if (!host.isConnected) return;
-      const path = e.composedPath();
-      if (!path.includes(host)) return;
-      const b = path.find((n) => actions.has(n));
+      if (!e.composedPath().includes(host)) return;
+      const b = buttonAt(e);
       if (!b) return;
       e.stopPropagation();
       if (e.type === 'pointerup' && e.isPrimary !== false && (e.pointerType !== 'mouse' || e.button === 0)) {
