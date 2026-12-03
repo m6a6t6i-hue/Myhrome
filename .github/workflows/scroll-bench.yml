@@ -28,7 +28,7 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
           BENCH_TREES: base=${{ runner.temp }}/base,new=${{ github.workspace }}
-          BENCH_RUNS: '3'
+          BENCH_RUNS: '5'
           BENCH_OUT: ${{ runner.temp }}/scroll-bench.json
         run: cd desktop && node test/scroll-bench.cjs
       - uses: actions/upload-artifact@v5

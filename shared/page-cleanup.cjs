@@ -614,20 +614,8 @@ function startCleanup(doc = document, options = {}) {
   }
 
   let observer;
-  const STATE_ATTRS = ['class', 'id', 'style', 'hidden', 'open'];
-  let states = new WeakMap();
-  function seenState(n) {
-    if (n.nodeType !== 1) return false;
-    const sig = STATE_ATTRS.map((a) => n.getAttribute(a)).join('\u0001');
-    let set = states.get(n);
-    if (!set) states.set(n, (set = new Set()));
-    if (set.has(sig)) return true;
-    if (set.size < 16) set.add(sig);
-    return false;
-  }
   const delayedRecheck=()=>{if(scrollFriendly)later(w,recheck,0);else recheck();};
-  // stylesheets that arrived late can change how known states look: inspect them again after load
-  const onLoad=()=>{states=new WeakMap();if(!scrollFriendly)enqueue(doc.body);delayedRecheck();},onShow=()=>enqueue(doc.body),onResourceLoad=e=>e.target?.matches?.('img,iframe')&&labels.size&&scheduleAd();
+  const onLoad=()=>{if(!scrollFriendly)enqueue(doc.body);delayedRecheck();},onShow=()=>enqueue(doc.body),onResourceLoad=e=>e.target?.matches?.('img,iframe')&&labels.size&&scheduleAd();
   function start() {
     if (stopped) return;
     if (ads) {
@@ -646,9 +634,6 @@ function startCleanup(doc = document, options = {}) {
           }
           continue;
         }
-        // An element flipping between attribute states it already had (sticky header "scrolled", carousel
-        // "active", tickers) needs no new subtree walk: each state was inspected the first time it appeared.
-        if (r.type === 'attributes' && STATE_ATTRS.includes(r.attributeName) && seenState(r.target)) continue;
         if (r.addedNodes.length) {for (const n of r.addedNodes) enqueue(n.nodeType === 1 ? n : n.parentElement,n.nodeType===1);if(scrollFriendly)enqueue(r.target,false);}
         else {const n=r.target.nodeType===1?r.target:r.target.parentElement;enqueue(n,!scrollFriendly||r.type==='attributes'&&['class','id','style','hidden','open'].includes(r.attributeName));if(scrollFriendly&&r.type==='attributes')enqueue(n,false);}
       }
