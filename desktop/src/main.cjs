@@ -405,6 +405,7 @@ function paintSuggestions(){
   win.contentView.addChildView(suggestionView);
   suggestionView.webContents.send("address-suggestions", {rows:m.rows,index:m.index,theme:store.browserTheme||"classic",labels:{search:tr("Szukaj"),history:tr("Historia"),bookmark:tr("Zakładki"),url:tr("Otwórz")}});
   suggestionView.setVisible(true);
+  if(suggestionView.webContents.isFocused())win.webContents.focus();
 }
 function showSuggestions(arg){
   const t=tab();
@@ -418,6 +419,9 @@ function showSuggestions(arg){
     suggestionView.setVisible(false);win.contentView.addChildView(suggestionView);
     const wc=suggestionView.webContents;
     wc.setWindowOpenHandler(()=>({action:"deny"}));wc.on("will-navigate",e=>e.preventDefault());
+    // The list never needs the keyboard (rows are picked on pointerdown, arrows come from the address bar).
+    // A freshly loaded view takes focus, which cut typing after the first letter: give it back while the list is open.
+    wc.on("focus",()=>{if(suggestionState&&win&&!win.isDestroyed())win.webContents.focus();});
     wc.once("did-finish-load",()=>{suggestionLoaded=true;paintSuggestions();});
     wc.loadFile(path.join(__dirname,"address-suggest.html")).catch(()=>closeSuggestions());
   }
