@@ -20,6 +20,8 @@ nativeTheme.on("updated", () => {
 });
 const fs = require("node:fs"),
   path = require("node:path");
+const { pathToFileURL, fileURLToPath } = require("node:url");
+const { showPrintPreview } = require("./print-preview.cjs");
 const { Worker } = require("node:worker_threads");
 const started = performance.now(),
   startup = {};
@@ -277,8 +279,9 @@ function downloadRate(d){
 }
 function emit() {
   pushTimer = null;
-  if (!win || win.isDestroyed()) return;
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
   const t = tab();
+  const history = t && !t.wc.isDestroyed() ? t.wc.navigationHistory : null;
   win.webContents.send("state", {
     active,
     panel,
@@ -346,8 +349,8 @@ function emit() {
       eta:remainingSeconds(d.received,d.total,speed),
       etaStage:d.type==="grab",
     };}),
-    canBack: t?.wc.navigationHistory.canGoBack() || false,
-    canForward: t?.wc.navigationHistory.canGoForward() || false,
+    canBack: history?.canGoBack() || false,
+    canForward: history?.canGoForward() || false,
   });
 }
 function push() {
@@ -551,7 +554,7 @@ function remember(t) {
   save();
 }
 function setLocation(t, url) {
-  if (!tabURL(url)) return;
+  if (!tabURL(url) && url !== t.localFileURL) return;
   t.url = url;
   t.allowed = allowed(t);
 }
@@ -604,7 +607,7 @@ function shortcut(wc, event, input) {
     if (!input.shift) focusAddress();
   } else if (ctrl && key === "p") {
     event.preventDefault();
-    tab()?.wc.print({});
+    void printPreview(tab());
   } else if (ctrl && input.shift && key === "n") {
     event.preventDefault();
     newTab(undefined, { priv: true });
@@ -656,24 +659,32 @@ function shortcut(wc, event, input) {
     if (key === "arrowright" && history?.canGoForward()) history.goForward();
   }
 }
+function isClaudeLoginPopup(opener, target) {
+  try {
+    const sites = ["https://claude.ai", "https://claude.com", "https://platform.claude.com", "https://accounts.google.com"];
+    return sites.includes(new URL(opener).origin) && (target === "about:blank" || sites.includes(new URL(target).origin));
+  } catch { return false; }
+}
 function newTab(url, opts = {}) {
   if (tabs.size >= 32) throw Error(tr("Możesz otworzyć do 32 kart."));
   const id = ++seq;
-  const view = new WebContentsView({
-      webPreferences: {
-        ...prefs,
-        session: opts.priv ? privateContexts.get() : webSession,
-        spellcheck: true,
-        nodeIntegrationInSubFrames: true,
-        preload: path.join(__dirname, "guest-preload.cjs"),
-      },
-    }),
-    wc = view.webContents;
+  const webPreferences = {
+    ...prefs, session: opts.priv ? privateContexts.get() : webSession,
+    plugins: true, spellcheck: true, nodeIntegrationInSubFrames: true,
+    preload: path.join(__dirname, "guest-preload.cjs")
+  };
+  const view = new WebContentsView(opts.popupContents
+    ? { webContents: opts.popupContents } : { webPreferences });
+  const wc = view.webContents;
   const t = { id, view, wc, url: "", title: opts.priv ? tr("Karta prywatna") : tr("Nowa karta"), loading: false, media: new Map(), allowed: false, count: 0, error: "", priv: !!opts.priv };
   tabs.set(id,t);tabsByContents.set(wc.id,t);
   wc.setZoomMode("manual");
   wc.on("zoom-changed",(_e,direction)=>{if(direction==="in"||direction==="out")zoomPage(wc,direction);});
-  const contentId=wc.id;wc.once("destroyed",()=>{leaveHtmlFullscreen(t);clearBlockedBatch(t);t.iconRequest=null;if(tabsByContents.get(contentId)===t)tabsByContents.delete(contentId);});
+  const contentId = wc.id;
+  wc.once("destroyed", () => {
+    tabsByContents.delete(contentId);
+    if (tabs.has(id) && win && !win.isDestroyed() && !win.webContents.isDestroyed()) closeTab(id);
+  });
   // WebRTC only uses the default route: no local addresses, no address behind a VPN
   try {
     wc.setWebRTCIPHandlingPolicy("default_public_interface_only");
@@ -692,6 +703,12 @@ function newTab(url, opts = {}) {
     if (verdict.cancel || verdict.redirect) {
       t.count++;
       push();
+    } else if (tabs.size < 32 && isClaudeLoginPopup(t.url, url)) {
+      return { action: "allow", overrideBrowserWindowOptions: { webPreferences }, createWindow: options => {
+        const child = newTab(undefined, { priv: t.priv, instant: true, popupContents: options.webContents });
+        child.openerId = t.id;
+        return child.wc;
+      }};
     } else if (httpURL(url) && tabs.size < 32) newTab(url,{priv:t.priv});
     return { action: "deny" };
   });
@@ -866,8 +883,9 @@ function closeTab(id) {
   clearTabPermissions(t.id);
   recorder.stop(t.wc);
   win.contentView.removeChildView(t.view);
-  t.wc.close();
-  tabs.delete(id);for(const [contentId,owner] of tabsByContents)if(owner===t)tabsByContents.delete(contentId);
+  tabs.delete(id);
+  if (!t.wc.isDestroyed()) t.wc.close();
+  for(const [contentId,owner] of tabsByContents)if(owner===t)tabsByContents.delete(contentId);
   if(t.priv&&![...tabs.values()].some(x=>x.priv))privateContexts.retire();
   // closing the last tab closes the browser, like Chrome
   if (!tabs.size) {
@@ -875,7 +893,7 @@ function closeTab(id) {
     setImmediate(() => win?.close());
     return;
   }
-  else if (active === id) select([...tabs.keys()].at(-1));
+  if (active === id) select(tabs.has(t.openerId) ? t.openerId : [...tabs.keys()].at(-1), { instant: !!t.openerId });
   layout();
   push();
   save();
@@ -1188,13 +1206,13 @@ async function command(event, cmd, arg) {
         { label: tr("Historia"), click: open("history") },
         { label: tr("Pobrane"), click: open("downloads") },
         { type: "separator" },
-        { label: tr("Narzędzia strony"), enabled: page, submenu:[
+        { label: tr("Narzędzia strony"), enabled: page || !!t?.localFileURL, submenu:[
         { label: tr("Tryb czytania"), enabled: page, click: () => tab()?.wc.send("myhrome:reader") },
         { label: tr("Przetłumacz stronę"), enabled: page, submenu: translationPolicy.languages.map(([code,label])=>({label:tr(label),click:()=>void translate(t,code).catch(()=>status(tr("Nie udało się otworzyć tłumaczenia.")))})) },
         { label: tr("Pobierz wideo i audio"), enabled: page, click: open("media") },
         { label: tr("Uzupełnij formularz"), enabled: page&&!t?.priv&&t?.url?.startsWith("https:"), click: ()=>void fillCurrentForm().catch(()=>status(tr("Nie udało się uzupełnić formularza."))) },
         { label: tr("Znajdź na stronie"), accelerator: "CmdOrCtrl+F", enabled: page, click: open("find") },
-        { label: tr("Drukuj…"), accelerator: "CmdOrCtrl+P", enabled: page, click: () => tab()?.wc.print({}) },
+        { label: tr("Drukuj…"), accelerator: "CmdOrCtrl+P", enabled: page || !!t?.localFileURL, click: () => void printPreview(t) },
         { label: tr("Zapisz jako PDF…"), enabled: page, click: () => savePdf(tab()) },
         ]},
         { type: "separator" },
@@ -1761,6 +1779,20 @@ async function translate(t,language) {
   if(tabs.size>=32)return status(tr("Możesz otworzyć do 32 kart."));
   newTab(target,{priv:t.priv});
 }
+async function printPreview(t) {
+  if (!t?.url || t.printPending || t.wc.isDestroyed()) return;
+  const source = t.url;
+  t.printPending = true;
+  try {
+    const pdf = source === t.localFileURL && new URL(source).pathname.toLowerCase().endsWith(".pdf")
+      ? await fs.promises.readFile(fileURLToPath(source))
+      : await t.wc.printToPDF({ printBackground: true, preferCSSPageSize: true, pageSize: "A4" });
+    if (t !== tab() || t.wc.isDestroyed() || source !== t.url || !win || win.isDestroyed()) return;
+    await showPrintPreview(win, pdf, (LANG === "pl" ? "Podgląd wydruku" : "Print preview") + " — " + t.title, prefs);
+  } catch {
+    if (t === tab() && win && !win.isDestroyed()) status(tr("Nie udało się przygotować wydruku"));
+  } finally { t.printPending = false; }
+}
 async function savePdf(t) {
   if (!t || !httpURL(t.url)) return;
   const source=t.url,contents=t.wc;
@@ -1874,7 +1906,10 @@ app.whenReady().then(async () => {
   const permissions = new Set();
   permissionsRef = permissions;
   // permissions, media discovery and downloads, the same for the normal and the private session
+  const registerFileDrop = s => s.registerPreloadScript({ type: "frame", filePath: path.join(__dirname, "file-drop-preload.cjs") });
+  registerFileDrop(session.defaultSession);
   const setupSession = (s) => {
+  registerFileDrop(s);
   let choosingPasskey=false;
   s.on("select-webauthn-account",async (_event,details,callback)=>{
     let selected,owns=false;
@@ -2090,6 +2125,28 @@ app.whenReady().then(async () => {
     tabs.clear();tabsByContents.clear();
     privateContexts?.retire();
     win = null;
+  });
+  ipcMain.on("myhrome:dropped-files", async (event, files) => {
+    const origin = tab();
+    if (!origin || !win || win.isDestroyed() ||
+        (event.sender !== win.webContents && event.sender !== origin.wc) || !Array.isArray(files)) return;
+    const supported = /\.(pdf|txt|png|jpe?g|gif|webp|avif|bmp|mp[34]|wav|ogg|webm)$/i;
+    for (const file of files.slice(0, 32)) {
+      if (typeof file !== "string" || !path.isAbsolute(file) || !supported.test(file)) {
+        status(LANG === "pl" ? "Nieobsługiwany typ pliku." : "Unsupported file type.");
+        continue;
+      }
+      const stat = await fs.promises.stat(file).catch(() => null);
+      if (!win || win.isDestroyed() || !tabs.has(origin.id)) return;
+      if (!stat?.isFile()) continue;
+      if (tabs.size >= 32) return status(tr("Możesz otworzyć do 32 kart."));
+      const t = newTab(undefined, { priv: origin.priv, instant: true });
+      t.localFileURL = pathToFileURL(file).href;
+      t.url = t.localFileURL;
+      t.title = path.basename(file);
+      layout(); push();
+      await t.wc.loadURL(t.url).catch(() => {});
+    }
   });
   ipcMain.handle("browser:command", command);
   ipcMain.on("address-suggestion-pick",(e,index)=>{if(suggestionView&&e.sender===suggestionView.webContents&&e.senderFrame===e.sender.mainFrame)chooseSuggestion(index);});
