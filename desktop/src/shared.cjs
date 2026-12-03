@@ -632,7 +632,9 @@ var require_consent = __commonJS({
         enablePrehide: true,
         enableCosmeticRules: true,
         enableGeneratedRules: true,
-        enableHeuristicDetection: true,
+        // Only feeds autoconsent's own telemetry report (heuristicPatterns), which Myhrome never reads, and costs a
+        // full-document innerText (forced layout) on every detection retry while the page is being scrolled.
+        enableHeuristicDetection: false,
         enablePopupMutationObserver: true,
         detectRetries: 20,
         isMainWorld: false,
@@ -678,9 +680,22 @@ var require_consent = __commonJS({
       } catch {
         return null;
       }
+      calmDetection(instance, host.busy);
       return instance;
     }
-    module2.exports = { consentConfig: consentConfig2, initResponse: initResponse2, startConsent };
+    function calmDetection(instance, busy) {
+      if (!busy || typeof instance?.findCmp !== "function") return;
+      const find = instance.findCmp.bind(instance);
+      let attempt = 0;
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      instance.findCmp = async (retries) => {
+        if (++attempt > 6) await sleep(1e3);
+        const until = Date.now() + 2e3;
+        for (let d = busy(); d > 0 && Date.now() < until; d = busy()) await sleep(Math.min(d + 40, until - Date.now()));
+        return find(retries);
+      };
+    }
+    module2.exports = { consentConfig: consentConfig2, initResponse: initResponse2, startConsent, calmDetection };
   }
 });
 
@@ -1819,6 +1834,10 @@ var require_calm = __commonJS({
     function configureBackground(w) {
       watch(w).background = true;
     }
+    function interactionDelay(w) {
+      const s = watch(w), now = Date.now();
+      return Math.max(0, s.until - now, s.background ? s.next - now : 0, s.background && s.touching ? 100 : 0);
+    }
     function later(w, fn, delay = 0, signal) {
       const s = watch(w);
       const run = () => {
@@ -1856,7 +1875,7 @@ var require_calm = __commonJS({
       };
       return w.setTimeout(run, delay);
     }
-    module2.exports = { later, watch, configureBackground };
+    module2.exports = { later, watch, configureBackground, interactionDelay };
   }
 });
 

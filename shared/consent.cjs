@@ -11,7 +11,9 @@ function consentConfig(mode) {
     enablePrehide: true,
     enableCosmeticRules: true,
     enableGeneratedRules: true,
-    enableHeuristicDetection: true,
+    // Only feeds autoconsent's own telemetry report (heuristicPatterns), which Myhrome never reads, and costs a
+    // full-document innerText (forced layout) on every detection retry while the page is being scrolled.
+    enableHeuristicDetection: false,
     enablePopupMutationObserver: true,
     detectRetries: 20,
     isMainWorld: false,
@@ -59,7 +61,25 @@ function startConsent(AutoConsent, host) {
   } catch {
     return null;
   }
+  calmDetection(instance, host.busy);
   return instance;
 }
 
-module.exports = { consentConfig, initResponse, startConsent };
+// CMP detection keeps all its attempts, but they never start in the middle of a fling (wait until the page is
+// still, at most 2 s), and after the first six they are spaced 1 s further apart: the same 21 tries cover ~25 s
+// instead of ~10 s, so late banners are still found while the first scrolls of a page meet far fewer bursts.
+// Rule steps (clicks, waits inside a CMP's own flow) are not touched.
+function calmDetection(instance, busy) {
+  if (!busy || typeof instance?.findCmp !== 'function') return;
+  const find = instance.findCmp.bind(instance);
+  let attempt = 0;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  instance.findCmp = async (retries) => {
+    if (++attempt > 6) await sleep(1000);
+    const until = Date.now() + 2000;
+    for (let d = busy(); d > 0 && Date.now() < until; d = busy()) await sleep(Math.min(d + 40, until - Date.now()));
+    return find(retries);
+  };
+}
+
+module.exports = { consentConfig, initResponse, startConsent, calmDetection };

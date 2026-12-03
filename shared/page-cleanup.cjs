@@ -317,13 +317,18 @@ function startCleanup(doc = document, options = {}) {
   // random per page load, published in window.__INIT_CONFIG__.randvar. Read it from the inline config script.
   let slotClass = null,
     slotTries = 0;
+  const readScripts = new WeakSet();
   function findSlotClass() {
     if (slotClass || slotTries > 60) return;
     if(scrollFriendly&&Date.now()-lastSlotSearch<1500)return;lastSlotSearch=Date.now();
     slotTries++;
     for (const sc of doc.querySelectorAll('script:not([src])')) {
+      // an inline script's text does not change once parsed: read each one once, not every 1.5 s for 90 s
+      if (readScripts.has(sc)) continue;
       const t = sc.textContent;
-      if (t.length < 100 || !t.includes('randvar')) continue;
+      if (t.length < 100) continue;
+      readScripts.add(sc);
+      if (!t.includes('randvar')) continue;
       const m = /"randvar"\s*:\s*"([A-Za-z][\w-]{5,40})"/.exec(t);
       if (!m) continue;
       slotClass = m[1];
