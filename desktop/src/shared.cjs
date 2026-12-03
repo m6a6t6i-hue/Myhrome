@@ -220,7 +220,10 @@ var require_fullscreen_original = __commonJS({
           restoreNode(n);
           return;
         }
-        if (hidden.has(n)) return;
+        if (hidden.has(n)) {
+          for (const [key, value] of Object.entries(PROPS)) if (n.style.getPropertyValue(key) !== value || n.style.getPropertyPriority(key) !== "important") n.style.setProperty(key, value, "important");
+          return;
+        }
         const before = {};
         for (const [key, value] of Object.entries(PROPS)) {
           before[key] = [n.style.getPropertyValue(key), n.style.getPropertyPriority(key)];
@@ -257,7 +260,7 @@ var require_fullscreen_original = __commonJS({
           }
           for (const n of hidden.keys()) if (!parent.contains(n)) restoreNode(n);
         });
-        observer.observe(parent, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "id", "controls"] });
+        observer.observe(parent, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "id", "controls", "style", "hidden"] });
       }
       function useOriginal() {
         if (active) {

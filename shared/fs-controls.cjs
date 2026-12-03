@@ -291,17 +291,41 @@ function startFullscreenControls(opts = {}) {
       n.append(...kids);
       return n;
     };
+    // Buttons act on the window's capture phase, before any page handler. Site players (YouTube mobile) swallow
+    // taps on their fullscreen container: they cancel the click or handle the touch themselves, so a tap on
+    // "Pobierz wideo" reached the player instead of the button. A tap on one of our buttons now never reaches
+    // the page at all; the button fires on pointerup (or on a keyboard click).
+    const actions = new WeakMap();
     const btn = (icon, label, fn, cls = '') => {
       const b = el('button', cls, typeof icon === 'string' && ICON[icon] ? svg(icon) : icon);
       b.setAttribute('aria-label', label);
       b.title = label;
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        fn();
-        poke();
-      });
+      actions.set(b, fn);
       return b;
     };
+    const fire = (b) => {
+      if (b.disabled) return;
+      try { actions.get(b)(); } finally { poke(); }
+    };
+    const TAP_EVENTS = ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu'];
+    const onTap = (e) => {
+      if (!host.isConnected) return;
+      const path = e.composedPath();
+      if (!path.includes(host)) return;
+      const b = path.find((n) => actions.has(n));
+      if (!b) return;
+      e.stopPropagation();
+      if (e.type === 'pointerup' && e.isPrimary !== false && (e.pointerType !== 'mouse' || e.button === 0)) {
+        if (e.cancelable) e.preventDefault();
+        fire(b);
+      } else if (e.type === 'click') {
+        e.preventDefault();
+        if (e.detail === 0) fire(b);
+      } else if (e.type === 'touchend' || e.type === 'contextmenu' || e.type === 'dblclick') {
+        if (e.cancelable) e.preventDefault();
+      }
+    };
+    for (const t of TAP_EVENTS) addEventListener(t, onTap, { capture: true, passive: false });
     const fill = el('div', 'fill'),
       buf = el('div', 'buf'),
       knob = el('div', 'knob'),
@@ -797,6 +821,7 @@ function startFullscreenControls(opts = {}) {
         clearTimeout(hudTimer);
         cancelAnimationFrame(frame);
         removeEventListener('keydown', keys, true);
+        for (const t of TAP_EVENTS) removeEventListener(t, onTap, true);
         for (const t of events) video.removeEventListener(t, onMedia);
         host.remove();
       },
