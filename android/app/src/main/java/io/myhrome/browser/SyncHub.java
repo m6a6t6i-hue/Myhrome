@@ -47,7 +47,8 @@ import org.json.JSONObject;
  * Callbacks run on network threads; the activity moves them to the UI thread.
  */
 final class SyncHub {
-    static final int DISCOVERY = 47811, PORT = 47812, MAX_FRAME = 48 * 1024 * 1024;
+    static final int DISCOVERY = 47811, PORT = 47812, MAX_FRAME = 48 * 1024 * 1024, HELLO_MAX = 4096, MAX_PENDING = 2;
+    private final java.util.concurrent.atomic.AtomicInteger pending=new java.util.concurrent.atomic.AtomicInteger();
     static final byte[] INFO = "myhrome-sync-1".getBytes(StandardCharsets.UTF_8);
 
     static final class Device { String id, name, platform, host; int port; }
@@ -126,7 +127,9 @@ final class SyncHub {
                 synchronized(SyncHub.this){if(!running||generation!=epoch){s.close();return;}server=s;port=s.getLocalPort();}
                 while (running) {
                     Socket c = s.accept();
-                    if(track(c,epoch))thread("sync-in", () -> incoming(c));
+                    // Connections that are not an accepted link yet: few at a time, so nobody on the network can flood memory or dialogs.
+                    if(pending.incrementAndGet()>MAX_PENDING){pending.decrementAndGet();try{c.close();}catch(Exception ignored){}continue;}
+                    if(track(c,epoch))thread("sync-in", () -> {boolean[] released={false};Runnable release=()->{if(!released[0]){released[0]=true;pending.decrementAndGet();}};try{incoming(c,release);}finally{release.run();}});else pending.decrementAndGet();
                 }
             } catch (Exception e) { android.util.Log.w("MyhromeSync", "tcp", e); }
         });
@@ -215,7 +218,7 @@ final class SyncHub {
         });
     }
 
-    private void incoming(Socket s) {
+    private void incoming(Socket s,Runnable release) {
         Link allocated=null;
         try {
             s.setTcpNoDelay(true);s.setKeepAlive(true);
@@ -239,7 +242,7 @@ final class SyncHub {
                 link.close(false);
                 return;
             }
-            JSONObject r = new JSONObject(); r.put("t", "accept"); link.send(r);
+            JSONObject r = new JSONObject(); r.put("t", "accept"); link.send(r);release.run();
             link.liveHeartbeat=session.peer.heartbeat&&("web".equals(offer.optString("kind"))||"note".equals(offer.optString("kind")));
             host.linked(link, offer);
         } catch (Exception e) {
@@ -279,7 +282,7 @@ final class SyncHub {
         hello.put("t", "hello"); hello.put("v", 1); hello.put("id", id); hello.put("name", name); hello.put("platform", "android");hello.put("heartbeat",true);
         hello.put("pub", Base64.getEncoder().encodeToString(mine));
         if (initiator) writeFrame(session.out, hello.toString().getBytes(StandardCharsets.UTF_8));
-        JSONObject theirsHello = new JSONObject(new String(readFrame(session.in), StandardCharsets.UTF_8));
+        JSONObject theirsHello = new JSONObject(new String(readFrame(session.in,HELLO_MAX), StandardCharsets.UTF_8));
         if (!"hello".equals(theirsHello.optString("t"))||theirsHello.optInt("v")!=1||!Pairing.validId(theirsHello.optString("id"))||theirsHello.optString("pub").length()>1024) throw new IOException("bad hello");
         byte[] theirs = Base64.getDecoder().decode(theirsHello.getString("pub"));
         session.peer.id = theirsHello.optString("id");
@@ -306,9 +309,10 @@ final class SyncHub {
         return mac.doFinal();
     }
     static byte[] concat(byte[] a, byte[] b) { byte[] o = new byte[a.length + b.length]; System.arraycopy(a, 0, o, 0, a.length); System.arraycopy(b, 0, o, a.length, b.length); return o; }
-    static byte[] readFrame(DataInputStream in) throws IOException {
+    static byte[] readFrame(DataInputStream in) throws IOException { return readFrame(in, MAX_FRAME); }
+    static byte[] readFrame(DataInputStream in,int limit) throws IOException {
         int n = in.readInt();
-        if (n < 0 || n > MAX_FRAME) throw new IOException("frame");
+        if (n < 0 || n > limit) throw new IOException("frame");
         byte[] b = new byte[n]; in.readFully(b); return b;
     }
     static void writeFrame(DataOutputStream out, byte[] body) throws IOException {

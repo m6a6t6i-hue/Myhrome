@@ -1,10 +1,10 @@
 {
   "name": "myhrome-browser",
-  "version": "0.9.59",
+  "version": "0.9.60",
   "description": "Myhrome: browser without ads, pop-ups and cookie prompts, with video download",
   "main": "src/main.cjs",
   "author": "Myhrome contributors",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "private": true,
   "scripts": {
     "start": "electron .",

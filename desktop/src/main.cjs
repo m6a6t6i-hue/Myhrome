@@ -1417,7 +1417,7 @@ async function command(event, cmd, arg) {
       status(tr("Czekam na akceptację na ") + device.name + "…");
       let link;
       try {
-        link = await syncHub().offer(device, { kind: t.note ? "note" : "web", url: t.note ? "" : t.url, title: t.title, note: t.note ? store.notes[t.note] || "" : undefined },undefined,paired?.secret);
+        link = await syncHub().offer(device, { kind: t.note ? "note" : "web", url: t.note ? "" : t.url, title: t.title, note: t.note ? store.notes[t.note] || "" : undefined },paired?undefined:l=>{status(tr("Kod połączenia: ")+l.verificationCode()+" "+tr("Porównaj go na ")+device.name+".");return true;},paired?.secret);
       } catch (e) {
         throw Error(e.message === "rejected" ? device.name + tr(" odrzucił synchronizację.") : tr("Nie udało się połączyć z ") + device.name + ".");
       }
@@ -2515,6 +2515,7 @@ function receiveRemoteTabs(link){if(!settingsReady()||!remotePair(link.peer)||li
  }catch{}finally{link.close();}});}
 function syncHub() {
   if (hub) return hub;
+  let tabOfferOpen = false, tabOfferQuietUntil = 0;
   hub = createSync({
     id: store.deviceId,
     name: require("node:os").hostname().slice(0, 40) || "Windows",
@@ -2530,6 +2531,10 @@ function syncHub() {
       if(librarySync.isLibrary(offer.kind)){const c=librarySync.categories(offer);if(!c||!pairing.validId(peer.id)||libraryBusy||vaultReadFailed||!safeStorage.isEncryptionAvailable())return false;libraryBusy=true;let ok=false;try{ok=offer.kind===pairing.TRUSTED?pairing.allows(pairStore().get(peer.id),c):await verifyLibrary(peer,link.verificationCode(),{...c,kind:offer.kind},true);return ok&&!link.closed;}finally{if(!ok||link.closed)libraryBusy=false;}}
       if(offer.kind!=="web"&&offer.kind!=="note")return false;
       if (tabs.size >= 32) return false;
+      // One question at a time, and a short pause after each, so a device on the network cannot flood the screen.
+      if (tabOfferOpen || Date.now() < tabOfferQuietUntil) return false;
+      tabOfferOpen = true;
+      try {
       const what = offer.kind === "note" ? tr("notatkę") : String(offer.url || "").slice(0, 200);
       win.show();
       win.focus();
@@ -2537,13 +2542,14 @@ function syncHub() {
         type: "question",
         title: tr("Synchronizacja karty"),
         message: peer.name + tr(" chce zsynchronizować kartę"),
-        detail: tr(link.authenticatedLive?"Urządzenie uwierzytelnione":"Połączenie jednorazowe (bez weryfikacji urządzenia)")+"\n"+String(offer.title || "").slice(0,120)+"\n"+what,
+        detail: (link.authenticatedLive?tr("Urządzenie uwierzytelnione"):tr("Połączenie jednorazowe (bez weryfikacji urządzenia)")+"\n"+tr("Kod połączenia: ")+link.verificationCode()+"\n"+tr("Akceptuj tylko, jeśli ten sam kod widać na urządzeniu wysyłającym."))+"\n\n"+String(offer.title || "").slice(0,120)+"\n"+what,
         buttons: [tr("Akceptuj"), tr("Odrzuć")],
         defaultId: 1,
         cancelId: 1,
         noLink: true,
       });
       return r.response === 0&&tabs.size<32&&!link.closed;
+      } finally { tabOfferOpen = false; tabOfferQuietUntil = Date.now() + 3000; }
     },
     onLink: (link, offer) => {
       if(offer.kind===pairing.DEVICE){receiveDevicePair(link,offer);return;}

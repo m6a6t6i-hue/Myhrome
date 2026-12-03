@@ -11,11 +11,14 @@ dir="$root/android/app/build/outputs/apk/debug"
 test -s "$key"
 test -x "$tools/apksigner"
 test -x "$tools/zipalign"
+test -x "$tools/aapt2"
 shopt -s nullglob
 files=("$dir"/*.apk)
 if [[ "${#files[@]}" != 1 ]]; then echo "::error::Expected exactly one intermediate APK"; exit 1; fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+badging=$("$tools/aapt2" dump badging "${files[0]}")
+if grep -q "application-debuggable" <<<"$badging"; then echo "::error::Distributed APK must not be debuggable"; exit 1; fi
 "$tools/zipalign" -f -P 16 4 "${files[0]}" "$work/aligned.apk"
 "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias androiddebugkey \
   --ks-pass env:MYHROME_ANDROID_KEYSTORE_PASSWORD --key-pass env:MYHROME_ANDROID_KEYSTORE_PASSWORD \

@@ -166,6 +166,12 @@ jobs:
       - name: Prepare filters
         timeout-minutes: 3
         run: node tools/prepare-assets.cjs
+      - name: Check committed generated assets
+        run: |
+          if ! git diff --quiet -- desktop/src android/app/src/main/assets; then
+            echo "::warning::Committed generated assets differ from tools/prepare-assets.cjs output. Run it locally and commit the result."
+            git diff --stat -- desktop/src android/app/src/main/assets
+          fi
       - name: Run tests against freshly generated assets
         timeout-minutes: 3
         run: cd desktop && node --test --test-timeout=30000 test/*.test.cjs

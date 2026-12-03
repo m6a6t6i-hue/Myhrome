@@ -12,19 +12,36 @@ const pairing=require('./pairing.cjs');
 const DISCOVERY = 47811,
   PORT = 47812,
   MAX_FRAME = 48 * 1024 * 1024,
+  HELLO_MAX = 4096,
+  MAX_CONNECTIONS = 40,
+  MAX_PENDING = 4,
   INFO = Buffer.from('myhrome-sync-1');
 
-function frames(socket, onFrame) {
-  let buf = Buffer.alloc(0);
+// Frames are collected without re-copying the whole buffer on every chunk.
+// limit() is checked per frame: before the handshake only a small hello is accepted.
+function frames(socket, onFrame, limit = () => MAX_FRAME) {
+  let chunks = [], total = 0, need = -1;
+  const take = (n) => {
+    const out = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
+    const head = out.subarray(0, n), rest = out.subarray(n);
+    chunks = rest.length ? [rest] : [];
+    total = rest.length;
+    return head;
+  };
   socket.on('data', (chunk) => {
-    buf = Buffer.concat([buf, chunk]);
-    while (buf.length >= 4) {
-      const n = buf.readUInt32BE(0);
-      if (n > MAX_FRAME) return socket.destroy(Error('frame too large'));
-      if (buf.length < 4 + n) break;
-      const body = buf.subarray(4, 4 + n);
-      buf = buf.subarray(4 + n);
-      onFrame(Buffer.from(body));
+    chunks.push(chunk);
+    total += chunk.length;
+    while (true) {
+      if (need < 0) {
+        if (total < 4) break;
+        need = take(4).readUInt32BE(0);
+        if (need > limit()) return socket.destroy(Error('frame too large'));
+      }
+      if (total < need) break;
+      const body = Buffer.from(take(need));
+      need = -1;
+      onFrame(body);
+      if (socket.destroyed) return;
     }
   });
 }
@@ -141,7 +158,7 @@ function handshake(socket, me, initiator) {
       }
       if (queue.cb) queue.cb(msg);
       else if(queue.length<8)queue.push(msg);else socket.destroy();
-    });
+    }, () => (key ? MAX_FRAME : HELLO_MAX));
     socket.on('error', () => {});
     socket.on('close', () => {
       clearTimeout(timer);
@@ -196,7 +213,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
         udp.setBroadcast(true);
       } catch {}
     });
-    const listener=net.createServer(socket=>incoming(track(socket)));server=listener;
+    const listener=net.createServer(socket=>incoming(track(socket)));listener.maxConnections=MAX_CONNECTIONS;server=listener;
     listener.on('error',e=>{if(server!==listener)return;if(e.code==='EADDRINUSE'&&!port)listener.listen(0);else log('sync tcp',e.message);});
     listener.on('listening',()=>{if(server===listener)port=listener.address().port;else listener.close();});
     listener.listen(listenPort);
@@ -218,7 +235,14 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
     return promise;
   }
 
+  let pending = 0;
   async function incoming(socket) {
+    // Connections that are not an accepted link yet: few at a time, so nobody on the network can flood memory or dialogs.
+    if (pending >= MAX_PENDING) return socket.destroy();
+    pending++;
+    let released = false;
+    const release = () => { if (!released) { released = true; pending--; } };
+    socket.once('close', release);
     socket.setNoDelay(true);
     let s;
     try {
@@ -250,7 +274,7 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
         const approvalTimeout=setTimeout(()=>link.close(false),60000);const clearApproval=()=>clearTimeout(approvalTimeout);link.once('close',clearApproval);
         let ok=false;try{ok=await onOffer(msg,s.peer,link);}catch{}finally{clearApproval();link.removeListener('close',clearApproval);}
         if(!ok||link.closed||(pre&&liveSecret(s.peer)!==pre.secret)){link.send({t:'reject'});link.close(false);return;}
-        link.send({t:'accept'});wire(link,msg.kind);onLink(link,msg);
+        link.send({t:'accept'});release();wire(link,msg.kind);onLink(link,msg);
       }catch{socket.destroy();}
     });
   }
@@ -342,4 +366,4 @@ function createSync({ id, name, platform = 'windows', onOffer, onLink, liveSecre
     return port;
   } };
 }
-module.exports = { createSync, broadcastAddresses };
+module.exports = { createSync, broadcastAddresses, frames, HELLO_MAX };
