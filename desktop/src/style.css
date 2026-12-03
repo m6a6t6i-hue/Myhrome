@@ -242,3 +242,7 @@ button{transition:background .15s,transform .13s cubic-bezier(.2,.8,.2,1),opacit
 .tab.grouped .ttl,.tab.grouped .tab-close,.tab.grouped .tab-main:before{display:none!important}
 .tab.grouped.active:before,.tab.grouped.active:after{display:none}
 .tab.grouped.enter,.tab.grouped.leave{max-width:0;min-width:0;flex-basis:0;padding:0;overflow:hidden}
+
+/* An application, not a web page: the arrow cursor everywhere and no text selection, except in text fields. */
+*,*::before,*::after{cursor:default!important;-webkit-user-select:none!important;user-select:none!important}
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=reset]):not([type=color]):not([type=file]),textarea,[contenteditable]:not([contenteditable=false]),[contenteditable]:not([contenteditable=false]) *{cursor:text!important;-webkit-user-select:text!important;user-select:text!important}

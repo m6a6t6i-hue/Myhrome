@@ -359,6 +359,28 @@ function renderGroupEditor(body){
  root.append(button(tr("Zapisz"),save));body.append(root);
  input.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();save();}else if(e.key==="Escape")cmd("panel","");});input.focus();if(state.groupRename)input.select();
 }
+function downloadDetail(d){
+  const labels={progress:tr("Zapisywanie"),progressing:tr("Pobieranie"),paused:tr("Wstrzymano"),queued:tr("W kolejce"),completed:tr("Gotowe"),cancelled:tr("Anulowano"),interrupted:tr("Przerwano")};
+  const status=labels[d.status]||d.status;
+  let detail=d.detail&&!["completed","cancelled","interrupted"].includes(d.status)?d.detail:status+" · "+formatBytes(d.received)+(d.total>0?" / "+formatBytes(d.total):"");
+  if(Number.isFinite(d.speed)&&["progress","progressing"].includes(d.status))detail+=" · "+(d.speed/1000000).toLocaleString(document.documentElement.lang||undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+" MB/s";
+  if(Number.isFinite(d.eta)&&d.eta>0)detail+=" · "+tr(d.etaStage?"Etap: ok.":"Pozostało ok.")+" "+formatETA(d.eta);
+  return detail;
+}
+// What decides the layout of the download list; progress, speed and time left only change text and bars.
+function downloadSig(list){return JSON.stringify(list.map(d=>[d.id,d.name,d.status,d.error||"",!!d.retryable,!!d.pausable,d.total>0]));}
+// Progress ticks update the existing rows: rebuilding them under the cursor dropped :hover and made the row
+// and its buttons flash on every tick.
+function updateDownloads(body){
+  const rows=new Map([...body.querySelectorAll("[data-dl]")].map(e=>[e.dataset.dl,e]));
+  if(rows.size!==state.downloads.length)return false;
+  for(const d of state.downloads){
+    const e=rows.get(String(d.id));if(!e)return false;
+    const small=e.querySelector(":scope>small"),text=downloadDetail(d);if(small&&small.textContent!==text)small.textContent=text;
+    const bar=e.querySelector(":scope>progress");if(bar&&d.total>0){if(bar.max!==d.total)bar.max=d.total;if(bar.value!==d.received)bar.value=d.received;}
+  }
+  return true;
+}
 function renderPanel() {
   $("downloadFoldersShortcut").hidden=state?.panel!=="downloads";
   if (!state?.panel) {const b=$("sidebody");if(b.querySelector(".form-profile,.backup-panel,.tab-search-panel,.tab-group-editor"))b.replaceChildren();return;}
@@ -379,6 +401,8 @@ function renderPanel() {
   if (p === "settings" && document.activeElement?.tagName === "SELECT" && body.contains(document.activeElement)) return;
   // keep typing in the library search while state updates arrive
   if ((p === "bookmarks" || p === "history") && (document.activeElement?.classList?.contains("find-input")||body.querySelector(".bookmark-edit")) && body.contains(document.activeElement)) return;
+  if(p==="downloads"&&body.dataset.dlSig===downloadSig(state.downloads)&&body.querySelector("[data-dl]")&&updateDownloads(body))return;
+  delete body.dataset.dlSig;
   body.replaceChildren();
   $("sideTitle").textContent = {
     media: tr("Zapisz na później."),
@@ -500,22 +524,11 @@ function renderPanel() {
   if (p === "downloads") {
     if (!state.downloads.length) body.append(node("p", tr("Zapisane materiały pojawią się tutaj."), "muted"));
     else if (state.downloads.some((d) => ["completed", "cancelled", "interrupted"].includes(d.status))) body.append(button(tr("Wyczyść listę zakończonych"), () => cmd("forget-finished")));
-    const labels = {
-      progress: tr("Zapisywanie"),
-      progressing: tr("Pobieranie"),
-      paused: tr("Wstrzymano"),
-      queued: tr("W kolejce"),
-      completed: tr("Gotowe"),
-      cancelled: tr("Anulowano"),
-      interrupted: tr("Przerwano"),
-    };
+    body.dataset.dlSig=downloadSig(state.downloads);
     for (const d of [...state.downloads].reverse()) {
-      const status = labels[d.status] || d.status;
-      let detail=d.detail && !["completed", "cancelled", "interrupted"].includes(d.status) ? d.detail : status + " · " + formatBytes(d.received)+(d.total>0?" / "+formatBytes(d.total):"");
-      if(Number.isFinite(d.speed)&&["progress","progressing"].includes(d.status))detail+=" · "+(d.speed/1000000).toLocaleString(document.documentElement.lang||undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+" MB/s";
-      if(Number.isFinite(d.eta)&&d.eta>0)detail+=" · "+tr(d.etaStage?"Etap: ok.":"Pozostało ok.")+" "+formatETA(d.eta);
       const open = d.status === "completed" ? () => cmd("open-download", d.id) : null;
-      const e = entry(d.name, detail, open);
+      const e = entry(d.name, downloadDetail(d), open);
+      e.dataset.dl=String(d.id);
       const finished = ["completed", "cancelled", "interrupted"].includes(d.status);
       if (finished) {
         const remove = button("", () => cmd("forget", d.id), "remove-entry");
