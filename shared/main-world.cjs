@@ -214,5 +214,7 @@ function pageGuard(playerRoots = PLAYER_ROOTS) {
   } catch {}
 }
 
-const pageGuardSource = '(' + pageGuard.toString() + ')(' + JSON.stringify(PLAYER_ROOTS) + ');';
+const { qualityBridgeSource } = require('./quality.cjs');
+// The quality bridge lets the fullscreen overlay read and set the site player's video quality (Windows).
+const pageGuardSource = '(' + pageGuard.toString() + ')(' + JSON.stringify(PLAYER_ROOTS) + ');' + qualityBridgeSource;
 module.exports = { pageGuard, pageGuardSource };

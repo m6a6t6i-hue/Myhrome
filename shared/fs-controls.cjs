@@ -3,6 +3,7 @@ const { tr } = require('./i18n.cjs');
 const { fitFullscreenVideo } = require('./fullscreen-fit.cjs');
 const { originalControls, preferredPlayer } = require('./fullscreen-original.cjs');
 const { createColorControls, validSegment } = require('./fullscreen-adjustments.cjs');
+const { qualityCall } = require('./quality.cjs');
 // Our own controls over any fullscreen video: seek bar, play and pause, 10 s back and forward, speed, exit.
 // They sit inside the fullscreen element: everything outside it is inert while it is fullscreen. A bare <video>
 // cannot hold anything, so a video never goes fullscreen alone: it moves into our black frame <myhrome-fs> and the
@@ -52,6 +53,11 @@ const CSS = `
 .shade{position:absolute;left:0;right:0;bottom:0;height:190px;background:linear-gradient(transparent,rgba(0,0,0,.72));pointer-events:none;transition:opacity .22s}
 .top{position:absolute;left:0;right:0;top:0;height:90px;background:linear-gradient(rgba(0,0,0,.45),transparent);pointer-events:none;transition:opacity .22s}
 .hidden .shade,.hidden .top,.hidden .bar,.hidden .mid{opacity:0;pointer-events:none}
+.quality{position:absolute;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));height:32px;min-width:56px;padding:0 12px;box-sizing:border-box;border:1px solid #ffffff30;border-radius:16px;background:#141518bd;font:700 12px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;z-index:3;transition:opacity .2s}
+.quality[hidden]{display:none}
+.hidden .quality{opacity:0;pointer-events:none}
+.speeds.qualities{top:calc(max(10px,env(safe-area-inset-top)) + 42px);bottom:auto;max-height:calc(100% - 160px);transform-origin:top right}
+.speeds.qualities.closed{transform:scale(.94) translateY(-6px)}
 .bar{position:absolute;left:0;right:0;bottom:0;padding:0 max(18px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));transition:opacity .22s}
 .seek{position:relative;height:34px;display:flex;align-items:center;cursor:pointer;touch-action:none}
 .track{position:relative;flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.28);transition:height .15s}
@@ -336,8 +342,44 @@ function startFullscreenControls(opts = {}) {
     const playBtn = btn('pause', tr('Odtwórz lub wstrzymaj'), toggle),
       bigPlay = btn('pause', tr('Odtwórz lub wstrzymaj'), toggle, 'big'),
       time = el('span', 'time'),
-      speedBtn = btn('1×', tr('Szybkość odtwarzania'), () => {setToolsOpen(false);speeds.classList.toggle('closed');}, 'speed'),
+      speedBtn = btn('1×', tr('Szybkość odtwarzania'), () => {setToolsOpen(false);qualities.classList.add('closed');speeds.classList.toggle('closed');}, 'speed'),
       speeds = el('div', 'speeds closed');
+    // quality of the site's own player (YouTube, JW Player, video.js); the button only shows when it has a choice
+    const qualities = el('div', 'speeds qualities closed');
+    let qualityState = null, qualityBusy = false;
+    const qualityBtn = btn('Auto', tr('Jakość wideo'), () => {
+      const open = qualities.classList.contains('closed');
+      closeMenus();
+      if (open) { qualities.classList.remove('closed'); refreshQuality(); }
+    }, 'quality');
+    qualityBtn.hidden = true;
+    function closeMenus() { setToolsOpen(false); speeds.classList.add('closed'); qualities.classList.add('closed'); }
+    function paintQuality() {
+      const st = qualityState;
+      qualityBtn.hidden = !st;
+      if (!st) { qualities.classList.add('closed'); return; }
+      const cur = st.list.find((q) => q.id === st.current);
+      qualityBtn.textContent = cur ? cur.label : 'Auto';
+      qualities.replaceChildren(...st.list.map((q) => {
+        const b = btn(q.label, tr('Jakość ') + q.label, () => setQuality(q.id), q.id === st.current ? 'on' : '');
+        return b;
+      }));
+    }
+    async function refreshQuality() {
+      if (qualityBusy || original) return;
+      qualityBusy = true;
+      try {
+        const r = await qualityCall(video, 'list');
+        qualityState = r && Array.isArray(r.list) && r.list.length > 1 ? r : null;
+        paintQuality();
+      } catch {} finally { qualityBusy = false; }
+    }
+    async function setQuality(id) {
+      qualities.classList.add('closed');
+      try { await qualityCall(video, 'set', id); } catch {}
+      if (qualityState) { qualityState.current = id; paintQuality(); }
+      setTimeout(refreshQuality, 1200);
+    }
     const rotateBtn=btn('rotate',tr('Obróć wideo o 90°'),rotateVideo,'rotate');
     rotateBtn.setAttribute('aria-pressed','false');
     function geometry(){
@@ -347,9 +389,9 @@ function startFullscreenControls(opts = {}) {
       rotateBtn.setAttribute('aria-pressed',String(angle!==0));
       flipBtn.classList.toggle('on',flipped);flipBtn.setAttribute('aria-pressed',String(flipped));
     }
-    function rotateVideo(){angle=(angle+90)%360;geometry();speeds.classList.add('closed');}
+    function rotateVideo(){angle=(angle+90)%360;geometry();speeds.classList.add('closed');qualities.classList.add('closed');}
     const tools=el('div','tools');tools.hidden=true;
-    const toolsBtn=btn('adjust',tr('Ustawienia wideo'),()=>{setToolsOpen(tools.hidden);speeds.classList.add('closed');},'adjust');
+    const toolsBtn=btn('adjust',tr('Ustawienia wideo'),()=>{setToolsOpen(tools.hidden);speeds.classList.add('closed');qualities.classList.add('closed');},'adjust');
     function setToolsOpen(open){tools.hidden=!open;root.classList.toggle('tools-open',open);updateTools();if(open)layoutPanels();}
     const loopBody=el('div','loop-body'),pictureBody=el('div','picture-body');pictureBody.hidden=true;
     const toolScroll=el('div','tool-scroll',loopBody,pictureBody);
@@ -451,7 +493,7 @@ function startFullscreenControls(opts = {}) {
     const volBox = levelBox('r'),
       lightBox = levelBox('l');
     const bar=el('div','bar',seek,row);
-    const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, bar, speeds, tools, hud, volBox.box, lightBox.box);
+    const root = el('div', 'root', el('div', 'top'), el('div', 'shade'), flashL, flashR, mid, bar, speeds, qualityBtn, qualities, tools, hud, volBox.box, lightBox.box);
     const modeSwitch=btn(tr('Oryginalny'),tr('Przełącz na oryginalny odtwarzacz'),()=>setOriginal(!original),'mode-switch');
     for(const type of ['pointerdown','pointerup','dblclick'])modeSwitch.addEventListener(type,e=>e.stopPropagation());
     shadow.append(style, root, modeSwitch);
@@ -465,7 +507,7 @@ function startFullscreenControls(opts = {}) {
       modeSwitch.title=label;modeSwitch.setAttribute('aria-label',label);modeSwitch.setAttribute('aria-pressed',String(original));
       if(original){
         clearTimeout(hideTimer);clearTimeout(tapTimer);cancelAnimationFrame(frame);frame=0;dragging=false;swipe=null;
-        setToolsOpen(false);speeds.classList.add('closed');
+        setToolsOpen(false);speeds.classList.add('closed');qualities.classList.add('closed');
         siteControls.useOriginal();
       }else{siteControls.useMyhrome();layoutPanels();poke();}
     }
@@ -558,7 +600,7 @@ function startFullscreenControls(opts = {}) {
       if (!frame) frame = requestAnimationFrame(loop);
     }
     function hide() {
-      if (dragging || video.paused || !tools.hidden || !speeds.classList.contains('closed')) return;
+      if (dragging || video.paused || !tools.hidden || !speeds.classList.contains('closed') || !qualities.classList.contains('closed')) return;
       root.classList.add('hidden');
     }
     function poke() {
@@ -736,6 +778,10 @@ function startFullscreenControls(opts = {}) {
       }
       if (e.target !== root && !e.target.classList?.contains('mid')) return;
       if(!tools.hidden){setToolsOpen(false);return poke();}
+      if (!qualities.classList.contains('closed')) {
+        qualities.classList.add('closed');
+        return poke();
+      }
       if (!speeds.classList.contains('closed')) {
         speeds.classList.add('closed');
         return poke();
@@ -801,6 +847,10 @@ function startFullscreenControls(opts = {}) {
       else if (e.type === 'play') poke();
     };
     for (const t of events) video.addEventListener(t, onMedia);
+    // levels appear once the site player has loaded the stream; check again when it plays or loads
+    const onQualityEvent = () => setTimeout(refreshQuality, 300);
+    for (const t of ['playing', 'loadedmetadata']) video.addEventListener(t, onQualityEvent);
+    refreshQuality();setTimeout(refreshQuality, 1500);
     if (remembered !== 1 && video.playbackRate === 1) setRate(remembered);
     updateTools();paint();
     setOriginal(originalMode);
@@ -823,6 +873,7 @@ function startFullscreenControls(opts = {}) {
         removeEventListener('keydown', keys, true);
         for (const t of TAP_EVENTS) removeEventListener(t, onTap, true);
         for (const t of events) video.removeEventListener(t, onMedia);
+        for (const t of ['playing', 'loadedmetadata']) video.removeEventListener(t, onQualityEvent);
         host.remove();
       },
     };
