@@ -680,10 +680,10 @@ var require_consent = __commonJS({
       } catch {
         return null;
       }
-      calmDetection(instance, host.busy);
+      calmDetection(instance, host.busy, host.handled);
       return instance;
     }
-    function calmDetection(instance, busy) {
+    function calmDetection(instance, busy, handled = () => false) {
       if (!busy || typeof instance?.findCmp !== "function") return;
       const find = instance.findCmp.bind(instance);
       let attempt = 0;
@@ -692,6 +692,7 @@ var require_consent = __commonJS({
         if (++attempt > 6) await sleep(1e3);
         const until = Date.now() + 2e3;
         for (let d = busy(); d > 0 && Date.now() < until; d = busy()) await sleep(Math.min(d + 40, until - Date.now()));
+        if (handled()) return [];
         return find(retries);
       };
     }

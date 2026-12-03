@@ -61,7 +61,7 @@ function startConsent(AutoConsent, host) {
   } catch {
     return null;
   }
-  calmDetection(instance, host.busy);
+  calmDetection(instance, host.busy, host.handled);
   return instance;
 }
 
@@ -69,7 +69,9 @@ function startConsent(AutoConsent, host) {
 // still, at most 2 s), and after the first six they are spaced 1 s further apart: the same 21 tries cover ~25 s
 // instead of ~10 s, so late banners are still found while the first scrolls of a page meet far fewer bursts.
 // Rule steps (clicks, waits inside a CMP's own flow) are not touched.
-function calmDetection(instance, busy) {
+// Once the banner has been answered (our own heuristic clicked it), further attempts would search for a popup
+// that is already gone: they end there.
+function calmDetection(instance, busy, handled = () => false) {
   if (!busy || typeof instance?.findCmp !== 'function') return;
   const find = instance.findCmp.bind(instance);
   let attempt = 0;
@@ -78,6 +80,7 @@ function calmDetection(instance, busy) {
     if (++attempt > 6) await sleep(1000);
     const until = Date.now() + 2000;
     for (let d = busy(); d > 0 && Date.now() < until; d = busy()) await sleep(Math.min(d + 40, until - Date.now()));
+    if (handled()) return [];
     return find(retries);
   };
 }

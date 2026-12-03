@@ -187,7 +187,7 @@ async function run(browserType, browser, name, b) {
     let busy = 0;
     for (const n of profile.nodes) if (!['(idle)', '(program)', '(garbage collector)'].includes(n.callFrame.functionName)) busy += dt.get(n.id) || 0;
     busyMs = busy / 1000;
-    top = [...fn].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, v]) => [k, Math.round(v / 100) / 10]);
+    top = [...fn].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, v]) => [k, Math.round(v / 100) / 10]);
     modules = Object.fromEntries([...mods].sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, Math.round(v / 100) / 10]));
   }
   const state = await page.evaluate(() => {

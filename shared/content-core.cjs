@@ -28,7 +28,7 @@ function startContent(host) {
     initial = true,
     observer = null,
     scanning = false,
-    rescan = false,failures=0;
+    rescan = false,failures=0,consentHandled=false;
   const early = [],queue=createQueue(document);let chunk=[];
   const seen = { classes: new Set(), ids: new Set(), hrefs: new Set() };
 
@@ -85,14 +85,14 @@ function startContent(host) {
       videoGuard = () => {};
     }
     if (!status || stopped) return;
-    if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: (code, id) => (veil.poke(), host.evaluate(code, id)), busy: () => interactionDelay(window) });
+    if (status.cookies && host.AutoConsent) startConsent(host.AutoConsent, { init: host.consentInit, evaluate: (code, id) => (veil.poke(), host.evaluate(code, id)), busy: () => interactionDelay(window), handled: () => consentHandled });
     if (!status.ads && !status.cookies) return;
     observer=new MutationObserver(records=>{queue.mutate(records);if(queue.pending())schedule();});
     observer.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['class','id','href']});
     queue.seed(document.documentElement);scanDom();
     const begin = () => {
       if (stopped) return;
-      cleanup = startCleanup(document, { ...status, scrollFriendly:host.scrollFriendly===true, onActivity: veil.poke });
+      cleanup = startCleanup(document, { ...status, scrollFriendly:host.scrollFriendly===true, onActivity: veil.poke, onConsent: () => { consentHandled = true; } });
       if (early.length) cleanup.collapse(early.splice(0));
       firstCleanup=true;prepared();schedule();
     };

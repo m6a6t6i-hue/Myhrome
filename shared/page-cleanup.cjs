@@ -522,6 +522,9 @@ function startCleanup(doc = document, options = {}) {
         try {
           options.onActivity?.();
         } catch {}
+        try {
+          options.onConsent?.();
+        } catch {}
         w.setTimeout(unlockScroll, 600);
         w.setTimeout(unlockScroll, 2000);
       }
@@ -540,6 +543,10 @@ function startCleanup(doc = document, options = {}) {
   function skipInterstitial() {
     if (skipped || !ads || stopped || jsdom || w.top !== w || !doc.body || Date.now() - started > 30000) return;
     if(scrollFriendly&&Date.now()-lastInterstitial<1800)return;lastInterstitial=Date.now();
+    // textContent needs no layout and contains every word innerText shows: when it has no countdown, innerText
+    // (a full layout and text serialization of a long page) cannot have one either
+    const raw = doc.body.textContent || '';
+    if (!INTERSTITIAL.test(raw) || !/reklam|advert|anzeige|werbung|sponsor/i.test(raw)) return;
     const text = (doc.body.innerText || '').slice(0, 5000);
     if (!INTERSTITIAL.test(text) || !/reklam|advert|anzeige|werbung|sponsor/i.test(text)) return;
     for (const b of doc.querySelectorAll('a[href],button,[role=button],[role=link]')) {
