@@ -42,7 +42,8 @@ function chunk(i) {
   let h = '';
   for (let a = 0; a < 8; a++) {
     const n = i * 8 + a;
-    h += `<article class="${cls()} post"><h2><a href="/art/${n}">Artykuł ${n}: wydarzenia dnia</a></h2><img loading="lazy" src="/img/${n}.png" width="640" height="360" style="width:100%;height:auto;background:#ddd"><p class="${cls()}">${'Treść akapitu numer ' + n + '. '.repeat(1)}${'Lorem ipsum dolor sit amet, consectetur adipiscing elit. '.repeat(6)}</p><ul class="${cls()}"><li><a href="/tag/${n}">tag</a></li><li><a href="/tag/${n + 1}">tag2</a></li></ul></article>`;
+    const deep = (k) => (k ? `<div class="${cls()}">${deep(k - 1)}</div>` : `<span class="${cls()}">meta</span><span class="${cls()}">12:3${a}</span><time>dziś</time>`);
+    h += `<article class="${cls()} post" data-track="a${n}">${deep(6)}${deep(4)}<h2><a href="/art/${n}">Artykuł ${n}: wydarzenia dnia</a></h2><img loading="lazy" src="/img/${n}.png" width="640" height="360" style="width:100%;height:auto;background:#ddd"><p class="${cls()}">${'Treść akapitu numer ' + n + '. '.repeat(1)}${'Lorem ipsum dolor sit amet, consectetur adipiscing elit. '.repeat(6)}</p><ul class="${cls()}"><li><a href="/tag/${n}">tag</a></li><li><a href="/tag/${n + 1}">tag2</a></li></ul></article>`;
     if (a === 2) h += `<div id="div-gpt-ad-${n}-0" class="${cls()}" style="min-height:250px"><iframe src="https://securepubads.g.doubleclick.net/gampad/ads?iu=/1/${n}" width="300" height="250"></iframe></div>`;
     if (a === 4) h += `<div class="${cls()}"><span class="${cls()}">REKLAMA</span><div style="height:250px"><img src="https://ads.adocean.pl/files/${n}.gif" width="300" height="250"></div></div>`;
     if (a === 6) h += `<div class="advert-box ${cls()}"><a href="https://ad.doubleclick.net/ddm/clk/${n}"><img src="https://tpc.googlesyndication.com/simgad/${n}" width="728" height="90"></a></div>`;
@@ -52,7 +53,7 @@ function chunk(i) {
 }
 const chunks = Array.from({ length: 60 }, (_, i) => chunk(i));
 const PAGE = `<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Portal</title>
-<style>body{margin:0;font:16px/1.5 sans-serif}header{position:sticky;top:0;background:#fff;height:56px;z-index:5;border-bottom:1px solid #ccc;transition:box-shadow .2s}header.scrolled{box-shadow:0 2px 8px #0003}
+<style>${Array.from({ length: 1500 }, (_, i) => `.r${i} .q${i % 37} > span{color:#${(i * 2654435761 >>> 8).toString(16).slice(0, 6).padStart(6, '0')}}`).join('')}body{margin:0;font:16px/1.5 sans-serif}header{position:sticky;top:0;background:#fff;height:56px;z-index:5;border-bottom:1px solid #ccc;transition:box-shadow .2s}header.scrolled{box-shadow:0 2px 8px #0003}
 #progress{position:fixed;top:0;left:0;height:3px;background:#c00;z-index:6}main{max-width:720px;margin:auto;padding:8px}.slide{display:none;height:120px;background:#9ab}.slide.active{display:block}
 #cmp{position:fixed;left:0;right:0;bottom:0;background:#fff;padding:20px;z-index:99;box-shadow:0 -2px 10px #0004}</style></head>
 <body><header id="hdr"><b>Portal</b> <span id="ticker" class="t0">Kursy: 0</span></header><div id="progress"></div>
@@ -68,6 +69,8 @@ let ticking=false;
 addEventListener('scroll',()=>{const h=document.getElementById('hdr');h.classList.toggle('scrolled',scrollY>40);
  document.getElementById('progress').style.width=(100*scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight))+'%';
  if(!ticking){ticking=true;requestAnimationFrame(()=>{ticking=false;if(scrollY+innerHeight*3>document.documentElement.scrollHeight)more();});}},{passive:true});
+// viewability tracking like real portals: layout reads of every tracked element on scroll (throttled)
+let lastTrack=0;addEventListener('scroll',()=>{const now=performance.now();if(now-lastTrack<100)return;lastTrack=now;let seen=0;for(const el of document.querySelectorAll('[data-track]')){const r=el.getBoundingClientRect();if(r.bottom>0&&r.top<innerHeight)seen++;}window.__seen=seen;},{passive:true});
 let t=0;setInterval(()=>{const e=document.getElementById('ticker');e.textContent='Kursy: '+(++t);e.className='t'+(t%7);},250);
 let s=0;setInterval(()=>{const l=document.querySelectorAll('.slide');l[s].classList.remove('active');s=(s+1)%l.length;l[s].classList.add('active');},600);
 </script></body></html>`;
@@ -106,6 +109,9 @@ async function run(browserType, browser, name, b) {
     return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><body style="margin:0;background:#333"><video width="560" height="315"></video></body>' });
   });
   page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e.stack || e).slice(0, 300)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
   let cdp = null;
   if (browserType === 'chromium') {
     cdp = await context.newCDPSession(page);
@@ -138,6 +144,7 @@ async function run(browserType, browser, name, b) {
     return window.__bench.frames.slice();
   });
   let pipelineMs = null,
+    busyMs = null,
     top = null;
   if (cdp) {
     const { profile } = await cdp.send('Profiler.stop');
@@ -153,6 +160,9 @@ async function run(browserType, browser, name, b) {
       fn.set(k, (fn.get(k) || 0) + us);
     }
     pipelineMs = total / 1000;
+    let busy = 0;
+    for (const n of profile.nodes) if (!['(idle)', '(program)', '(garbage collector)'].includes(n.callFrame.functionName)) busy += dt.get(n.id) || 0;
+    busyMs = busy / 1000;
     top = [...fn].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => [k, Math.round(v / 100) / 10]);
   }
   const state = await page.evaluate(() => {
@@ -171,6 +181,7 @@ async function run(browserType, browser, name, b) {
     };
   });
   await context.close();
+  if (errors.length) console.log('ERRORS ' + browserType + ' ' + name + ': ' + JSON.stringify([...new Set(errors)].slice(0, 5)));
   const d = [];
   for (let i = 1; i < frames.length; i++) d.push(frames[i] - frames[i - 1]);
   d.sort((a, b) => a - b);
@@ -187,6 +198,7 @@ async function run(browserType, browser, name, b) {
     over33: d.filter((x) => x > 33.4).length,
     over50: d.filter((x) => x > 50).length,
     pipelineMs,
+    busyMs,
     top,
     ...state,
   };
@@ -219,7 +231,7 @@ async function run(browserType, browser, name, b) {
     for (const [name] of bundles) {
       const rs = results.filter((x) => x.browser === browserType && x.config === name);
       const row = { browser: browserType, config: name };
-      for (const k of ['fps', 'p50', 'p95', 'p99', 'max', 'over33', 'over50', 'pipelineMs', 'adsVisible', 'adsTotal', 'articlesHidden', 'css', 'cosmetics', 'media', 'chunks']) row[k] = med(rs.map((x) => x[k]));
+      for (const k of ['fps', 'p50', 'p95', 'p99', 'max', 'over33', 'over50', 'pipelineMs', 'busyMs', 'adsVisible', 'adsTotal', 'articlesHidden', 'css', 'cosmetics', 'media', 'chunks']) row[k] = med(rs.map((x) => x[k]));
       row.cookieBanner = rs.map((x) => x.cookieBanner);
       row.top = rs.find((x) => x.top)?.top;
       summary.push(row);

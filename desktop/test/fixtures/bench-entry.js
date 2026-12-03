@@ -3,7 +3,6 @@
 import AutoConsent from '@duckduckgo/autoconsent';
 import { startContent } from '../../../shared/content-core.cjs';
 import { configureBackground } from '../../../shared/calm.cjs';
-import '../../../shared/android-media.js';
 
 const style = (css) => {
   window.__bench.css++;
@@ -28,3 +27,5 @@ startContent({
   evaluate: async (code) => !!(0, eval)(code),
   onBlocked: (fn) => window.__bench.blocked.push(fn),
 });
+// Media bridge after the Shield part, as two separate content scripts would be; a failure must not hide the other.
+try { require('../../../shared/android-media.js'); } catch (e) { console.error('bench media', e && e.stack || e); }
