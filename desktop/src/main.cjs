@@ -669,6 +669,22 @@ function isClaudeLoginPopup(opener, target) {
     return sites.includes(new URL(opener).origin) && (target === "about:blank" || sites.includes(new URL(target).origin));
   } catch { return false; }
 }
+function isScriptPopup(url, frameName, disposition) {
+  if (url !== "about:blank" && !httpURL(url)) return false;
+  return url === "about:blank" || disposition === "new-window" || (!!frameName && frameName !== "_blank");
+}
+// Links to other programs (mail, phone, meetings, chat) go to Windows after a question. Only these schemes:
+// handing arbitrary protocols to the shell can start dangerous system handlers.
+const EXTERNAL_SCHEMES = new Set(["mailto", "tel", "sms", "callto", "sip", "webcal", "zoommtg", "zoomus", "msteams", "slack", "spotify", "discord", "steam", "tg", "whatsapp", "viber", "skype", "magnet"]);
+let externalAsked = 0;
+async function offerExternalApp(url) {
+  let scheme;
+  try { scheme = new URL(url).protocol.slice(0, -1).toLowerCase(); } catch { return; }
+  if (!EXTERNAL_SCHEMES.has(scheme) || !win || win.isDestroyed() || Date.now() - externalAsked < 1500) return;
+  externalAsked = Date.now();
+  const r = await dialog.showMessageBox(win, { type: "question", title: tr("Otworzyć w aplikacji?"), message: tr("Strona chce otworzyć zewnętrzną aplikację") + " (" + scheme + ":).", detail: String(url).slice(0, 300), buttons: [tr("Anuluj"), tr("Otwórz")], defaultId: 1, cancelId: 0 });
+  if (r.response === 1) shell.openExternal(url).catch(() => status(tr("Brak aplikacji, która to otworzy.")));
+}
 function newTab(url, opts = {}) {
   if (tabs.size >= 32) throw Error(tr("Możesz otworzyć do 32 kart."));
   const id = ++seq;
@@ -695,7 +711,7 @@ function newTab(url, opts = {}) {
   } catch {}
   win.contentView.addChildView(view);
   view.setVisible(false);t.lastViewVisible=false;
-  wc.setWindowOpenHandler(({ url, referrer }) => {
+  wc.setWindowOpenHandler(({ url, referrer, frameName, disposition }) => {
     // a tap on a video never opens a window (click-jacking layers on players)
     if (Date.now() < (t.tapUntil || 0)) {
       t.count++;
@@ -707,17 +723,25 @@ function newTab(url, opts = {}) {
     if (verdict.cancel || verdict.redirect) {
       t.count++;
       push();
-    } else if (tabs.size < 32 && isClaudeLoginPopup(t.url, url)) {
+    } else if (tabs.size < 32 && (isClaudeLoginPopup(t.url, url) || isScriptPopup(url, frameName, disposition))) {
+      // A real popup (window.open with a size or a name, or an empty window the page writes into) keeps
+      // window.opener: Google Pay, PayPal and sign-in windows report back to the opener and close themselves.
+      // It opens as a tab and closing it returns to the page that opened it.
       return { action: "allow", overrideBrowserWindowOptions: { webPreferences }, createWindow: options => {
         const child = newTab(undefined, { priv: t.priv, instant: true, popupContents: options.webContents });
         child.openerId = t.id;
         return child.wc;
       }};
     } else if (httpURL(url) && tabs.size < 32) newTab(url,{priv:t.priv});
+    else if (!httpURL(url)) offerExternalApp(url);
     return { action: "deny" };
   });
-  wc.on("will-navigate", (event, url) => {
-    if (!httpURL(url)) return event.preventDefault();
+  wc.on("will-navigate", (event, url, _inPlace, isMainFrame) => {
+    if (!httpURL(url)) {
+      event.preventDefault();
+      if (isMainFrame !== false) offerExternalApp(url);
+      return;
+    }
     if (Date.now() < (t.tapUntil || 0) && !sameSite(url, t.url)) {
       event.preventDefault();
       t.count++;

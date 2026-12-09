@@ -240,9 +240,13 @@ public class MainActivity extends Activity {
         @Override public void onLocationChange(GeckoSession session,String url,List<GeckoSession.PermissionDelegate.ContentPermission> permissions,Boolean gesture){if(!ownsSession(t,session))return;if(url==null||url.startsWith("data:")||t.downloadPrompt)return;if("about:blank".equals(url)){if(t.pendingUrl==null&&!MediaRules.http(t.url))t.url="";}else t.url=url;if(t.thumb!=null&&!Objects.equals(t.thumbUrl,t.url))dropPreview(t);syncLocation(t,url);if(t==current)update();saveTabs();}
         @Override public void onCanGoBack(GeckoSession session,boolean value){if(!ownsSession(t,session))return;t.canBack=value;if(t==current)update();}
         @Override public void onCanGoForward(GeckoSession session,boolean value){if(!ownsSession(t,session))return;t.canForward=value;if(t==current)update();}
-        @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession session,LoadRequest request){if(!ownsSession(t,session))return GeckoResult.fromValue(AllowOrDeny.DENY);String url=request.uri;boolean internal=url.startsWith("moz-extension://")||url.equals("about:blank");if(!MediaRules.http(url)&&!internal)return GeckoResult.fromValue(AllowOrDeny.DENY);if(ThreatProtection.matches(url)){showThreatWarning(t,url);return GeckoResult.fromValue(AllowOrDeny.DENY);}if(SystemClock.uptimeMillis()<tapGuardUntil&&MediaRules.http(url)&&(request.target==TARGET_WINDOW_NEW||!sameSite(t.url,url))){tapRefused();return GeckoResult.fromValue(AllowOrDeny.DENY);}// tracking parameters never reach the server: load the clean address instead
+        @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession session,LoadRequest request){if(!ownsSession(t,session))return GeckoResult.fromValue(AllowOrDeny.DENY);String url=request.uri;boolean internal=url.startsWith("moz-extension://")||url.equals("about:blank");if(!MediaRules.http(url)&&!internal){if(request.target!=TARGET_WINDOW_NEW||request.hasUserGesture)offerExternalApp(t,url);return GeckoResult.fromValue(AllowOrDeny.DENY);}if(ThreatProtection.matches(url)){showThreatWarning(t,url);return GeckoResult.fromValue(AllowOrDeny.DENY);}if(SystemClock.uptimeMillis()<tapGuardUntil&&MediaRules.http(url)&&(request.target==TARGET_WINDOW_NEW||!sameSite(t.url,url))){tapRefused();return GeckoResult.fromValue(AllowOrDeny.DENY);}// tracking parameters never reach the server: load the clean address instead
                 if(request.target!=TARGET_WINDOW_NEW&&MediaRules.http(url)){String clean=MediaRules.clean(url);if(!clean.equals(url)){session.loadUri(clean);return GeckoResult.fromValue(AllowOrDeny.DENY);}}
-                if(request.target==TARGET_WINDOW_NEW&&MediaRules.http(url)){if(request.hasUserGesture&&tabs.size()<24){Tab n=createTab(true,t.priv);n.url=url;select(n);navigate(n,url);}return GeckoResult.fromValue(AllowOrDeny.DENY);}return GeckoResult.fromValue(AllowOrDeny.ALLOW);}
+                // A window the page opens on a tap becomes a real popup tab that keeps window.opener (onNewSession):
+                // Google Pay, PayPal and sign-in windows report back to the page that opened them and close themselves.
+                // Without a tap nothing opens.
+                if(request.target==TARGET_WINDOW_NEW)return GeckoResult.fromValue(request.hasUserGesture&&tabs.size()<24&&(MediaRules.http(url)||"about:blank".equals(url))?AllowOrDeny.ALLOW:AllowOrDeny.DENY);return GeckoResult.fromValue(AllowOrDeny.ALLOW);}
+        @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession session,String uri){if(!ownsSession(t,session)||tabs.size()>=24)return GeckoResult.fromValue(null);Tab n=createTab(false,t.priv);n.openedFrom=t;if(MediaRules.http(uri))n.url=uri;main.post(()->showPopupTab(n,0));return GeckoResult.fromValue(n.session);}
         @Override public GeckoResult<String> onLoadError(GeckoSession session,String url,WebRequestError error){return GeckoResult.fromValue(errorPage(url,error));}
     });t.session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
         @Override public void onPageStart(GeckoSession session,String url){if(!ownsSession(t,session))return;t.permissionEpoch++;t.thumbRequest++;t.thumbPending=false;t.previewPainted=false;t.surfacePainted=false;t.veilReady=false;t.motionError=false;t.motionStopped=0;t.motionPaintedAt=0;t.motionUrl=url;if(t==current){pageFullscreen=false;top.setVisibility(View.VISIBLE);closeFind();}t.loading=true;t.media.clear();if(t==current){if(fading&&fadeOwner==t)fadeWaiting=false;beginTransition(url);}if(t==current){progress.setVisibility(View.GONE);progress.setProgress(5);final long epoch=t.permissionEpoch;main.postDelayed(()->{if(t==current&&t.permissionEpoch==epoch&&t.loading&&!t.previewPainted){progress.bringToFront();progress.setVisibility(View.VISIBLE);}},900);}}
@@ -628,6 +632,33 @@ public class MainActivity extends Activity {
         // External launch is a new tab; preserve saved tabs if capacity permits.
         if(MediaRules.http(launch)&&tabs.size()<24)newTab(launch);else if(!tabs.isEmpty())select(selected!=null?selected:tabs.get(tabs.size()-1));else newTab(null);
     }catch(Exception e){prunePreviewsAfterSave=false;if(current==null){if(tabs.isEmpty())newTab(null);else select(tabs.get(0));}}finally{restoringTabs=false;saveTabs();}}
+    // Gecko opens the popup's session right after onNewSession returns it; the tab is shown once that happened.
+    void showPopupTab(Tab n,int tries){if(!tabs.contains(n))return;if(!n.session.isOpen()){if(tries<30)main.postDelayed(()->showPopupTab(n,tries+1),16);else close(n);return;}select(n);saveTabs();}
+    // Links to apps (bank and payment apps, BLIK, intent://, tel:, mailto:) go to Android after a question. The intent can
+    // only reach a browsable activity of another app: no explicit component, no selector, no URI permission grants.
+    long externalAsked;
+    void offerExternalApp(Tab t,String url){
+        String scheme=url.contains(":")?url.substring(0,url.indexOf(':')).toLowerCase(Locale.ROOT):"";
+        if(scheme.isEmpty()||java.util.Arrays.asList("javascript","data","file","content","about","blob","resource","chrome","view-source","moz-extension","jar","wyciwyg").contains(scheme))return;
+        if(isFinishing()||t!=current||SystemClock.uptimeMillis()-externalAsked<1500)return;
+        Intent intent;
+        try{intent="intent".equals(scheme)?Intent.parseUri(url,Intent.URI_INTENT_SCHEME):new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url));}catch(Exception e){return;}
+        intent.addCategory(Intent.CATEGORY_BROWSABLE);intent.setComponent(null);intent.setSelector(null);
+        intent.setFlags(intent.getFlags()&~(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION));
+        if(getPackageName().equals(intent.getPackage()))return;
+        String fallback=intent.getStringExtra("browser_fallback_url");if(fallback!=null&&!MediaRules.http(fallback))fallback=null;
+        externalAsked=SystemClock.uptimeMillis();
+        String what="intent".equals(scheme)?(intent.getPackage()!=null?intent.getPackage():String.valueOf(intent.getScheme())):scheme+":";
+        final String fb=fallback;final Intent go=intent;
+        new AppAlert.Builder(this,dialogTheme()).setTitle(L.t("Otworzyć w aplikacji?")).setMessage(L.t("Strona chce otworzyć zewnętrzną aplikację")+" ("+what+").").setPositiveButton(L.t("Otwórz"),(x,w)->{
+            try{startActivity(go);}catch(Exception e){
+                if(fb!=null&&tabs.contains(t)){navigate(t,fb);return;}
+                String pkg=go.getPackage();
+                if(pkg!=null)try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("market://details?id="+android.net.Uri.encode(pkg))).addCategory(Intent.CATEGORY_BROWSABLE));return;}catch(Exception ignored){}
+                toast(L.t("Brak aplikacji, która to otworzy."));
+            }
+        }).setNegativeButton(L.t("Anuluj"),null).show();
+    }
     void activateRestoredTab(Tab t){if(t==null||!t.deferredRestore)return;t.deferredRestore=false;if(!t.session.isOpen())t.session.open(runtime);if(t.note!=null&&t.pendingUrl==null){String url=noteUrl(t.note);if(url!=null){t.url=url;t.pendingUrl=url;}}if(extensionsSettled&&t.pendingUrl!=null){String url=t.pendingUrl;t.pendingUrl=null;navigate(t,url);}}
     void newEditableTab(boolean priv){if(tabs.size()>=24){toast(L.t("Możesz otworzyć do 24 kart"));return;}final Tab t=createTab(true,priv);select(t);address.setText("");address.requestFocus();address.setSelection(0);address.post(()->{if(!isDestroyed()&&current==t&&address.hasFocus()&&address.getWindowToken()!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);});main.postDelayed(()->{if(!isDestroyed()&&current==t&&address.hasFocus()&&address.getWindowToken()!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);},180);}
     void newTab(String url){if(tabs.size()>=24){toast(L.t("Możesz otworzyć do 24 kart"));return;}Tab t=createTab(true);if(MediaRules.http(url))t.url=url;select(t);if(MediaRules.http(url))navigate(t,url);}
