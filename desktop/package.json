@@ -1,6 +1,6 @@
 {
   "name": "myhrome-browser",
-  "version": "0.9.80",
+  "version": "0.9.81",
   "description": "Myhrome: browser without ads, pop-ups and cookie prompts, with video download",
   "main": "src/main.cjs",
   "author": "Myhrome contributors",
@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@electron/asar": "^4.0.1",
-    "electron": "45.6.2",
+    "electron": "45.7.0",
     "esbuild": "^0.27.3",
     "jsdom": "^27.4.0",
     "resedit": "3.1.1"
