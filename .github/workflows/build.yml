@@ -8,6 +8,12 @@ on:
       - 'android/tests/**'
       - '.github/workflows/native-stress.yml'
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which platforms to build and publish
+        type: choice
+        options: [both, android, windows]
+        default: both
 permissions:
   contents: write
 # Serialize releases, but let the explicit recovery commit unblock the stuck legacy run.
@@ -16,6 +22,7 @@ concurrency:
   cancel-in-progress: ${{ contains(github.event.head_commit.message || '', '[recover-ci]') }}
 jobs:
   apk:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms != 'windows' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -143,7 +150,7 @@ jobs:
           if-no-files-found: error
 
   exe:
-    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message || '', '[android-only]') }}
+    if: ${{ (github.event_name != 'push' || !contains(github.event.head_commit.message || '', '[android-only]')) && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'android') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

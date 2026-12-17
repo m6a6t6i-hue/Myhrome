@@ -28,6 +28,7 @@ jobs:
       - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
       - name: Check official stable releases
+        id: engines
         run: |
           set -euo pipefail
           python tools/update-engines.py --self-test
@@ -36,6 +37,7 @@ jobs:
       - name: Commit and trigger normal tested release build
         env:
           GH_TOKEN: ${{ github.token }}
+          PLATFORMS: ${{ steps.engines.outputs.platforms }}
         run: |
           set -euo pipefail
           git add desktop/package.json desktop/package-lock.json android/app/build.gradle
@@ -46,5 +48,7 @@ jobs:
           # No forced push: a concurrent developer change must win.
           git push origin HEAD:main
           # GITHUB_TOKEN pushes do not trigger ordinary push workflows.
-          gh workflow run build.yml --ref main
-          echo "Release build dispatched; only successful platform builds are published." >> "$GITHUB_STEP_SUMMARY"
+          # Only the platform whose engine changed gets a new build and version.
+          [[ "$PLATFORMS" =~ ^(both|android|windows)$ ]]
+          gh workflow run build.yml --ref main -f platforms="$PLATFORMS"
+          echo "Release build dispatched for: $PLATFORMS; only successful platform builds are published." >> "$GITHUB_STEP_SUMMARY"
